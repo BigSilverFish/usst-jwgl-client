@@ -17,12 +17,26 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.webkit.PermissionRequest
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.network.JwglClient
@@ -37,7 +51,8 @@ class JwglWebActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "JwglWebActivity"
-        private const val DEFAULT_TARGET_URL = "https://jwgl.usst.edu.cn/jwglxt/xtgl/index_initMenu.html"
+        const val DEFAULT_TARGET_URL = "https://jwgl.usst.edu.cn/jwglxt/xtgl/index_initMenu.html"
+        const val XG_TARGET_URL = "https://new2017.webvpn.usst.edu.cn/StuDefault.aspx"
         const val LIVE_TARGET_URL = "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0&returnUri=https%3A%2F%2Flive.usst.edu.cn%2Fjy-application-resourcemanage-ui%2F%3Ftype%3Dcas"
         const val EXTRA_URL = "extra_target_url"
         const val EXTRA_TITLE = "extra_title"
@@ -80,12 +95,83 @@ class JwglWebActivity : AppCompatActivity() {
     private var targetDate: String? = null
     private var targetNode: Int = -1
     private var isDesktopMode = false
+    private var filePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val intentData = result.data
+            val results = when {
+                intentData?.data != null -> arrayOf(intentData.data!!)
+                intentData?.clipData != null -> {
+                    val clip = intentData.clipData!!
+                    Array(clip.itemCount) { clip.getItemAt(it).uri }
+                }
+                else -> null
+            }
+            filePathCallback?.onReceiveValue(results)
+        } else {
+            filePathCallback?.onReceiveValue(null)
+        }
+        filePathCallback = null
+    }
+
+    private var pendingPermissionRequest: PermissionRequest? = null
+
+    private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
+        if (result.contents != null) {
+            onScanResultReceived(result.contents)
+        } else {
+            onScanCanceled()
+        }
+    }
+
+    private val albumQrLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK && result.data?.data != null) {
+            decodeQrFromUri(result.data!!.data!!)
+        }
+    }
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            pendingPermissionRequest?.grant(pendingPermissionRequest?.resources)
+            pendingPermissionRequest = null
+        } else {
+            pendingPermissionRequest?.deny()
+            pendingPermissionRequest = null
+            Toast.makeText(this, "–Ë“™œ‡ª˙»®œﬁ“‘Ω¯––…®¬Î", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private var pendingGeolocationCallback: android.webkit.GeolocationPermissions.Callback? = null
+    private var pendingGeolocationOrigin: String? = null
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val granted = fineGranted || coarseGranted
+        if (granted) {
+            pendingGeolocationCallback?.invoke(pendingGeolocationOrigin, true, false)
+        } else {
+            pendingGeolocationCallback?.invoke(pendingGeolocationOrigin, false, false)
+            Toast.makeText(this, "–Ë“™∂®Œª»®œﬁ“‘ÕÍ≥…øŒÃ√«©µΩ", Toast.LENGTH_SHORT).show()
+        }
+        pendingGeolocationCallback = null
+        pendingGeolocationOrigin = null
+    }
 
     inner class LiveNavInterface {
         @android.webkit.JavascriptInterface
         fun onEpisodeFound(episodeInfo: String) {
             runOnUiThread {
-                Toast.makeText(this@JwglWebActivity, "Â∑≤Ëá™Âä®Ë∑≥ËΩ¨Ëá≥Ôºö$episodeInfo", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@JwglWebActivity, "“—◊‘∂ØÃ¯◊™÷¡£∫$episodeInfo", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -149,17 +235,21 @@ class JwglWebActivity : AppCompatActivity() {
                 binding.webView.webChromeClient?.onHideCustomView()
                 return@setNavigationOnClickListener
             }
-            if (binding.webView.canGoBack()) {
-                binding.webView.goBack()
-            } else {
-                finish()
-            }
+            performSafeBack()
         }
 
         binding.toolbar.inflateMenu(R.menu.menu_web_activity)
         updateDesktopMenuItemTitle()
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.action_scan -> {
+                    launchNativeScanner()
+                    true
+                }
+                R.id.action_album_scan -> {
+                    launchAlbumScanner()
+                    true
+                }
                 R.id.action_refresh -> {
                     binding.webView.reload()
                     true
@@ -169,7 +259,7 @@ class JwglWebActivity : AppCompatActivity() {
                     applyUserAgent(binding.webView.url ?: targetUrl)
                     updateDesktopMenuItemTitle()
                     binding.webView.reload()
-                    val toastText = if (isDesktopMode) "Â∑≤ÂàáÊç¢Ëá≥ÁîµËÑëÁâàËßÜÂõæ" else "Â∑≤ÂàáÊç¢Ëá≥ÊâãÊú∫ÁâàËßÜÂõæ"
+                    val toastText = if (isDesktopMode) "“—«–ªª÷¡µÁƒ‘∞Ê ”Õº" else "“—«–ªª÷¡ ÷ª˙∞Ê ”Õº"
                     Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
                     true
                 }
@@ -178,7 +268,7 @@ class JwglWebActivity : AppCompatActivity() {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
                     } catch (e: Exception) {
-                        Toast.makeText(this, "Êó†Ê≥ïË∞ÉÁî®Â§ñÈÉ®ÊµèËßàÂô®ÊâìÂºÄ", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Œﬁ∑®µ˜”√Õ‚≤ø‰Ø¿¿∆˜¥Úø™", Toast.LENGTH_SHORT).show()
                     }
                     true
                 }
@@ -189,7 +279,7 @@ class JwglWebActivity : AppCompatActivity() {
 
     private fun updateDesktopMenuItemTitle() {
         val menuItem = binding.toolbar.menu.findItem(R.id.action_toggle_desktop) ?: return
-        menuItem.title = if (isDesktopMode) "ÂàáÊç¢‰∏∫ÊâãÊú∫Áâà" else "ÂàáÊç¢‰∏∫ÁîµËÑëÁâà"
+        menuItem.title = if (isDesktopMode) "«–ªªŒ™ ÷ª˙∞Ê" else "«–ªªŒ™µÁƒ‘∞Ê"
     }
 
     private fun handleBackPress() {
@@ -199,13 +289,34 @@ class JwglWebActivity : AppCompatActivity() {
                     binding.webView.webChromeClient?.onHideCustomView()
                     return
                 }
-                if (binding.webView.canGoBack()) {
-                    binding.webView.goBack()
-                } else {
-                    finish()
-                }
+                performSafeBack()
             }
         })
+    }
+
+    private fun performSafeBack() {
+        if (!binding.webView.canGoBack()) {
+            finish()
+            return
+        }
+        val list = binding.webView.copyBackForwardList()
+        var targetSteps = 0
+        for (i in list.currentIndex - 1 downTo 0) {
+            val itemUrl = list.getItemAtIndex(i)?.url?.lowercase() ?: ""
+            val isAuthOrSplash = itemUrl.contains("/authserver/") ||
+                                 itemUrl.contains("login") ||
+                                 itemUrl.contains("ticket=") ||
+                                 (itemUrl.contains("cas") && itemUrl.contains("service="))
+            if (!isAuthOrSplash) {
+                targetSteps = i - list.currentIndex
+                break
+            }
+        }
+        if (targetSteps < 0) {
+            binding.webView.goBackOrForward(targetSteps)
+        } else {
+            finish()
+        }
     }
 
     private fun applyUserAgent(url: String) {
@@ -228,18 +339,20 @@ class JwglWebActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            setGeolocationEnabled(true)
             allowFileAccess = false
-            allowContentAccess = false
+            allowContentAccess = true
             useWideViewPort = true
             loadWithOverviewMode = true
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             mediaPlaybackRequiresUserGesture = false
             textZoom = 100
         }
 
+        WebView.setWebContentsDebuggingEnabled(true)
         applyUserAgent(targetUrl)
 
         val cookieManager = CookieManager.getInstance()
@@ -249,6 +362,70 @@ class JwglWebActivity : AppCompatActivity() {
         binding.webView.addJavascriptInterface(LiveNavInterface(), "AndroidLiveNav")
 
         binding.webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                val resources = request.resources
+                val hasVideo = resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                if (hasVideo) {
+                    if (ContextCompat.checkSelfPermission(this@JwglWebActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(resources)
+                    } else {
+                        pendingPermissionRequest = request
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                } else {
+                    request.grant(resources)
+                }
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@JwglWebActivity.filePathCallback?.onReceiveValue(null)
+                this@JwglWebActivity.filePathCallback = filePathCallback
+                try {
+                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "*/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                    }
+                    fileChooserLauncher.launch(intent)
+                    return true
+                } catch (e: Exception) {
+                    this@JwglWebActivity.filePathCallback = null
+                    return false
+                }
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: android.webkit.GeolocationPermissions.Callback?
+            ) {
+                if (callback == null) return
+                val fineGranted = ContextCompat.checkSelfPermission(
+                    this@JwglWebActivity,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val coarseGranted = ContextCompat.checkSelfPermission(
+                    this@JwglWebActivity,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+                if (fineGranted || coarseGranted) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    pendingGeolocationCallback = callback
+                    pendingGeolocationOrigin = origin
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            }
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (newProgress < 100) {
                     binding.progressBar.visibility = View.VISIBLE
@@ -260,7 +437,7 @@ class JwglWebActivity : AppCompatActivity() {
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 super.onReceivedTitle(view, title)
-                if (!title.isNullOrBlank() && !title.startsWith("http") && !title.contains("Áªü‰∏ÄË∫´‰ªΩËÆ§ËØÅ") && !title.contains("ÁôªÂΩï")) {
+                if (!title.isNullOrBlank() && !title.startsWith("http") && !title.contains("Õ≥“ª…Ì∑›»œ÷§") && !title.contains("µ«¬º")) {
                     binding.toolbar.title = title
                 }
             }
@@ -423,10 +600,10 @@ class JwglWebActivity : AppCompatActivity() {
                                 // 1. Mobile H5 Flow (jy-mobile-resourcemanage-ui)
                                 // ==========================================
 
-                                // Step A: Switch to "ÁÇπÊí≠" tab if on liveList
+                                // Step A: Switch to "µ„≤•" tab if on liveList
                                 if (hash.indexOf('/liveList') !== -1 || (!hash.indexOf('/videoList') !== -1 && !hash.indexOf('/play-video') !== -1)) {
                                     var tabs = Array.from(document.querySelectorAll('.van-tab'));
-                                    var vodTab = tabs.find(function(t) { return t.innerText && t.innerText.trim() === 'ÁÇπÊí≠'; });
+                                    var vodTab = tabs.find(function(t) { return t.innerText && t.innerText.trim() === 'µ„≤•'; });
                                     if (vodTab && vodTab.getAttribute('aria-selected') !== 'true') {
                                         vodTab.click();
                                         return;
@@ -435,7 +612,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                                 // Step B & C: On videoList, search course and click it
                                 if (hash.indexOf('/videoList') !== -1) {
-                                    var input = document.querySelector('input[placeholder*="ËØæÁ®ãÂêçÁß∞"]');
+                                    var input = document.querySelector('input[placeholder*="øŒ≥Ã√˚≥∆"]');
                                     if (input && courseQuery) {
                                         if (!searchedCourse && input.value !== courseQuery) {
                                             searchedCourse = true;
@@ -478,8 +655,8 @@ class JwglWebActivity : AppCompatActivity() {
                                         
                                         // 1. Both targetDate AND node
                                         if (targetNode > 0) {
-                                            var n1 = 'Á¨¨' + targetNode + 'ËäÇ';
-                                            var n2 = 'Á¨¨ ' + targetNode + ' ËäÇ';
+                                            var n1 = 'µ⁄' + targetNode + 'Ω⁄';
+                                            var n2 = 'µ⁄ ' + targetNode + ' Ω⁄';
                                             var m1 = cardList.find(function(c) {
                                                 var text = c.innerText;
                                                 return text.indexOf(targetDate) !== -1 && (text.indexOf(n1) !== -1 || text.indexOf(n2) !== -1);
@@ -502,7 +679,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                                     var matchedCard = matchEpisode(cards);
 
-                                    // If not found in initial horizontal list, try opening the full "ÂÖ±ËÆ° X ËäÇ" sheet
+                                    // If not found in initial horizontal list, try opening the full "π≤º∆ X Ω⁄" sheet
                                     if (!matchedCard) {
                                         var moreBtn = document.querySelector('.title-box-right');
                                         if (moreBtn && !document.querySelector('.selection-more')) {
@@ -575,6 +752,7 @@ class JwglWebActivity : AppCompatActivity() {
                     """.trimIndent()
                     view?.evaluateJavascript(jsSearch, null)
                 }
+
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -588,7 +766,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                 if (!isAllowedUsstHost(host)) {
                     Log.w(TAG, "Blocked navigation to external host: $host")
-                    Toast.makeText(this@JwglWebActivity, "Â∑≤Êã¶Êà™ÈùûÊ†°Âõ≠ÁΩëÂüüÂêçËÆøÈóÆ: ${host ?: ""}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@JwglWebActivity, "“—¿πΩÿ∑«–£‘∞Õ¯”Ú√˚∑√Œ : ${host ?: ""}", Toast.LENGTH_SHORT).show()
                     return true
                 }
 
@@ -620,8 +798,8 @@ class JwglWebActivity : AppCompatActivity() {
         if (studentId.isNotEmpty() && password.isNotEmpty()) {
             binding.layoutLoading.visibility = View.VISIBLE
             binding.tvLoadingMessage.text = when {
-                targetUrl.contains("new2017") -> "Ê≠£Âú®‰∏∫Â≠¶Â∑•‰∏Ä‰ΩìÂåñËÆ§ËØÅÁªü‰∏ÄÁôªÂΩï‰ºöËØù..."
-                else -> "Ê≠£Âú®‰∏∫ÊïôÂä°Á≥ªÁªüËÆ§ËØÅÁΩëÈ°µ‰ºöËØù..."
+                targetUrl.contains("new2017") -> "’˝‘⁄Œ™—ßπ§“ªÃÂªØ»œ÷§Õ≥“ªµ«¬ºª·ª∞..."
+                else -> "’˝‘⁄Œ™ΩÃŒÒœµÕ≥»œ÷§Õ¯“≥ª·ª∞..."
             }
 
             lifecycleScope.launch {
@@ -689,6 +867,104 @@ class JwglWebActivity : AppCompatActivity() {
         cookieManager.setCookie("https://ids6.usst.edu.cn/", "org.springframework.web.servlet.i18n.CookieLocaleResolver.LOCALE=zh_CN; Path=/; Secure")
         cookieManager.flush()
         Log.d(TAG, "Synced ${cookies.size} cookies to Android WebView")
+    }
+
+    fun launchNativeScanner() {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("∂‘◊º“ªÕ¯≥©—ß∂˛Œ¨¬Î£®«©µΩ / øŒÃ√ª•∂Ø / µÁƒ‘∂Àµ«¬º£©")
+            setCameraId(0)
+            setBeepEnabled(true)
+            setBarcodeImageEnabled(false)
+            setOrientationLocked(true)
+            setCaptureActivity(PortraitCaptureActivity::class.java)
+        }
+        scanLauncher.launch(options)
+    }
+
+    fun launchAlbumScanner() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        albumQrLauncher.launch(intent)
+    }
+
+    private fun decodeQrFromUri(uri: Uri) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val bitmap = BitmapFactory.decodeStream(stream) ?: return@use
+                    val intArray = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(intArray, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    val source = RGBLuminanceSource(bitmap.width, bitmap.height, intArray)
+                    val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
+                    val hints = mapOf(
+                        DecodeHintType.TRY_HARDER to true,
+                        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+                    )
+                    val result = MultiFormatReader().decode(binaryBitmap, hints)
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@JwglWebActivity, "œ‡≤· ∂¬Î≥…π¶", Toast.LENGTH_SHORT).show()
+                        onScanResultReceived(result.text)
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@JwglWebActivity, "Œ¥‘⁄À˘—°Õº∆¨÷– ∂±µΩ∂˛Œ¨¬Î", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun onScanResultReceived(codeStr: String) {
+        Log.d(TAG, "onScanResultReceived: codeStr=$codeStr")
+        val quoted = JSONObject.quote(codeStr)
+        val js = """
+            (function() {
+                try {
+                    if (window.__nativeScanResolve) {
+                        window.__nativeScanResolve({ content: $quoted });
+                        window.__nativeScanResolve = null;
+                    }
+                    var app = document.querySelector('#app');
+                    var vueApp = app ? app.__vue_app__ : null;
+                    var router = vueApp && vueApp.config ? vueApp.config.globalProperties.${'$'}router : null;
+                    if (router) {
+                        router.push({
+                            name: 'scanner',
+                            params: { codeStr: $quoted }
+                        });
+                    }
+                } catch (e) {
+                    console.error('Failed to dispatch scan result', e);
+                }
+            })();
+        """.trimIndent()
+        binding.webView.evaluateJavascript(js, null)
+    }
+
+    private fun onScanCanceled() {
+        val js = """
+            (function() {
+                try {
+                    if (window.__nativeScanReject) {
+                        window.__nativeScanReject(new Error('User cancelled scan'));
+                        window.__nativeScanReject = null;
+                    }
+                    var app = document.querySelector('#app');
+                    var vueApp = app ? app.__vue_app__ : null;
+                    var router = vueApp && vueApp.config ? vueApp.config.globalProperties.${'$'}router : null;
+                    if (router) {
+                        var cur = router.currentRoute.value;
+                        if (cur && (cur.name === 'scanner' || cur.path === '/scanner') && (!cur.params || !cur.params.codeStr)) {
+                            router.go(-1);
+                        }
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        binding.webView.evaluateJavascript(js, null)
     }
 
     override fun onDestroy() {
