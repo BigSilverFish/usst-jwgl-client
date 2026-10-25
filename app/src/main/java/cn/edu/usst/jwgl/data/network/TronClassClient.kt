@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
+import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
 import java.util.Locale
@@ -70,7 +71,14 @@ class TronClassClient(private val context: Context) {
                 .header("Accept-Language", "zh-CN,zh;q=0.9")
 
             val sessionId = prefs.getSessionId()
-            if (!sessionId.isNullOrBlank() && !orig.headers.names().contains("x-session-id")) {
+            val host = orig.url.host.lowercase()
+            val isHttps = orig.isHttps
+            val isTrustedHost = host == "1906.usst.edu.cn" ||
+                                host.endsWith(".usst.edu.cn") ||
+                                host.endsWith(".tronclass.com.cn") ||
+                                host == "tronclass.com.cn"
+
+            if (isHttps && isTrustedHost && !sessionId.isNullOrBlank() && !orig.headers.names().contains("x-session-id")) {
                 reqBuilder.header("x-session-id", sessionId)
             }
 
@@ -88,8 +96,9 @@ class TronClassClient(private val context: Context) {
         val tcName = prefs.getUserName()
         if (!tcName.isNullOrBlank() && tcName != "同学") return tcName
         val globalProfile = cn.edu.usst.jwgl.data.local.DataCacheManager(context).getProfile()
-        if (!globalProfile?.name.isNullOrBlank()) {
-            return globalProfile!!.name
+        val gName = globalProfile?.name?.trim()
+        if (!gName.isNullOrBlank()) {
+            return gName
         }
         return "同学"
     }
@@ -182,6 +191,7 @@ class TronClassClient(private val context: Context) {
                 }
 
                 val json = JSONObject(respBody)
+                Log.d(TAG, "Session exchange response: $respBody")
                 if (sessionId.isNullOrBlank()) {
                     sessionId = json.optString("session_id", "")
                 }
@@ -191,21 +201,52 @@ class TronClassClient(private val context: Context) {
                 }
 
                 // 解析用户信息
-                val userId = json.optLong("user_id", json.optLong("id", 0L))
-                val userName = json.optString("name", "")
-                val userNo = json.optString("user_no", "")
-                val userEmail = json.optString("email", "")
+                val userObj = json.optJSONObject("user")
+                val userId = json.optLong("user_id", json.optLong("id", userObj?.optLong("id", 0L) ?: 0L))
+                val userName = if (json.has("name")) json.optString("name", "") else (userObj?.optString("name", "") ?: "")
+                var userNo = if (json.has("user_no")) json.optString("user_no", "") else (userObj?.optString("user_no", "") ?: "")
+                val userEmail = if (json.has("email")) json.optString("email", "") else (userObj?.optString("email", "") ?: "")
+
+                if (userNo.isBlank()) {
+                    userNo = AuthPreferences(context).getStudentId().trim()
+                }
+
+                // 若基础信息不完整，尝试从 /api/users/me 获取详情补充
+                var finalUserId = userId
+                var finalUserName = userName
+                var finalUserNo = userNo
+                var finalUserEmail = userEmail
+                if (finalUserId == 0L || finalUserName.isBlank()) {
+                    try {
+                        val meReq = Request.Builder()
+                            .url("$BASE_URL/api/users/me")
+                            .header("Accept", "application/json")
+                            .header("x-session-id", sessionId)
+                            .header("Cookie", "session_id=$sessionId")
+                            .build()
+                        val meResp = okHttpClient.newCall(meReq).execute()
+                        if (meResp.isSuccessful) {
+                            val meJson = JSONObject(meResp.body?.string() ?: "")
+                            if (finalUserId == 0L) finalUserId = meJson.optLong("id", 0L)
+                            if (finalUserName.isBlank()) finalUserName = meJson.optString("name", "")
+                            if (finalUserNo.isBlank()) finalUserNo = meJson.optString("user_no", "")
+                            if (finalUserEmail.isBlank()) finalUserEmail = meJson.optString("email", "")
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to fetch user profile via /users/me", e)
+                    }
+                }
 
                 prefs.saveSession(
                     sessionId = sessionId,
                     refreshToken = refreshToken,
-                    userId = userId,
-                    userName = if (userName.isNotBlank()) userName else null,
-                    userNo = if (userNo.isNotBlank()) userNo else null,
-                    userEmail = if (userEmail.isNotBlank()) userEmail else null
+                    userId = finalUserId,
+                    userName = if (finalUserName.isNotBlank()) finalUserName else null,
+                    userNo = if (finalUserNo.isNotBlank()) finalUserNo else null,
+                    userEmail = if (finalUserEmail.isNotBlank()) finalUserEmail else null
                 )
 
-                Log.d(TAG, "TronClass session established successfully! User: $userName ($userNo)")
+                Log.d(TAG, "TronClass session established successfully! User: $finalUserName ($finalUserNo)")
                 Result.success(true)
             } catch (e: Exception) {
                 Log.e(TAG, "exchangeAccessTokenForSession failed", e)
@@ -255,80 +296,7 @@ class TronClassClient(private val context: Context) {
     }
 
     /**
-     * 4. 尝试从应用私有缓存直接导入会话 (如果存在)
-     */
-    suspend fun importFromLocalTronClassApp(): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            val candidates = listOf(
-                File(context.filesDir, "TCMobileSQLite.db"),
-                File(context.cacheDir, "TCMobileSQLite.db")
-            )
-
-            var dbFile: File? = null
-            for (f in candidates) {
-                if (f.exists() && f.canRead()) {
-                    dbFile = f
-                    break
-                }
-            }
-
-            if (dbFile == null || !dbFile.exists()) {
-                return@withContext Result.failure(Exception("未在本地找到已缓存的畅课数据文件"))
-            }
-
-            // 解析 SQLite
-            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                dbFile.absolutePath,
-                null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READONLY
-            )
-            val cursor = db.rawQuery("SELECT value FROM cacheData WHERE name = 'state' LIMIT 1", null)
-            var jsonStr: String? = null
-            if (cursor.moveToFirst()) {
-                jsonStr = cursor.getString(0)
-            }
-            cursor.close()
-            db.close()
-
-            if (jsonStr.isNullOrBlank()) {
-                return@withContext Result.failure(Exception("畅课数据库中无登录态记录"))
-            }
-
-            val rootJson = JSONObject(jsonStr)
-            val profile = rootJson.optJSONObject("profile")?.optJSONObject("userInfo")
-            val userId = profile?.optLong("id") ?: 0L
-            val userNo = profile?.optString("userNo", "") ?: ""
-            val userName = profile?.optString("name", "") ?: ""
-            val userEmail = profile?.optString("email", "") ?: ""
-
-            // 检查是否有直接保存的 sessionID
-            var sessionId = rootJson.optString("sessionID", "")
-            if (sessionId.isBlank()) {
-                sessionId = rootJson.optJSONObject("login")?.optString("sessionID", "") ?: ""
-            }
-
-            // 同时也从 Default/Cookies 读取或者从 LevelDB
-            if (sessionId.isNotBlank()) {
-                prefs.saveSession(
-                    sessionId = sessionId,
-                    userId = userId,
-                    userName = userName,
-                    userNo = userNo,
-                    userEmail = userEmail
-                )
-                Log.d(TAG, "Successfully imported session from local app: $userName ($sessionId)")
-                return@withContext Result.success(true)
-            }
-
-            Result.failure(Exception("未能从畅课数据库中解析到有效 SessionID"))
-        } catch (e: Exception) {
-            Log.e(TAG, "importFromLocalTronClassApp error", e)
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * 5. 获取待办作业与测验列表 (/api/todos)
+     * 4. 获取待办作业与测验列表 (/api/todos)
      */
     suspend fun fetchTodos(): Result<List<TronClassTodo>> = withContext(Dispatchers.IO) {
         try {
@@ -657,7 +625,7 @@ class TronClassClient(private val context: Context) {
                 val json = JSONObject(body)
                 val statusName = json.optString("status_name", "已出勤")
                 val distance = if (json.has("distance")) json.optDouble("distance") else null
-                val distMsg = if (distance != null) "（距签到中心约 ${distance.toInt()} 米）" else ""
+                val distMsg = if (distance != null) "（距签到点约 ${distance.toInt()} 米）" else ""
                 Result.success(RollcallSubmitResult(true, "雷达签到成功！状态: $statusName $distMsg", statusName, distance))
             } else {
                 val jsonObj = try { JSONObject(body) } catch (e: Exception) { null }
@@ -1107,12 +1075,35 @@ suspend fun fetchSubmissionDetail(
         submissionId: Long? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            val url = if (isResubmit) {
-                "$BASE_URL/api/course/activities/$activityId/submissions?retract=true"
-            } else {
-                "$BASE_URL/api/course/activities/$activityId/submissions"
+            if (isResubmit) {
+                // 1. 若为重新提交，先自动执行撤回 (retract)，使作业恢复至可提交状态
+                val retractUrl = "$BASE_URL/api/course/activities/$activityId/submissions?retract=true"
+                val retractPayload = JSONObject().apply {
+                    put("comment", comment)
+                    put("is_draft", false)
+                    val upArr = org.json.JSONArray()
+                    for (u in uploads) {
+                        val item = JSONObject().apply {
+                            put("id", u.id)
+                            put("name", u.name)
+                        }
+                        upArr.put(item)
+                    }
+                    put("uploads", upArr)
+                    if (submissionId != null && submissionId > 0) {
+                        put("submission_id", submissionId)
+                    }
+                }
+                val retractReq = Request.Builder()
+                    .url(retractUrl)
+                    .put(retractPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                val retractResp = okHttpClient.newCall(retractReq).execute()
+                Log.d(TAG, "submitHomework retract response code: ${retractResp.code}")
             }
 
+            // 2. 发起正式提交 (POST /api/course/activities/{activityId}/submissions)
+            val submitUrl = "$BASE_URL/api/course/activities/$activityId/submissions"
             val payload = JSONObject().apply {
                 put("comment", comment)
                 put("is_draft", false)
@@ -1125,17 +1116,10 @@ suspend fun fetchSubmissionDetail(
                     upArr.put(item)
                 }
                 put("uploads", upArr)
-                if (isResubmit && submissionId != null && submissionId > 0) {
-                    put("submission_id", submissionId)
-                }
             }
 
             val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-            val req = if (isResubmit) {
-                Request.Builder().url(url).put(reqBody).build()
-            } else {
-                Request.Builder().url(url).post(reqBody).build()
-            }
+            val req = Request.Builder().url(submitUrl).post(reqBody).build()
 
             val resp = okHttpClient.newCall(req).execute()
             val code = resp.code
@@ -1146,9 +1130,9 @@ suspend fun fetchSubmissionDetail(
                 Result.success(true)
             } else {
                 if (code == 401 && refreshSession().isSuccess) {
-                    return@withContext submitHomework(activityId, comment, uploads, isResubmit, submissionId)
+                    return@withContext submitHomework(activityId, comment, uploads, false, submissionId)
                 }
-                Result.failure(Exception("æäº¤ä½ä¸å¤±è´¥: HTTP $code $body"))
+                Result.failure(Exception("提交作业失败: HTTP $code $body"))
             }
         } catch (e: Exception) {
             Log.e(TAG, "submitHomework error", e)
