@@ -1,6 +1,11 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import android.Manifest
 import android.app.ProgressDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -17,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -77,6 +83,57 @@ class TronClassHomeworkFragment : Fragment() {
         }
     }
 
+    private var currentPhotoFile: File? = null
+
+    private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val photoFile = currentPhotoFile
+        if (success && photoFile != null && photoFile.exists() && photoFile.length() > 0L) {
+            val pending = LocalPendingFile(
+                file = photoFile,
+                displayName = photoFile.name,
+                size = photoFile.length()
+            )
+            pendingLocalFiles.add(pending)
+            renderPendingFiles()
+            Toast.makeText(context, "拍照成功，已添加为作业附件", Toast.LENGTH_SHORT).show()
+        } else {
+            photoFile?.let { if (it.exists() && it.length() == 0L) it.delete() }
+        }
+    }
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            launchCamera()
+        } else {
+            Toast.makeText(context, "未授予相机权限，无法拍照", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun takePhoto() {
+        val ctx = context ?: return
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCamera()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun launchCamera() {
+        val ctx = context ?: return
+        try {
+            val tempDir = File(ctx.cacheDir, "pending_uploads").apply { mkdirs() }
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val photoFile = File(tempDir, "IMG_${timeStamp}.jpg")
+            currentPhotoFile = photoFile
+            val photoUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", photoFile)
+            takePictureLauncher.launch(photoUri)
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "调起相机失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     companion object {
         private const val ARG_ACTIVITY_ID = "arg_activity_id"
         private const val ARG_COURSE_ID = "arg_course_id"
@@ -122,20 +179,23 @@ class TronClassHomeworkFragment : Fragment() {
 
         val density = resources.displayMetrics.density
         val mainAct = activity as? MainActivity
-        val statusTopPad = mainAct?.getStatusTopPad() ?: (32 * density).toInt()
+        val statusBarTop = mainAct?.getStatusBarTop() ?: (24 * density).toInt()
+        val initialPad = statusBarTop + (2 * density).toInt()
 
         binding.llHeaderBarContainer.setPadding(
             binding.llHeaderBarContainer.paddingLeft,
-            statusTopPad,
+            initialPad,
             binding.llHeaderBarContainer.paddingRight,
             0
         )
         binding.llHeaderBarContainer.post {
-            updateHeaderSpacing(binding.llHeaderBarContainer.height)
+            val b = _binding ?: return@post
+            updateHeaderSpacing(b.llHeaderBarContainer.height)
         }
 
         fun updateScrollViewBottomPadding(keypadHeight: Int) {
-            val navBars = ViewCompat.getRootWindowInsets(binding.root)
+            val b = _binding ?: return
+            val navBars = ViewCompat.getRootWindowInsets(b.root)
                 ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
 
             val bottomPadding = if (keypadHeight > 0) {
@@ -149,11 +209,11 @@ class TronClassHomeworkFragment : Fragment() {
                 }
             }
 
-            if (binding.scrollView.paddingBottom != bottomPadding) {
-                binding.scrollView.setPadding(
-                    binding.scrollView.paddingLeft,
-                    binding.scrollView.paddingTop,
-                    binding.scrollView.paddingRight,
+            if (b.scrollView.paddingBottom != bottomPadding) {
+                b.scrollView.setPadding(
+                    b.scrollView.paddingLeft,
+                    b.scrollView.paddingTop,
+                    b.scrollView.paddingRight,
                     bottomPadding
                 )
             }
@@ -165,7 +225,7 @@ class TronClassHomeworkFragment : Fragment() {
             val statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val pad = statusBars.top + (8 * density).toInt()
+            val pad = statusBars.top + (2 * density).toInt()
 
             binding.llHeaderBarContainer.setPadding(
                 binding.llHeaderBarContainer.paddingLeft,
@@ -174,7 +234,8 @@ class TronClassHomeworkFragment : Fragment() {
                 0
             )
             binding.llHeaderBarContainer.post {
-                updateHeaderSpacing(binding.llHeaderBarContainer.height)
+                val b = _binding ?: return@post
+                updateHeaderSpacing(b.llHeaderBarContainer.height)
             }
 
             val imeHeight = ime.bottom
@@ -184,7 +245,8 @@ class TronClassHomeworkFragment : Fragment() {
 
             if (keyboardHeight > 0) {
                 binding.scrollView.post {
-                    binding.scrollView.smoothScrollTo(0, binding.llHomeworkRootContainer.bottom)
+                    val b = _binding ?: return@post
+                    b.scrollView.smoothScrollTo(0, b.llHomeworkRootContainer.bottom)
                 }
             }
 
@@ -192,16 +254,18 @@ class TronClassHomeworkFragment : Fragment() {
         }
 
         globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            val b = _binding ?: return@OnGlobalLayoutListener
             val rect = Rect()
-            binding.root.getWindowVisibleDisplayFrame(rect)
-            val screenHeight = binding.root.rootView.height
+            b.root.getWindowVisibleDisplayFrame(rect)
+            val screenHeight = b.root.rootView.height
             val keypadHeight = screenHeight - rect.bottom
             val isKeyboardOpen = keypadHeight > screenHeight * 0.15
             val effectiveKeypad = if (isKeyboardOpen) keypadHeight else 0
             updateScrollViewBottomPadding(effectiveKeypad)
-            if (isKeyboardOpen && (isResubmitMode || binding.etSubmissionComment.hasFocus())) {
-                binding.scrollView.post {
-                    binding.scrollView.smoothScrollTo(0, binding.llHomeworkRootContainer.bottom)
+            if (isKeyboardOpen && (isResubmitMode || b.etSubmissionComment.hasFocus())) {
+                b.scrollView.post {
+                    val currentB = _binding ?: return@post
+                    currentB.scrollView.smoothScrollTo(0, currentB.llHomeworkRootContainer.bottom)
                 }
             }
         }
@@ -222,11 +286,16 @@ class TronClassHomeworkFragment : Fragment() {
     }
 
     private fun updateHeaderSpacing(headerHeight: Int) {
-        val params = binding.viewHeaderSpacing.layoutParams
+        val b = _binding ?: return
+        val params = b.viewHeaderSpacing.layoutParams
         if (params.height != headerHeight) {
             params.height = headerHeight
-            binding.viewHeaderSpacing.layoutParams = params
+            b.viewHeaderSpacing.layoutParams = params
         }
+        val density = resources.displayMetrics.density
+        val startOffset = headerHeight
+        val endOffset = headerHeight + (56 * density).toInt()
+        b.swipeRefresh.setProgressViewOffset(true, startOffset, endOffset)
     }
 
     private fun setupViews() {
@@ -234,6 +303,19 @@ class TronClassHomeworkFragment : Fragment() {
         binding.tvHeaderSubtitle.text = courseNameText
         binding.btnBack.setOnClickListener {
             requireActivity().onBackPressedDispatcher.onBackPressed()
+        }
+
+        binding.btnCopyTitle.setOnClickListener {
+            val title = binding.tvHomeworkTitle.text?.toString()?.trim().orEmpty()
+            val reqDesc = binding.tvRequirementDesc.text?.toString()?.trim().orEmpty()
+            val copyText = if (reqDesc.isNotBlank() && reqDesc != "教师未提供文字说明") {
+                "【题目】$title\n\n【要求说明】\n$reqDesc"
+            } else {
+                title
+            }
+            val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("作业题目", copyText))
+            Toast.makeText(requireContext(), "已复制作业题目与要求至剪贴板", Toast.LENGTH_SHORT).show()
         }
 
         val isPad = TabletLayoutHelper.isTabletLandscape(requireContext())
@@ -264,6 +346,10 @@ class TronClassHomeworkFragment : Fragment() {
 
         binding.btnAddAttachment.setOnClickListener {
             filePickerLauncher.launch("*/*")
+        }
+
+        binding.btnCameraSubmit.setOnClickListener {
+            takePhoto()
         }
 
         binding.btnSubmitHomework.setOnClickListener {
@@ -298,15 +384,16 @@ class TronClassHomeworkFragment : Fragment() {
                     }
                 }
                 binding.scrollView.postDelayed({
-                    binding.scrollView.smoothScrollTo(0, binding.llHomeworkRootContainer.bottom)
-                    binding.etSubmissionComment.requestFocus()
+                    val b = _binding ?: return@postDelayed
+                    b.scrollView.smoothScrollTo(0, b.llHomeworkRootContainer.bottom)
+                    b.etSubmissionComment.requestFocus()
                 }, 100)
             }
         }
     }
 
     private fun loadData(forceRefresh: Boolean) {
-        binding.swipeRefresh.isRefreshing = true
+        _binding?.swipeRefresh?.isRefreshing = true
 
         viewLifecycleOwner.lifecycleScope.launch {
             val detailDeferred = async { client.fetchActivityDetail(activityId) }
@@ -315,7 +402,8 @@ class TronClassHomeworkFragment : Fragment() {
             val detailRes = detailDeferred.await()
             val subRes = subDeferred.await()
 
-            binding.swipeRefresh.isRefreshing = false
+            val b = _binding ?: return@launch
+            b.swipeRefresh.isRefreshing = false
 
             if (detailRes.isSuccess) {
                 activityDetail = detailRes.getOrNull()
@@ -329,6 +417,7 @@ class TronClassHomeworkFragment : Fragment() {
     }
 
     private fun renderUi() {
+        if (_binding == null) return
         val act = activityDetail
         val sub = submissionDetail
         val context = context ?: return
@@ -569,7 +658,7 @@ class TronClassHomeworkFragment : Fragment() {
                     context,
                     TronClassDownloadedItem(
                         fileId = upload.id.toString(),
-                        fileName = upload.name,
+                        fileName = upload.name ?: "附件",
                         courseId = courseId,
                         courseName = courseNameText,
                         filePath = destFile.absolutePath,
@@ -672,34 +761,48 @@ class TronClassHomeworkFragment : Fragment() {
         binding.llUploadProgress.visibility = View.VISIBLE
         binding.btnSubmitHomework.isEnabled = false
         binding.btnAddAttachment.isEnabled = false
+        binding.btnCameraSubmit.isEnabled = false
 
         viewLifecycleOwner.lifecycleScope.launch {
             val uploadedList = mutableListOf<TronClassUpload>()
 
             // 1. Upload each pending file
             for ((idx, pf) in pendingLocalFiles.withIndex()) {
-                if (pf.uploadResult != null) {
-                    uploadedList.add(pf.uploadResult!!)
+                val existingUp = pf.uploadResult
+                if (existingUp != null) {
+                    uploadedList.add(existingUp)
                     continue
                 }
 
-                binding.tvUploadStatusText.text = "正在上传 (${idx + 1}/${pendingLocalFiles.size}): ${pf.displayName}"
-                binding.progressBarUpload.progress = 0
-                binding.tvUploadProgressPercent.text = "0%"
+                val b1 = _binding ?: return@launch
+                b1.tvUploadStatusText.text = "正在上传 (${idx + 1}/${pendingLocalFiles.size}): ${pf.displayName}"
+                b1.progressBarUpload.progress = 0
+                b1.tvUploadProgressPercent.text = "0%"
 
                 val upRes = client.uploadFile(pf.file, pf.displayName) { percent ->
-                    binding.progressBarUpload.progress = percent
-                    binding.tvUploadProgressPercent.text = "$percent%"
+                    activity?.runOnUiThread {
+                        val pb = _binding ?: return@runOnUiThread
+                        pb.progressBarUpload.progress = percent
+                        pb.tvUploadProgressPercent.text = "$percent%"
+                    }
                 }
 
+                val b2 = _binding ?: return@launch
                 if (upRes.isSuccess) {
-                    val upItem = upRes.getOrNull()!!
+                    val upItem = upRes.getOrNull() ?: run {
+                        b2.llUploadProgress.visibility = View.GONE
+                        b2.btnSubmitHomework.isEnabled = true
+                        b2.btnAddAttachment.isEnabled = true
+                        b2.btnCameraSubmit.isEnabled = true
+                        return@launch
+                    }
                     pf.uploadResult = upItem
                     uploadedList.add(upItem)
                 } else {
-                    binding.llUploadProgress.visibility = View.GONE
-                    binding.btnSubmitHomework.isEnabled = true
-                    binding.btnAddAttachment.isEnabled = true
+                    b2.llUploadProgress.visibility = View.GONE
+                    b2.btnSubmitHomework.isEnabled = true
+                    b2.btnAddAttachment.isEnabled = true
+                    b2.btnCameraSubmit.isEnabled = true
 
                     val err = upRes.exceptionOrNull()?.message ?: "文件上传失败"
                     MaterialAlertDialogBuilder(context)
@@ -712,7 +815,8 @@ class TronClassHomeworkFragment : Fragment() {
             }
 
             // 2. Submit homework payload
-            binding.tvUploadStatusText.text = "正在提交作业数据..."
+            val b3 = _binding ?: return@launch
+            b3.tvUploadStatusText.text = "正在提交作业数据..."
             val isResubmit = submissionDetail?.isSubmitted() == true
             val submissionId = submissionDetail?.id
 
@@ -724,9 +828,11 @@ class TronClassHomeworkFragment : Fragment() {
                 submissionId = submissionId
             )
 
-            binding.llUploadProgress.visibility = View.GONE
-            binding.btnSubmitHomework.isEnabled = true
-            binding.btnAddAttachment.isEnabled = true
+            val b4 = _binding ?: return@launch
+            b4.llUploadProgress.visibility = View.GONE
+            b4.btnSubmitHomework.isEnabled = true
+            b4.btnAddAttachment.isEnabled = true
+            b4.btnCameraSubmit.isEnabled = true
 
             if (submitRes.isSuccess) {
                 pendingLocalFiles.clear()

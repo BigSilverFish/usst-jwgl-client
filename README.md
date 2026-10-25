@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.2.0">
-    <img src="https://img.shields.io/badge/Release-v1.2.0-blue.svg" alt="Release v1.2.0" />
+  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.2.1">
+    <img src="https://img.shields.io/badge/Release-v1.2.1-blue.svg" alt="Release v1.2.1" />
   </a>
   <a href="https://developer.android.com">
     <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-green.svg" alt="Android 7.0+" />
@@ -169,13 +169,13 @@
 
 | 安全项 | 实现方式 |
 | :--- | :--- |
-| **密码存储** | 采用 Google Jetpack EncryptedSharedPreferences + Android Keystore 硬件级 AES-256 加密，密钥集异常时自动重建或退回纯内存易失存储，彻底杜绝明文凭据落盘。 |
-| **网络通信** | 全面禁止明文 HTTP 流量，严格配置 `network_security_config.xml`，仅信任官方 HTTPS 通信，自动升级校内重定向链接。 |
-| **WebView 隔离** | 严禁向网页注入账号密码脚本，禁用第三方 Cookie 与混合内容，严格校验 `*.usst.edu.cn` HTTPS 域名白名单并按源域隔离 Cookie。 |
-| **日志脱敏** | 全面剥离 CAS 令牌、Cookie 值与个人信息日志，Release 构建通过 R8 自动移除全部调试日志。 |
-| **防数据备份泄露** | 禁用 allowBackup，配置 data_extraction_rules.xml，排除一切缓存与本地 SQLite 数据库被外部提取。 |
-| **广播导出防护** | 开机重启 Receiver 绑定 RECEIVE_BOOT_COMPLETED 系统级权限，阻止第三方 App 恶意唤起。 |
-| **存储暴露收窄** | FileProvider 路径严格收缩在私有下载目录，杜绝全目录遍历风险。 |
+| **凭据加密存储** | 教务账密与一网畅学 Token 均采用 Google Jetpack `EncryptedSharedPreferences` + Android Keystore 硬件级 AES-256 (SIV/GCM) 加密存储，首次启动自动完成旧版明文无感迁移与擦除；用户退出或切换账号时彻底清空凭据与离线缓存。 |
+| **网络通信安全** | 全面禁止全局明文 HTTP 流量，配置 `network_security_config.xml` 强制全局 HTTPS；OkHttp 拦截器与图片加载器严格校验 HTTPS 与目标域名（仅向校内与畅课受信任域名发送 Session 凭证），禁止凭据外泄。 |
+| **WebView 安全与隔离** | 全面禁用第三方 Cookie 与混合内容（`MIXED_CONTENT_NEVER_ALLOW`），Release 版本关闭远程调试；严密控制导航白名单，仅在确认目标为官方 CAS 统一认证地址（`ids6.usst.edu.cn` / `ids6-443.webvpn.usst.edu.cn/authserver/login`）且当前页面源核实无误后才执行自动填密，防止凭据被钓鱼劫持。 |
+| **日志脱敏与混淆** | 全面剥离 CAS 令牌、Cookie 值与个人信息日志，Release 构建通过 R8 混淆并自动移除全部调试日志。 |
+| **防数据备份泄露** | 禁用 `allowBackup`，配置 `data_extraction_rules.xml`，排除一切缓存与本地 SQLite 数据库被系统备份或外部 adb 提取。 |
+| **广播导出防护** | 开机重启 Receiver 绑定 `RECEIVE_BOOT_COMPLETED` 系统级权限，阻止第三方 App 恶意唤起。 |
+| **存储暴露收窄** | `FileProvider` 路径严格收缩在私有下载与报表子目录（`Download/` 与 `grade_reports/`），彻底杜绝全目录遍历风险。 |
 | **独立私钥签名** | Release 构建采用独立 2048 位 RSA 私钥签名（SHA384withRSA），保障分发完整性与升级安全。 |
 | **隐私承诺** | **本 App 为非官方开源项目，仅供开发学习交流，不收集、不上传任何隐私数据。所有数据均保存在用户手机本地。** |
 
@@ -204,6 +204,18 @@
 ---
 
 ## 📝 版本更新历史 (Changelog)
+
+### v1.2.1 (2026-10-25)
+- **🔒 安全规范专项加固（全面消除复审报告中 7 项 P1/P2 级隐患）**：
+  - **网络策略强制全局 HTTPS**：恢复 `network_security_config.xml` 全局禁用明文 HTTP (`cleartextTrafficPermitted="false"`)，彻底杜绝中间人篡改与明文泄漏；
+  - **畅课凭据 Keystore 硬件级加密**：`TronClassPreferences` 全面升级为 Google Jetpack `EncryptedSharedPreferences` (AES-256 SIV/GCM) 硬件级加密，启动时自动无感迁移旧版明文凭据并安全擦除，遭遇硬件 Keystore 损坏自动重置并提供纯内存运行回退；
+  - **CAS SSO 统一认证严格源与路径校验**：废弃松散的 URL 子串包含判断，严格核验 HTTPS scheme、官方认证域名（`ids6.usst.edu.cn` 与 `ids6-443.webvpn.usst.edu.cn`）与 `/authserver/login` 路径前缀，注入前校验真实当前源与回调目标一致，增加登录白名单导航控制；
+  - **敏感凭证防外泄隔离**：OkHttp 拦截器与图片加载器限制仅向受信任的官方 HTTPS 域名（`*.usst.edu.cn`、`*.tronclass.com.cn`）发送 `x-session-id` 与鉴权 Cookie，富文本渲染自动升级 HTTPS 并阻断 Cookie；
+  - **账号一致性核验与彻底退出**：退出登录时联动清除畅课 Token 与离线数据缓存，进入畅课时比对当前教务学号一致性，防止不同账号在同一设备登录产生本地数据串染；
+  - **WebView 安全加固**：生产 Release 构建关闭 `setWebContentsDebuggingEnabled` 远程调试端口，禁用混合内容 (`MIXED_CONTENT_NEVER_ALLOW`) 与第三方 Cookie；
+  - **存储暴露面收窄**：`file_paths.xml` 移除所有 `path="."` 根目录映射，严格收窄为业务使用的私有下载与成绩单报表子目录。
+- **📦 架构精简与安装包优化**：
+  - 彻底剔除 32 位 `armeabi-v7a` 冗余架构库，聚焦 64 位主流平台（`arm64-v8a`），安装包极致轻量。
 
 ### v1.2.0 (2026-10-25)
 - **🎓 一网畅学 (TronClass) 全面原生重构与深度集成**：
@@ -297,12 +309,12 @@
 ## 📥 下载与安装
 
 > [!NOTE]
-> **升级建议**：建议所有用户更新至最新 **v1.2.0** 版本，享受一网畅学原生化深度集成、0ms 秒开、扫码定位签到、作业截止二级提醒与更优质的联动体验！
+> **升级建议**：建议所有用户更新至最新 **v1.2.1** 版本，享受更强固的企业级凭据安全加密、严格 CAS 统一认证校验、0ms 秒开与原生畅课教学体验！
 
 请前往 [Releases 页面](https://github.com/BigSilverFish/usst-jwgl-client/releases) 下载最新发布的 Release 安装包：
 
-- **最新稳定版**：[v1.2.0 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.2.0)
-- **直接下载 APK**：[app-release.apk](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.2.0/app-release.apk)
+- **最新稳定版**：[v1.2.1 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.2.1)
+- **直接下载 APK**：[app-release.apk](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.2.1/app-release.apk)
 - **安装要求**：Android 7.0 (API 24) 及以上版本的安卓设备。
 
 ---
