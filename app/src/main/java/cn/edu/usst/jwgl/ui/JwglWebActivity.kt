@@ -29,14 +29,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import android.content.res.Configuration
+import androidx.core.view.ViewCompat
+import androidx.core.view.updatePadding
+import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.network.JwglClient
@@ -119,21 +115,7 @@ class JwglWebActivity : AppCompatActivity() {
 
     private var pendingPermissionRequest: PermissionRequest? = null
 
-    private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
-        if (result.contents != null) {
-            onScanResultReceived(result.contents)
-        } else {
-            onScanCanceled()
-        }
-    }
 
-    private val albumQrLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            decodeQrFromUri(result.data!!.data!!)
-        }
-    }
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -144,7 +126,7 @@ class JwglWebActivity : AppCompatActivity() {
         } else {
             pendingPermissionRequest?.deny()
             pendingPermissionRequest = null
-            Toast.makeText(this, "–Ë“™œ‡ª˙»®œﬁ“‘Ω¯––…®¬Î", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "ÈúÄË¶ÅÁõ∏Êú∫ÊùÉÈôê‰ª•ËøõË°åÊâ´Á†Å", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -161,7 +143,7 @@ class JwglWebActivity : AppCompatActivity() {
             pendingGeolocationCallback?.invoke(pendingGeolocationOrigin, true, false)
         } else {
             pendingGeolocationCallback?.invoke(pendingGeolocationOrigin, false, false)
-            Toast.makeText(this, "–Ë“™∂®Œª»®œﬁ“‘ÕÍ≥…øŒÃ√«©µΩ", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "ÈúÄË¶ÅÂÆö‰ΩçÊùÉÈôê‰ª•ÂÆåÊàêËØæÂ†ÇÁ≠æÂà∞", Toast.LENGTH_SHORT).show()
         }
         pendingGeolocationCallback = null
         pendingGeolocationOrigin = null
@@ -171,15 +153,36 @@ class JwglWebActivity : AppCompatActivity() {
         @android.webkit.JavascriptInterface
         fun onEpisodeFound(episodeInfo: String) {
             runOnUiThread {
-                Toast.makeText(this@JwglWebActivity, "“—◊‘∂ØÃ¯◊™÷¡£∫$episodeInfo", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@JwglWebActivity, "Â∑≤Ëá™Âä®Ë∑≥ËΩ¨Ëá≥Ôºö$episodeInfo", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        val isDarkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = !isDarkMode
+
         binding = ActivityWebViewBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        val density = resources.displayMetrics.density
+        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val fallbackStatusTop = if (resId > 0) maxOf(resources.getDimensionPixelSize(resId), (36 * density).toInt()) else (36 * density).toInt()
+        binding.viewStatusBarSpacer.layoutParams.height = fallbackStatusTop
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val statusBar = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val navBar = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val topPad = if (statusBar.top > 0) statusBar.top else fallbackStatusTop
+            binding.viewStatusBarSpacer.layoutParams.height = topPad
+            binding.viewStatusBarSpacer.requestLayout()
+            binding.layoutNormalWeb.updatePadding(bottom = navBar.bottom)
+            insets
+        }
 
         val rawTargetUrl = intent.getStringExtra(EXTRA_URL) ?: DEFAULT_TARGET_URL
         val targetUrl = sanitizeAndValidateUrl(rawTargetUrl)
@@ -208,6 +211,21 @@ class JwglWebActivity : AppCompatActivity() {
         if (host.isNullOrBlank()) return false
         val lower = host.lowercase()
         return lower == "usst.edu.cn" || lower.endsWith(".usst.edu.cn")
+    }
+
+    private fun isTrustedCasLoginUrl(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host?.lowercase()
+            val path = uri.path?.lowercase() ?: ""
+            scheme == "https" &&
+                (host == "ids6.usst.edu.cn" || host == "ids6-443.webvpn.usst.edu.cn") &&
+                path.startsWith("/authserver/login")
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun sanitizeAndValidateUrl(url: String): String {
@@ -242,14 +260,6 @@ class JwglWebActivity : AppCompatActivity() {
         updateDesktopMenuItemTitle()
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                R.id.action_scan -> {
-                    launchNativeScanner()
-                    true
-                }
-                R.id.action_album_scan -> {
-                    launchAlbumScanner()
-                    true
-                }
                 R.id.action_refresh -> {
                     binding.webView.reload()
                     true
@@ -259,7 +269,7 @@ class JwglWebActivity : AppCompatActivity() {
                     applyUserAgent(binding.webView.url ?: targetUrl)
                     updateDesktopMenuItemTitle()
                     binding.webView.reload()
-                    val toastText = if (isDesktopMode) "“—«–ªª÷¡µÁƒ‘∞Ê ”Õº" else "“—«–ªª÷¡ ÷ª˙∞Ê ”Õº"
+                    val toastText = if (isDesktopMode) "Â∑≤ÂàáÊç¢Ëá≥ÁîµËÑëÁâàËßÜÂõæ" else "Â∑≤ÂàáÊç¢Ëá≥ÊâãÊú∫ÁâàËßÜÂõæ"
                     Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
                     true
                 }
@@ -268,7 +278,7 @@ class JwglWebActivity : AppCompatActivity() {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
                     } catch (e: Exception) {
-                        Toast.makeText(this, "Œﬁ∑®µ˜”√Õ‚≤ø‰Ø¿¿∆˜¥Úø™", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Êó†Ê≥ïË∞ÉÁî®Â§ñÈÉ®ÊµèËßàÂô®ÊâìÂºÄ", Toast.LENGTH_SHORT).show()
                     }
                     true
                 }
@@ -279,7 +289,7 @@ class JwglWebActivity : AppCompatActivity() {
 
     private fun updateDesktopMenuItemTitle() {
         val menuItem = binding.toolbar.menu.findItem(R.id.action_toggle_desktop) ?: return
-        menuItem.title = if (isDesktopMode) "«–ªªŒ™ ÷ª˙∞Ê" else "«–ªªŒ™µÁƒ‘∞Ê"
+        menuItem.title = if (isDesktopMode) "ÂàáÊç¢‰∏∫ÊâãÊú∫Áâà" else "ÂàáÊç¢‰∏∫ÁîµËÑëÁâà"
     }
 
     private fun handleBackPress() {
@@ -347,17 +357,19 @@ class JwglWebActivity : AppCompatActivity() {
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
             textZoom = 100
         }
 
-        WebView.setWebContentsDebuggingEnabled(true)
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         applyUserAgent(targetUrl)
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(binding.webView, true)
+        cookieManager.setAcceptThirdPartyCookies(binding.webView, false)
 
         binding.webView.addJavascriptInterface(LiveNavInterface(), "AndroidLiveNav")
 
@@ -437,7 +449,7 @@ class JwglWebActivity : AppCompatActivity() {
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 super.onReceivedTitle(view, title)
-                if (!title.isNullOrBlank() && !title.startsWith("http") && !title.contains("Õ≥“ª…Ì∑›»œ÷§") && !title.contains("µ«¬º")) {
+                if (!title.isNullOrBlank() && !title.startsWith("http") && !title.contains("Áªü‰∏ÄË∫´‰ªΩËÆ§ËØÅ") && !title.contains("ÁôªÂΩï")) {
                     binding.toolbar.title = title
                 }
             }
@@ -496,7 +508,7 @@ class JwglWebActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 val host = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 Log.d(TAG, "onPageStarted: host=$host, url=$url")
-                if (url != null && !url.contains("authserver/login")) {
+                if (!isTrustedCasLoginUrl(url)) {
                     casAttemptCount = 0
                 }
             }
@@ -507,8 +519,8 @@ class JwglWebActivity : AppCompatActivity() {
                 val host = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 Log.d(TAG, "onPageFinished: host=$host, url=$url")
 
-                // Auto-fill and submit unified auth (CAS) if landing on the login page
-                if (url != null && (url.contains("ids6.usst.edu.cn/authserver/login") || url.contains("ids6-443.webvpn.usst.edu.cn/authserver/login"))) {
+                // Auto-fill and submit unified auth (CAS) if landing on the login page (strictly validated)
+                if (isTrustedCasLoginUrl(url) && isTrustedCasLoginUrl(view?.url)) {
                     if (casAttemptCount < 3) {
                         val auth = AuthPreferences(this@JwglWebActivity)
                         val studentId = auth.getStudentId()
@@ -600,10 +612,10 @@ class JwglWebActivity : AppCompatActivity() {
                                 // 1. Mobile H5 Flow (jy-mobile-resourcemanage-ui)
                                 // ==========================================
 
-                                // Step A: Switch to "µ„≤•" tab if on liveList
+                                // Step A: Switch to "ÁÇπÊí≠" tab if on liveList
                                 if (hash.indexOf('/liveList') !== -1 || (!hash.indexOf('/videoList') !== -1 && !hash.indexOf('/play-video') !== -1)) {
                                     var tabs = Array.from(document.querySelectorAll('.van-tab'));
-                                    var vodTab = tabs.find(function(t) { return t.innerText && t.innerText.trim() === 'µ„≤•'; });
+                                    var vodTab = tabs.find(function(t) { return t.innerText && t.innerText.trim() === 'ÁÇπÊí≠'; });
                                     if (vodTab && vodTab.getAttribute('aria-selected') !== 'true') {
                                         vodTab.click();
                                         return;
@@ -612,7 +624,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                                 // Step B & C: On videoList, search course and click it
                                 if (hash.indexOf('/videoList') !== -1) {
-                                    var input = document.querySelector('input[placeholder*="øŒ≥Ã√˚≥∆"]');
+                                    var input = document.querySelector('input[placeholder*="ËØæÁ®ãÂêçÁß∞"]');
                                     if (input && courseQuery) {
                                         if (!searchedCourse && input.value !== courseQuery) {
                                             searchedCourse = true;
@@ -655,8 +667,8 @@ class JwglWebActivity : AppCompatActivity() {
                                         
                                         // 1. Both targetDate AND node
                                         if (targetNode > 0) {
-                                            var n1 = 'µ⁄' + targetNode + 'Ω⁄';
-                                            var n2 = 'µ⁄ ' + targetNode + ' Ω⁄';
+                                            var n1 = 'Á¨¨' + targetNode + 'ËäÇ';
+                                            var n2 = 'Á¨¨ ' + targetNode + ' ËäÇ';
                                             var m1 = cardList.find(function(c) {
                                                 var text = c.innerText;
                                                 return text.indexOf(targetDate) !== -1 && (text.indexOf(n1) !== -1 || text.indexOf(n2) !== -1);
@@ -679,7 +691,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                                     var matchedCard = matchEpisode(cards);
 
-                                    // If not found in initial horizontal list, try opening the full "π≤º∆ X Ω⁄" sheet
+                                    // If not found in initial horizontal list, try opening the full "ÂÖ±ËÆ° X ËäÇ" sheet
                                     if (!matchedCard) {
                                         var moreBtn = document.querySelector('.title-box-right');
                                         if (moreBtn && !document.querySelector('.selection-more')) {
@@ -766,7 +778,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                 if (!isAllowedUsstHost(host)) {
                     Log.w(TAG, "Blocked navigation to external host: $host")
-                    Toast.makeText(this@JwglWebActivity, "“—¿πΩÿ∑«–£‘∞Õ¯”Ú√˚∑√Œ : ${host ?: ""}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@JwglWebActivity, "Â∑≤Êã¶Êà™ÈùûÊ†°Âõ≠ÁΩëÂüüÂêçËÆøÈóÆ: ${host ?: ""}", Toast.LENGTH_SHORT).show()
                     return true
                 }
 
@@ -798,8 +810,8 @@ class JwglWebActivity : AppCompatActivity() {
         if (studentId.isNotEmpty() && password.isNotEmpty()) {
             binding.layoutLoading.visibility = View.VISIBLE
             binding.tvLoadingMessage.text = when {
-                targetUrl.contains("new2017") -> "’˝‘⁄Œ™—ßπ§“ªÃÂªØ»œ÷§Õ≥“ªµ«¬ºª·ª∞..."
-                else -> "’˝‘⁄Œ™ΩÃŒÒœµÕ≥»œ÷§Õ¯“≥ª·ª∞..."
+                targetUrl.contains("new2017") -> "Ê≠£Âú®‰∏∫Â≠¶Â∑•‰∏Ä‰ΩìÂåñËÆ§ËØÅÁªü‰∏ÄÁôªÂΩï‰ºöËØù..."
+                else -> "Ê≠£Âú®‰∏∫ÊïôÂä°Á≥ªÁªüËÆ§ËØÅÁΩëÈ°µ‰ºöËØù..."
             }
 
             lifecycleScope.launch {
@@ -869,103 +881,7 @@ class JwglWebActivity : AppCompatActivity() {
         Log.d(TAG, "Synced ${cookies.size} cookies to Android WebView")
     }
 
-    fun launchNativeScanner() {
-        val options = ScanOptions().apply {
-            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("∂‘◊º“ªÕ¯≥©—ß∂˛Œ¨¬Î£®«©µΩ / øŒÃ√ª•∂Ø / µÁƒ‘∂Àµ«¬º£©")
-            setCameraId(0)
-            setBeepEnabled(true)
-            setBarcodeImageEnabled(false)
-            setOrientationLocked(true)
-            setCaptureActivity(PortraitCaptureActivity::class.java)
-        }
-        scanLauncher.launch(options)
-    }
 
-    fun launchAlbumScanner() {
-        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-            type = "image/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-        }
-        albumQrLauncher.launch(intent)
-    }
-
-    private fun decodeQrFromUri(uri: Uri) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    val bitmap = BitmapFactory.decodeStream(stream) ?: return@use
-                    val intArray = IntArray(bitmap.width * bitmap.height)
-                    bitmap.getPixels(intArray, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                    val source = RGBLuminanceSource(bitmap.width, bitmap.height, intArray)
-                    val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-                    val hints = mapOf(
-                        DecodeHintType.TRY_HARDER to true,
-                        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
-                    )
-                    val result = MultiFormatReader().decode(binaryBitmap, hints)
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@JwglWebActivity, "œ‡≤· ∂¬Î≥…π¶", Toast.LENGTH_SHORT).show()
-                        onScanResultReceived(result.text)
-                    }
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@JwglWebActivity, "Œ¥‘⁄À˘—°Õº∆¨÷– ∂±µΩ∂˛Œ¨¬Î", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    private fun onScanResultReceived(codeStr: String) {
-        Log.d(TAG, "onScanResultReceived: codeStr=$codeStr")
-        val quoted = JSONObject.quote(codeStr)
-        val js = """
-            (function() {
-                try {
-                    if (window.__nativeScanResolve) {
-                        window.__nativeScanResolve({ content: $quoted });
-                        window.__nativeScanResolve = null;
-                    }
-                    var app = document.querySelector('#app');
-                    var vueApp = app ? app.__vue_app__ : null;
-                    var router = vueApp && vueApp.config ? vueApp.config.globalProperties.${'$'}router : null;
-                    if (router) {
-                        router.push({
-                            name: 'scanner',
-                            params: { codeStr: $quoted }
-                        });
-                    }
-                } catch (e) {
-                    console.error('Failed to dispatch scan result', e);
-                }
-            })();
-        """.trimIndent()
-        binding.webView.evaluateJavascript(js, null)
-    }
-
-    private fun onScanCanceled() {
-        val js = """
-            (function() {
-                try {
-                    if (window.__nativeScanReject) {
-                        window.__nativeScanReject(new Error('User cancelled scan'));
-                        window.__nativeScanReject = null;
-                    }
-                    var app = document.querySelector('#app');
-                    var vueApp = app ? app.__vue_app__ : null;
-                    var router = vueApp && vueApp.config ? vueApp.config.globalProperties.${'$'}router : null;
-                    if (router) {
-                        var cur = router.currentRoute.value;
-                        if (cur && (cur.name === 'scanner' || cur.path === '/scanner') && (!cur.params || !cur.params.codeStr)) {
-                            router.go(-1);
-                        }
-                    }
-                } catch (e) {}
-            })();
-        """.trimIndent()
-        binding.webView.evaluateJavascript(js, null)
-    }
 
     override fun onDestroy() {
         if (customVideoView != null) {
