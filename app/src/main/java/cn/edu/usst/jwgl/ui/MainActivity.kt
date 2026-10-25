@@ -33,14 +33,23 @@ import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.DataCacheManager
+import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.model.ExamItem
 import cn.edu.usst.jwgl.data.model.GradeDocumentType
 import cn.edu.usst.jwgl.data.model.GradeReport
 import cn.edu.usst.jwgl.data.model.StudentProfile
+import cn.edu.usst.jwgl.data.model.StudentRankingInfo
+import cn.edu.usst.jwgl.util.RankingPdfParser
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.text.style.RelativeSizeSpan
+import android.graphics.Typeface
 import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.data.wakeup.AppDatabase
+import cn.edu.usst.jwgl.data.wakeup.CourseConflictInfo
 import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.data.wakeup.TableBean
 import cn.edu.usst.jwgl.data.wakeup.WakeupScheduleImporter
@@ -49,6 +58,28 @@ import cn.edu.usst.jwgl.ui.adapter.CourseGradeAdapter
 import cn.edu.usst.jwgl.ui.wakeup.AddCourseActivity
 import cn.edu.usst.jwgl.ui.wakeup.ScheduleManagerBottomSheet
 import cn.edu.usst.jwgl.ui.wakeup.SchedulePagerAdapter
+import cn.edu.usst.jwgl.ui.scanner.MlKitScannerActivity
+import cn.edu.usst.jwgl.ui.tronclass.TronClassHomeworkActivity
+import cn.edu.usst.jwgl.data.local.TronClassCacheManager
+import cn.edu.usst.jwgl.data.local.TronClassPreferences
+import cn.edu.usst.jwgl.data.model.TronClassCourse
+import cn.edu.usst.jwgl.data.model.TronClassRollcall
+import cn.edu.usst.jwgl.data.model.TronClassTodo
+import cn.edu.usst.jwgl.data.network.TronClassClient
+import cn.edu.usst.jwgl.ui.tronclass.TronClassCourseAdapter
+import cn.edu.usst.jwgl.ui.tronclass.TronClassCourseDetailActivity
+import cn.edu.usst.jwgl.ui.tronclass.TronClassDownloadActivity
+import cn.edu.usst.jwgl.ui.tronclass.TronClassCourseDetailFragment
+import cn.edu.usst.jwgl.ui.tronclass.TronClassHomeworkFragment
+import cn.edu.usst.jwgl.ui.tronclass.TronClassExamFragment
+import cn.edu.usst.jwgl.ui.tronclass.TronClassDownloadFragment
+import cn.edu.usst.jwgl.worker.TronClassDdlScheduler
+import cn.edu.usst.jwgl.ui.tronclass.TronClassLoginActivity
+import cn.edu.usst.jwgl.ui.tronclass.TronClassTodoAdapter
+import cn.edu.usst.jwgl.ui.tronclass.RadarRollcallBottomSheetDialog
+import android.app.ProgressDialog
+import android.widget.EditText
+import kotlinx.coroutines.async
 import cn.edu.usst.jwgl.util.ApkDownloadHelper
 import cn.edu.usst.jwgl.util.CalendarExportHelper
 import android.Manifest
@@ -93,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_PROFILE = "extra_student_profile"
         const val EXTRA_TAB = "extra_tab"
         const val EXTRA_GUEST_MODE = "extra_guest_mode"
+        private const val KEY_SAVED_TAB_NAME = "key_saved_tab_name"
         var topBarHeightPx: Int = 0
         var bottomBarHeightPx: Int = 0
     }
@@ -126,6 +158,28 @@ class MainActivity : AppCompatActivity() {
         }
         pendingCalendarAction = null
     }
+
+
+
+    private val tronClassLoginLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        isAutoAuthenticatingTronClass = false
+        if (res.resultCode == RESULT_OK) {
+            updateTronClassUserHeader()
+            loadTronClassData(forceRefresh = true)
+        } else {
+            updateTronClassUserHeader()
+        }
+    }
+
+    private val tronClassClient by lazy { TronClassClient(this) }
+    private lateinit var tronClassTodoAdapter: TronClassTodoAdapter
+    private lateinit var tronClassCourseAdapter: TronClassCourseAdapter
+    private var allTronClassCourses: List<TronClassCourse> = emptyList()
+    private var currentSelectedSemester: String? = null
+    private var tronClassCourseSearchQuery: String = ""
+    private var tronClassActiveRollcalls: List<TronClassRollcall> = emptyList()
+    private var isTronClassInitialized = false
+    private var isAutoAuthenticatingTronClass = false
 
     fun checkAndRequestCalendarPermission(action: () -> Unit) {
         if (ContextCompat.checkSelfPermission(
@@ -171,7 +225,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private enum class ReminderType { COURSE, EXAM }
+    private enum class ReminderType { COURSE, EXAM, TRONCLASS_24H, TRONCLASS_URGENT }
     private var pendingReminderType: ReminderType? = null
 
     private var activeDisclaimerDialog: androidx.appcompat.app.AlertDialog? = null
@@ -195,6 +249,22 @@ class MainActivity : AppCompatActivity() {
                     val text = CourseReminderManager.formatAdvanceMinutes(CourseReminderManager.getExamReminderAdvanceMinutes(this))
                     Toast.makeText(this, "已开启考前 $text 提醒", Toast.LENGTH_SHORT).show()
                 }
+                ReminderType.TRONCLASS_24H -> {
+                    binding.switchTronClassDdl24h.isChecked = true
+                    TronClassPreferences(this).setDdlReminder24hEnabled(true)
+                    updateReminderSubtitles()
+                    TronClassDdlScheduler.scheduleFromPreferences(this)
+                    Toast.makeText(this, "已开启作业截止 24 小时预警", Toast.LENGTH_SHORT).show()
+                }
+                ReminderType.TRONCLASS_URGENT -> {
+                    binding.switchTronClassDdlUrgent.isChecked = true
+                    val prefs = TronClassPreferences(this)
+                    prefs.setDdlReminderUrgentEnabled(true)
+                    updateReminderSubtitles()
+                    TronClassDdlScheduler.scheduleFromPreferences(this)
+                    val text = "${prefs.getDdlReminderUrgentHours()} 小时"
+                    Toast.makeText(this, "已开启作业临期提前 $text 提醒", Toast.LENGTH_SHORT).show()
+                }
                 null -> {}
             }
         } else {
@@ -207,6 +277,16 @@ class MainActivity : AppCompatActivity() {
                 ReminderType.EXAM -> {
                     binding.switchExamReminder.isChecked = false
                     CourseReminderManager.setExamReminderEnabled(this, false)
+                    updateReminderSubtitles()
+                }
+                ReminderType.TRONCLASS_24H -> {
+                    binding.switchTronClassDdl24h.isChecked = false
+                    TronClassPreferences(this).setDdlReminder24hEnabled(false)
+                    updateReminderSubtitles()
+                }
+                ReminderType.TRONCLASS_URGENT -> {
+                    binding.switchTronClassDdlUrgent.isChecked = false
+                    TronClassPreferences(this).setDdlReminderUrgentEnabled(false)
                     updateReminderSubtitles()
                 }
                 null -> {}
@@ -334,6 +414,41 @@ class MainActivity : AppCompatActivity() {
                 binding.pageGradeReports.headerGradeReports.paddingRight,
                 (10 * density).toInt()
             )
+            binding.pageTronclass.llTronClassHeaderContainer.setPadding(
+                binding.pageTronclass.llTronClassHeaderContainer.paddingLeft,
+                statusTopPad,
+                binding.pageTronclass.llTronClassHeaderContainer.paddingRight,
+                0
+            )
+            binding.pageTronclass.llTronClassHeaderContainer.post {
+                updateTronClassHeaderSpacing(binding.pageTronclass.llTronClassHeaderContainer.height)
+            }
+
+            binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.setPadding(
+                binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.paddingLeft,
+                statusTopPad,
+                binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.paddingRight,
+                0
+            )
+            binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.post {
+                updateMoreFeaturesHeaderSpacing(binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.height)
+            }
+
+            binding.llProfileHeaderContainer.setPadding(
+                binding.llProfileHeaderContainer.paddingLeft,
+                statusTopPad,
+                binding.llProfileHeaderContainer.paddingRight,
+                0
+            )
+            binding.llProfileHeaderContainer.post {
+                updateProfileHeaderSpacing(binding.llProfileHeaderContainer.height)
+            }
+
+            val drawerStatusTop = if (statusBarInsets.top > 0) statusBarInsets.top else (28 * density).toInt()
+            if (binding.layoutDrawer.viewDrawerStatusBarTop.layoutParams.height != drawerStatusTop) {
+                binding.layoutDrawer.viewDrawerStatusBarTop.layoutParams.height = drawerStatusTop
+                binding.layoutDrawer.viewDrawerStatusBarTop.requestLayout()
+            }
 
             insets
         }
@@ -368,6 +483,18 @@ class MainActivity : AppCompatActivity() {
                 .setBlurRadius(20f)
 
             binding.pageGradeReports.blurViewGradeReports.setupWith(rootView, RenderEffectBlur())
+                .setFrameClearDrawable(windowBackground)
+                .setBlurRadius(20f)
+
+            binding.pageTronclass.blurViewTronClass.setupWith(rootView, RenderEffectBlur())
+                .setFrameClearDrawable(windowBackground)
+                .setBlurRadius(20f)
+
+            binding.pageMoreFeatures.blurViewMoreFeatures.setupWith(rootView, RenderEffectBlur())
+                .setFrameClearDrawable(windowBackground)
+                .setBlurRadius(20f)
+
+            binding.blurViewProfile.setupWith(rootView, RenderEffectBlur())
                 .setFrameClearDrawable(windowBackground)
                 .setBlurRadius(20f)
 
@@ -427,20 +554,29 @@ class MainActivity : AppCompatActivity() {
             showAuthorDisclaimerDialog(allowDismiss = false)
         }
 
-        val initialTab = intent.getIntExtra(EXTRA_TAB, 1) // Default to 1 (课程表)
-        when (initialTab) {
-            0 -> switchTab(MainTab.PROFILE)
-            1 -> switchTab(MainTab.TIMETABLE)
-            2 -> switchTab(MainTab.GRADES)
-            3 -> switchTab(MainTab.COURSE_SEARCH)
-            4 -> switchTab(MainTab.FREE_CLASSROOM)
-            5 -> switchTab(MainTab.EXAM_QUERY)
-            6 -> switchTab(MainTab.GRADE_REPORTS)
-            7 -> switchTab(MainTab.MORE_FEATURES)
-            else -> switchTab(MainTab.TIMETABLE)
+        val savedTabName = savedInstanceState?.getString(KEY_SAVED_TAB_NAME)
+        if (savedTabName != null) {
+            try {
+                switchTab(MainTab.valueOf(savedTabName))
+            } catch (e: Exception) {
+                switchTab(MainTab.TIMETABLE)
+            }
+        } else {
+            val initialTab = intent.getIntExtra(EXTRA_TAB, 1)
+            when (initialTab) {
+                0 -> switchTab(MainTab.PROFILE)
+                1 -> switchTab(MainTab.TIMETABLE)
+                2 -> switchTab(MainTab.GRADES)
+                3 -> switchTab(MainTab.COURSE_SEARCH)
+                4 -> switchTab(MainTab.FREE_CLASSROOM)
+                5 -> switchTab(MainTab.EXAM_QUERY)
+                6 -> switchTab(MainTab.GRADE_REPORTS)
+                7 -> switchTab(MainTab.MORE_FEATURES)
+                8 -> switchTab(MainTab.TRONCLASS)
+                else -> switchTab(MainTab.TIMETABLE)
+            }
+            handleIntentExtras(intent)
         }
-
-        handleIntentExtras(intent)
 
         // 异步预热全校课表本地缓存至内存（避免用户切换至全校课表或空教室自习查询时等待）
         lifecycleScope.launch(Dispatchers.IO) {
@@ -464,6 +600,9 @@ class MainActivity : AppCompatActivity() {
     private var lastNavBarBottomInsetPx: Int = 0
     private var lastStatusTopPadPx: Int = 0
 
+    fun getStatusTopPad(): Int = lastStatusTopPadPx.takeIf { it > 0 } ?: (32 * resources.displayMetrics.density).toInt()
+    fun getBottomInset(): Int = lastNavBarBottomInsetPx
+
     private fun isPhoneBottomBarMode(): Boolean {
         return !isTabletLandscapeMode && !isGuestMode &&
                 TimetableSettingHelper.getPhoneNavMode(this) == TimetableSettingHelper.NAV_MODE_BOTTOM
@@ -478,14 +617,14 @@ class MainActivity : AppCompatActivity() {
 
         binding.scrollProfile.setPadding(
             binding.scrollProfile.paddingLeft,
-            statusTopPad,
+            binding.scrollProfile.paddingTop,
             binding.scrollProfile.paddingRight,
             bottomBarHeightPx
         )
-        binding.pageMoreFeatures.llMoreFeaturesContent.setPadding(
-            binding.pageMoreFeatures.llMoreFeaturesContent.paddingLeft,
-            statusTopPad,
-            binding.pageMoreFeatures.llMoreFeaturesContent.paddingRight,
+        binding.pageMoreFeatures.scrollMoreFeatures.setPadding(
+            binding.pageMoreFeatures.scrollMoreFeatures.paddingLeft,
+            binding.pageMoreFeatures.scrollMoreFeatures.paddingTop,
+            binding.pageMoreFeatures.scrollMoreFeatures.paddingRight,
             bottomBarHeightPx
         )
         binding.scrollGrades.setPadding(
@@ -518,6 +657,12 @@ class MainActivity : AppCompatActivity() {
             binding.pageGradeReports.scrollGradeReports.paddingRight,
             bottomBarHeightPx
         )
+        binding.pageTronclass.llTronClassContent.setPadding(
+            binding.pageTronclass.llTronClassContent.paddingLeft,
+            binding.pageTronclass.llTronClassContent.paddingTop,
+            binding.pageTronclass.llTronClassContent.paddingRight,
+            bottomBarHeightPx
+        )
 
         supportFragmentManager.fragments.filterIsInstance<cn.edu.usst.jwgl.ui.wakeup.ScheduleWeekFragment>()
             .forEach { it.applyContentPadding() }
@@ -540,6 +685,8 @@ class MainActivity : AppCompatActivity() {
             binding.pageExamQuery.btnOpenDrawerExamQuery.setImageResource(R.drawable.ic_arrow_back)
             binding.pageGradeReports.btnOpenDrawerGradeReports.visibility = View.VISIBLE
             binding.pageGradeReports.btnOpenDrawerGradeReports.setImageResource(R.drawable.ic_arrow_back)
+            binding.pageTronclass.btnOpenDrawerTronClass.visibility = View.GONE
+            binding.pageMoreFeatures.btnOpenDrawerMoreFeatures.visibility = View.GONE
 
             binding.rowDoubleTapDrawer.visibility = View.GONE
             binding.dividerDoubleTapDrawer.visibility = View.GONE
@@ -583,6 +730,8 @@ class MainActivity : AppCompatActivity() {
             binding.pageExamQuery.btnOpenDrawerExamQuery.setImageResource(R.drawable.ic_arrow_back)
             binding.pageGradeReports.btnOpenDrawerGradeReports.visibility = View.VISIBLE
             binding.pageGradeReports.btnOpenDrawerGradeReports.setImageResource(R.drawable.ic_arrow_back)
+            binding.pageTronclass.btnOpenDrawerTronClass.visibility = View.GONE
+            binding.pageMoreFeatures.btnOpenDrawerMoreFeatures.visibility = View.GONE
 
             // Double-tap drawer option is only applicable in Sidebar mode
             binding.rowDoubleTapDrawer.visibility = View.GONE
@@ -602,6 +751,9 @@ class MainActivity : AppCompatActivity() {
             binding.pageExamQuery.btnOpenDrawerExamQuery.setImageResource(R.drawable.ic_menu)
             binding.pageGradeReports.btnOpenDrawerGradeReports.visibility = View.VISIBLE
             binding.pageGradeReports.btnOpenDrawerGradeReports.setImageResource(R.drawable.ic_menu)
+            binding.pageTronclass.btnOpenDrawerTronClass.visibility = View.VISIBLE
+            binding.pageMoreFeatures.btnOpenDrawerMoreFeatures.visibility = View.VISIBLE
+            binding.pageTronclass.btnOpenDrawerTronClass.setImageResource(R.drawable.ic_menu)
 
             binding.rowDoubleTapDrawer.visibility = View.VISIBLE
             binding.dividerDoubleTapDrawer.visibility = View.VISIBLE
@@ -673,6 +825,7 @@ class MainActivity : AppCompatActivity() {
         binding.pageFreeClassroom.btnOpenDrawerFreeClassroom.visibility = View.GONE
         binding.pageExamQuery.btnOpenDrawerExamQuery.visibility = View.GONE
         binding.pageGradeReports.btnOpenDrawerGradeReports.visibility = View.GONE
+        binding.pageTronclass.btnOpenDrawerTronClass.visibility = View.GONE
 
         // 2. 顶部检索栏单行化 (Compact Single-Row Filter Bars in Landscape)
         // 2a. 全校课表检索栏单行化
@@ -760,6 +913,180 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             0.46f
         )
+
+        // 3d. 一网畅学 (Pad横屏双栏自适应：左侧待办与签到，右侧在读课程网格)
+        val tcPage = binding.pageTronclass
+        tcPage.llTronClassBody.orientation = LinearLayout.HORIZONTAL
+        tcPage.llTronClassLeftPane.layoutParams = LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            0.42f
+        ).apply {
+            marginEnd = dp(16f)
+        }
+        tcPage.llTronClassRightPane.layoutParams = LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            0.58f
+        )
+
+        // 4. 缃戞牸甯冨眬涓庡垪琛ㄩ€傞厤
+        if (binding.rvGrades.adapter != null) {
+            binding.rvGrades.layoutManager = GridLayoutManager(this, 2)
+        }
+        if (binding.pageCourseSearch.rvCourseList.adapter != null) {
+            binding.pageCourseSearch.rvCourseList.layoutManager = GridLayoutManager(this, 2)
+        }
+        if (binding.pageFreeClassroom.rvFreeClassroomList.adapter != null) {
+            binding.pageFreeClassroom.rvFreeClassroomList.layoutManager = GridLayoutManager(this, 3)
+        }
+        if (binding.pageExamQuery.rvExamQueryList.adapter != null) {
+            binding.pageExamQuery.rvExamQueryList.layoutManager = GridLayoutManager(this, 2)
+        }
+        if (binding.pageTronclass.rvTronClassCourses.adapter != null) {
+            binding.pageTronclass.rvTronClassCourses.layoutManager = GridLayoutManager(this, 2)
+        }
+        gradeReport?.let { populateGradesSemesterMasterList(it) }
+    }
+
+    private fun restorePortraitLayout() {
+        isTabletLandscapeMode = false
+        val dp = { v: Float -> TabletLayoutHelper.dpToPx(this, v) }
+
+        // 1. 鎭㈠渚ц竟鏍忚嚦鎶藉眽
+        val drawerView = binding.layoutDrawer.root
+        (drawerView.parent as? ViewGroup)?.removeView(drawerView)
+        if (drawerView.parent == null) {
+            val lp = androidx.drawerlayout.widget.DrawerLayout.LayoutParams(
+                (310 * resources.displayMetrics.density).toInt(),
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {
+                gravity = GravityCompat.START
+            }
+            binding.drawerLayout.addView(drawerView, lp)
+        }
+        binding.permanentSidebarContainer.visibility = View.GONE
+        binding.viewPermanentSidebarDivider.visibility = View.GONE
+        binding.drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
+
+        // 2. 椤堕儴妫€绱㈡爮鎭㈠绾靛悜鍗曞垪
+        val csPage = binding.pageCourseSearch
+        csPage.cardCourseSearchFilter.orientation = LinearLayout.VERTICAL
+        csPage.rowCourseSearchInputs.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        csPage.rowCourseSearchActions.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(8f)
+            marginStart = 0
+        }
+
+        val fcPage = binding.pageFreeClassroom
+        fcPage.cardFreeClassroomFilter.orientation = LinearLayout.VERTICAL
+        fcPage.rowFreeClassroom1.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        fcPage.rowFreeClassroom2.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(6f)
+            marginStart = 0
+        }
+
+        /* 3. Restore two-pane to vertical */
+        binding.llGradesBody.orientation = LinearLayout.VERTICAL
+        binding.llGradesLeftPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = 0
+        }
+        binding.llGradesRightPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        (binding.rvGrades.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(8f)
+        binding.cardGradesSemesterMaster.visibility = View.GONE
+
+        binding.llProfileBody.orientation = LinearLayout.VERTICAL
+        binding.llProfileLeftPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = 0
+        }
+        binding.llProfileRightPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        (binding.cardSettings.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(14f)
+
+        val grPage = binding.pageGradeReports
+        grPage.llReportsBody.orientation = LinearLayout.VERTICAL
+        grPage.llReportsLeftPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = 0
+        }
+        grPage.llReportsRightPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        val tcPage = binding.pageTronclass
+        tcPage.llTronClassBody.orientation = LinearLayout.VERTICAL
+        tcPage.llTronClassLeftPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = 0
+        }
+        tcPage.llTronClassRightPane.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        /* 4. Restore list manager */
+        if (binding.rvGrades.adapter != null) {
+            binding.rvGrades.layoutManager = LinearLayoutManager(this)
+        }
+        if (csPage.rvCourseList.adapter != null) {
+            csPage.rvCourseList.layoutManager = LinearLayoutManager(this)
+        }
+        if (fcPage.rvFreeClassroomList.adapter != null) {
+            fcPage.rvFreeClassroomList.layoutManager = LinearLayoutManager(this)
+        }
+        if (binding.pageExamQuery.rvExamQueryList.adapter != null) {
+            binding.pageExamQuery.rvExamQueryList.layoutManager = LinearLayoutManager(this)
+        }
+        if (tcPage.rvTronClassCourses.adapter != null) {
+            tcPage.rvTronClassCourses.layoutManager = LinearLayoutManager(this)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val isTabletLandscape = TabletLayoutHelper.isTabletLandscape(this)
+        if (isTabletLandscape != isTabletLandscapeMode) {
+            if (isTabletLandscape) {
+                setupTabletLandscapeLayout()
+            } else {
+                restorePortraitLayout()
+            }
+            applyPhoneNavigationMode()
+            applyContentBottomPadding()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_SAVED_TAB_NAME, currentTab.name)
     }
 
     override fun onResume() {
@@ -934,17 +1261,13 @@ class MainActivity : AppCompatActivity() {
             showWeekPickerDialog()
         }
 
-        if (intent.getBooleanExtra("extra_open_jwgl_web", false)) {
-            JwglWebActivity.start(this)
-        }
+        
 
-        if (intent.getBooleanExtra("extra_open_xg_web", false)) {
-            JwglWebActivity.start(this, "https://new2017.webvpn.usst.edu.cn/StuDefault.aspx", "学工一体化")
-        }
+        
 
-        if (intent.getBooleanExtra("extra_open_live_web", false)) {
-            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播")
-        }
+        
+
+        
 
         if (intent.hasExtra("extra_simulate_hour")) {
             val h = intent.getIntExtra("extra_simulate_hour", -1)
@@ -1035,7 +1358,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun reloadTimetableFromDb(initialWeek: Int? = null, forceWeek: Boolean = false) {
+    fun reloadTimetableFromDb(initialWeek: Int? = null, forceWeek: Boolean = false) {
         lifecycleScope.launch {
             if (scheduleAdapter == null) {
                 // Prevent race condition on cold startup before initWakeupSchedule completes
@@ -1082,6 +1405,7 @@ class MainActivity : AppCompatActivity() {
     enum class MainTab {
         TIMETABLE,
         GRADES,
+        TRONCLASS,
         MORE_FEATURES,
         COURSE_SEARCH,
         FREE_CLASSROOM,
@@ -1104,6 +1428,7 @@ class MainActivity : AppCompatActivity() {
         binding.pageFreeClassroom.layoutFreeClassroom.visibility = if (tab == MainTab.FREE_CLASSROOM) View.VISIBLE else View.GONE
         binding.pageExamQuery.layoutExamQuery.visibility = if (tab == MainTab.EXAM_QUERY) View.VISIBLE else View.GONE
         binding.pageGradeReports.layoutGradeReports.visibility = if (tab == MainTab.GRADE_REPORTS) View.VISIBLE else View.GONE
+        binding.pageTronclass.layoutTronclass.visibility = if (tab == MainTab.TRONCLASS) View.VISIBLE else View.GONE
 
         when (tab) {
             MainTab.TIMETABLE -> reloadTimetableFromDb()
@@ -1115,7 +1440,18 @@ class MainActivity : AppCompatActivity() {
                     showOrLoadGrades()
                 }
             }
-            MainTab.MORE_FEATURES -> {}
+            MainTab.TRONCLASS -> {
+                initTronClassPage()
+                binding.pageTronclass.llTronClassHeaderContainer.post {
+                    updateTronClassHeaderSpacing(binding.pageTronclass.llTronClassHeaderContainer.height)
+                }
+                checkAndLoadTronClassData()
+            }
+            MainTab.MORE_FEATURES -> {
+                binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.post {
+                    updateMoreFeaturesHeaderSpacing(binding.pageMoreFeatures.llMoreFeaturesHeaderContainer.height)
+                }
+            }
             MainTab.COURSE_SEARCH -> {
                 initCourseSearchPage()
                 checkAndLoadDefaultCourseSearch()
@@ -1141,7 +1477,11 @@ class MainActivity : AppCompatActivity() {
                     updateGradeReportsHeaderSpacing(binding.pageGradeReports.llGradeReportsHeaderContainer.height)
                 }
             }
-            MainTab.PROFILE -> {}
+            MainTab.PROFILE -> {
+                binding.llProfileHeaderContainer.post {
+                    updateProfileHeaderSpacing(binding.llProfileHeaderContainer.height)
+                }
+            }
         }
     }
 
@@ -1181,6 +1521,12 @@ class MainActivity : AppCompatActivity() {
             binding.ivBottomGrades,
             binding.tvBottomGrades,
             tab == MainTab.GRADES
+        )
+        setBottomTabStyle(
+            binding.flBottomPillTronClass,
+            binding.ivBottomTronClass,
+            binding.tvBottomTronClass,
+            tab == MainTab.TRONCLASS
         )
         setBottomTabStyle(
             binding.flBottomPillMore,
@@ -1232,6 +1578,12 @@ class MainActivity : AppCompatActivity() {
             tab == MainTab.GRADES
         )
         setNavActive(
+            binding.layoutDrawer.drawerNavTronClass,
+            binding.layoutDrawer.ivNavTronClass,
+            binding.layoutDrawer.tvNavTronClass,
+            tab == MainTab.TRONCLASS
+        )
+        setNavActive(
             binding.layoutDrawer.drawerItemSchoolSearch,
             binding.layoutDrawer.ivDrawerSchoolSearch,
             binding.layoutDrawer.tvDrawerSchoolSearchTitle,
@@ -1264,6 +1616,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupViews() {
+        updateDrawerProfileHeaderVisibility()
         if (isTabletLandscapeMode) {
             binding.rvGrades.layoutManager = GridLayoutManager(this, 2)
             val gapPx = (5 * resources.displayMetrics.density).toInt()
@@ -1408,11 +1761,12 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefreshGrades.setOnRefreshListener { loadGrades(isManual = true) }
         binding.btnRefreshGrades.setOnClickListener { loadGrades(isManual = true) }
         binding.btnSelectGradeSemester.setOnClickListener { showGradeSemesterPicker() }
+        binding.btnQueryRanking.setOnClickListener { queryAndShowRanking() }
         binding.btnDownloadGradeReports.setOnClickListener { switchTab(MainTab.GRADE_REPORTS) }
 
         // Profile Refresh
-        binding.layoutProfile.setColorSchemeResources(R.color.primary)
-        binding.layoutProfile.setOnRefreshListener { refreshProfile() }
+        binding.swipeRefreshProfile.isEnabled = false
+        binding.btnRefreshProfile.setOnClickListener { refreshProfile() }
 
         // Dark Mode
         binding.rowDarkMode.setOnClickListener { showDarkModeDialog() }
@@ -1421,6 +1775,15 @@ class MainActivity : AppCompatActivity() {
         binding.rowCourseReminder.setOnClickListener {
             showCourseReminderAdvanceDialog()
         }
+        binding.switchDrawerProfileHeader.isChecked = TimetableSettingHelper.isDrawerProfileHeaderEnabled(this)
+        binding.rowDrawerProfileHeader.setOnClickListener {
+            binding.switchDrawerProfileHeader.toggle()
+        }
+        binding.switchDrawerProfileHeader.setOnCheckedChangeListener { _, isChecked ->
+            TimetableSettingHelper.setDrawerProfileHeaderEnabled(this, isChecked)
+            updateDrawerProfileHeaderVisibility()
+        }
+
         binding.switchCourseReminder.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1462,6 +1825,60 @@ class MainActivity : AppCompatActivity() {
                 CourseReminderManager.setExamReminderEnabled(this, false)
                 updateReminderSubtitles()
                 Toast.makeText(this, "已关闭考前提醒", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // TronClass DDL 24h Reminder Row & Switch
+        val tcPrefs = TronClassPreferences(this)
+        binding.rowTronClassDdl24h.setOnClickListener {
+            binding.switchTronClassDdl24h.toggle()
+        }
+        binding.switchTronClassDdl24h.isChecked = tcPrefs.isDdlReminder24hEnabled()
+        binding.switchTronClassDdl24h.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        pendingReminderType = ReminderType.TRONCLASS_24H
+                        requestNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        return@setOnCheckedChangeListener
+                    }
+                }
+                tcPrefs.setDdlReminder24hEnabled(true)
+                updateReminderSubtitles()
+                TronClassDdlScheduler.scheduleFromPreferences(this)
+                Toast.makeText(this, "已开启作业截止 24 小时预警", Toast.LENGTH_SHORT).show()
+            } else {
+                tcPrefs.setDdlReminder24hEnabled(false)
+                updateReminderSubtitles()
+                TronClassDdlScheduler.scheduleFromPreferences(this)
+                Toast.makeText(this, "已关闭作业截止 24 小时预警", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // TronClass DDL Urgent (1-3h) Reminder Row & Switch
+        binding.rowTronClassDdlUrgent.setOnClickListener {
+            showTronClassDdlUrgentAdvanceDialog()
+        }
+        binding.switchTronClassDdlUrgent.isChecked = tcPrefs.isDdlReminderUrgentEnabled()
+        binding.switchTronClassDdlUrgent.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        pendingReminderType = ReminderType.TRONCLASS_URGENT
+                        requestNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        return@setOnCheckedChangeListener
+                    }
+                }
+                tcPrefs.setDdlReminderUrgentEnabled(true)
+                updateReminderSubtitles()
+                TronClassDdlScheduler.scheduleFromPreferences(this)
+                val hours = tcPrefs.getDdlReminderUrgentHours()
+                Toast.makeText(this, "已开启作业临期提前 ${hours} 小时提醒", Toast.LENGTH_SHORT).show()
+            } else {
+                tcPrefs.setDdlReminderUrgentEnabled(false)
+                updateReminderSubtitles()
+                TronClassDdlScheduler.scheduleFromPreferences(this)
+                Toast.makeText(this, "已关闭作业临期提醒", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1744,6 +2161,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateDrawerProfileHeaderVisibility() {
+        val isEnabled = TimetableSettingHelper.isDrawerProfileHeaderEnabled(this)
+        if (isEnabled && !isGuestMode) {
+            binding.layoutDrawer.cardDrawerProfileHeader.visibility = View.VISIBLE
+            binding.layoutDrawer.dividerDrawerProfileHeader.visibility = View.VISIBLE
+            binding.layoutDrawer.viewDrawerStatusBarTop.visibility = View.GONE
+            val profile = currentProfile
+            if (profile != null && profile.name.isNotBlank()) {
+                val studentName = profile.name.trim()
+                val displayName = if (studentName.endsWith("同学")) studentName else "${studentName}同学"
+                binding.layoutDrawer.tvDrawerStudentName.text = displayName
+                binding.layoutDrawer.tvDrawerStudentId.text = "学号: ${profile.studentId.ifBlank { "--" }}"
+                val avatarChar = studentName.filter { it.isLetter() }.firstOrNull()?.toString() ?: "理"
+                binding.layoutDrawer.tvDrawerAvatar.text = avatarChar
+                val collegeMajor = listOfNotNull(profile.college.takeIf { it.isNotBlank() }, profile.major.takeIf { it.isNotBlank() }).joinToString(" · ")
+                binding.layoutDrawer.tvDrawerCollegeMajor.text = collegeMajor.ifBlank { "上海理工大学" }
+            } else {
+                binding.layoutDrawer.tvDrawerStudentName.text = "同学"
+                binding.layoutDrawer.tvDrawerStudentId.text = "学号: --"
+                binding.layoutDrawer.tvDrawerAvatar.text = "理"
+                binding.layoutDrawer.tvDrawerCollegeMajor.text = "上海理工大学"
+            }
+        } else {
+            binding.layoutDrawer.cardDrawerProfileHeader.visibility = View.GONE
+            binding.layoutDrawer.dividerDrawerProfileHeader.visibility = View.GONE
+            binding.layoutDrawer.viewDrawerStatusBarTop.visibility = View.VISIBLE
+        }
+    }
+
     private fun displayProfile(profile: StudentProfile?) {
         currentProfile = profile
         binding.tvAppVersion.text = "v${BuildConfig.VERSION_NAME}"
@@ -1754,13 +2200,18 @@ class MainActivity : AppCompatActivity() {
         binding.tvPhoneNavModeStatus.text = TimetableSettingHelper.getPhoneNavModeName(TimetableSettingHelper.getPhoneNavMode(this))
         binding.switchCourseReminder.isChecked = CourseReminderManager.isReminderEnabled(this)
         binding.switchExamReminder.isChecked = CourseReminderManager.isExamReminderEnabled(this)
+        val tcPrefs = TronClassPreferences(this)
+        binding.switchTronClassDdl24h.isChecked = tcPrefs.isDdlReminder24hEnabled()
+        binding.switchTronClassDdlUrgent.isChecked = tcPrefs.isDdlReminderUrgentEnabled()
         binding.switchPowerfulReminder.isChecked = CourseReminderManager.isPowerfulReminderEnabled(this)
         binding.switchDayPartDividers.isChecked = TimetableSettingHelper.isDayPartDividersEnabled(this)
         binding.switchDoubleTapDrawer.isChecked = TimetableSettingHelper.isDoubleTapOpenDrawerEnabled(this)
+        binding.switchDrawerProfileHeader.isChecked = TimetableSettingHelper.isDrawerProfileHeaderEnabled(this)
         updateReminderSubtitles()
 
-        // Update Drawer Version
+        // Update Drawer Version and Profile Header
         binding.layoutDrawer.tvDrawerVersion.text = "USST JWGL · v${BuildConfig.VERSION_NAME}"
+        updateDrawerProfileHeaderVisibility()
 
         if (profile == null) return
 
@@ -1774,14 +2225,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvClass.text = profile.className.ifEmpty { "--" }
         binding.tvGrade.text = if (profile.grade.isNotEmpty()) "${profile.grade}级 (${profile.durationYears}年制)" else "--"
         binding.tvGender.text = profile.gender.ifEmpty { "--" }
-
-        // Populate Drawer Student Info
-        binding.layoutDrawer.tvDrawerStudentName.text = studentName
-        binding.layoutDrawer.tvDrawerStudentId.text = "学号: ${profile.studentId.ifEmpty { "--" }}"
-        val col = profile.college.ifEmpty { "上海理工大学" }
-        val maj = profile.major.ifEmpty { "" }
-        binding.layoutDrawer.tvDrawerCollegeMajor.text = if (maj.isNotEmpty()) "$col · $maj" else col
-        binding.layoutDrawer.tvDrawerAvatar.text = if (studentName.isNotEmpty()) studentName.take(1) else "理"
     }
 
     private fun showDarkModeDialog() {
@@ -1832,6 +2275,20 @@ class MainActivity : AppCompatActivity() {
         val examMinsStr = CourseReminderManager.formatAdvanceMinutes(examMins)
         binding.tvExamReminderSubtitle.text = if (CourseReminderManager.isExamReminderEnabled(this)) {
             "提前 $examMinsStr · 点击修改"
+        } else {
+            "已关闭 · 点击可设置提前时长"
+        }
+
+        val tcPrefs = TronClassPreferences(this)
+        binding.tvTronClassDdl24hSubtitle.text = if (tcPrefs.isDdlReminder24hEnabled()) {
+            "截止前 24 小时首轮预警"
+        } else {
+            "已关闭首轮预警"
+        }
+
+        val urgentHours = tcPrefs.getDdlReminderUrgentHours()
+        binding.tvTronClassDdlUrgentSubtitle.text = if (tcPrefs.isDdlReminderUrgentEnabled()) {
+            "提前 $urgentHours 小时 · 点击设置"
         } else {
             "已关闭 · 点击可设置提前时长"
         }
@@ -1894,6 +2351,31 @@ class MainActivity : AppCompatActivity() {
                 updateReminderSubtitles()
                 val text = CourseReminderManager.formatAdvanceMinutes(chosenMins)
                 Toast.makeText(this, "已设置考前 $text 提醒", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .safeShow()
+    }
+
+    private fun showTronClassDdlUrgentAdvanceDialog() {
+        val options = arrayOf(
+            "提前 1 小时",
+            "提前 2 小时 (推荐)",
+            "提前 3 小时"
+        )
+        val values = intArrayOf(1, 2, 3)
+        val tcPrefs = TronClassPreferences(this)
+        val currentHours = tcPrefs.getDdlReminderUrgentHours()
+        val selectedIdx = values.indexOf(currentHours).let { if (it >= 0) it else 1 }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("作业临期提醒时间")
+            .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
+                val chosenHours = values[which]
+                tcPrefs.setDdlReminderUrgentHours(chosenHours)
+                updateReminderSubtitles()
+                TronClassDdlScheduler.scheduleFromPreferences(this)
+                Toast.makeText(this, "已设置作业临期提前 $chosenHours 小时提醒", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
@@ -1985,7 +2467,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshProfile() {
-        binding.layoutProfile.isRefreshing = true
+        binding.swipeRefreshProfile.isRefreshing = true
         lifecycleScope.launch {
             try {
                 val auth = AuthPreferences(this@MainActivity)
@@ -2008,7 +2490,7 @@ class MainActivity : AppCompatActivity() {
                 Log.e("MainActivity", "refreshProfile error", e)
                 Toast.makeText(this@MainActivity, "个人信息更新失败: ${e.message}", Toast.LENGTH_SHORT).show()
             } finally {
-                binding.layoutProfile.isRefreshing = false
+                binding.swipeRefreshProfile.isRefreshing = false
             }
         }
     }
@@ -2344,6 +2826,131 @@ class MainActivity : AppCompatActivity() {
             .safeShow()
     }
 
+    /**
+     * 成绩查询页面右上角：学业排名查询
+     * 原理：下载排名证明 PDF -> 解析内容 -> 删除临时 PDF -> 呈现草稿样式对话框
+     */
+    private fun queryAndShowRanking() {
+        val auth = AuthPreferences(this)
+        val studentId = auth.getStudentId()
+
+        val progressDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("正在查询排名")
+            .setMessage("正在向教务系统请求排名证明并解析，请稍候...")
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
+
+        lifecycleScope.launch {
+            // 原理：下载排名证明pdf -> 解析内容 -> 删除pdf
+            val targetDir = cacheDir
+            val tempFile = java.io.File(targetDir, "temp_ranking_${System.currentTimeMillis()}.pdf")
+
+            try {
+                // 1. 下载排名证明 PDF
+                val result = JwglClient.downloadGradeDocument(
+                    context = this@MainActivity,
+                    docType = GradeDocumentType.RANKING_CERTIFICATE,
+                    destinationFile = tempFile,
+                    studentId = studentId
+                )
+
+                if (result.isFailure) {
+                    progressDialog.dismiss()
+                    val errorMsg = result.exceptionOrNull()?.message ?: "网络连接异常"
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("查询失败")
+                        .setMessage("未能成功获取排名证明：$errorMsg")
+                        .setPositiveButton("确定", null)
+                        .safeShow()
+                    return@launch
+                }
+
+                val downloadedFile = result.getOrNull() ?: tempFile
+
+                // 2. 解析 PDF 内容 (解压 CMap 还原字符流并提取排名)
+                val parseResult = RankingPdfParser.parse(downloadedFile, currentProfile)
+
+                progressDialog.dismiss()
+
+                parseResult.onSuccess { rankingInfo ->
+                    showRankingResultDialog(rankingInfo)
+                }.onFailure { error ->
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("解析失败")
+                        .setMessage("排名证明获取成功，但未能解析出排位信息：${error.message ?: "未匹配到排名数据"}")
+                        .setPositiveButton("确定", null)
+                        .safeShow()
+                }
+            } catch (e: Exception) {
+                progressDialog.dismiss()
+                Toast.makeText(this@MainActivity, "排名查询异常: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                // 3. 严格遵循原理：解析完毕后立即删除临时 PDF 文件
+                try {
+                    if (tempFile.exists()) {
+                        tempFile.delete()
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * 展示排名查询结果对话框 (严格与设计草稿样式一致)
+     */
+    private fun showRankingResultDialog(rankingInfo: StudentRankingInfo) {
+        if (isFinishing || isDestroyed) return
+        val dialogView = layoutInflater.inflate(R.layout.dialog_ranking_result, null)
+        val tvMajorGrade = dialogView.findViewById<TextView>(R.id.tvRankingMajorGrade)
+        val tvRankingNum = dialogView.findViewById<TextView>(R.id.tvRankingNum)
+        val tvRankingTotal = dialogView.findViewById<TextView>(R.id.tvRankingTotal)
+        val tvRankingPercentile = dialogView.findViewById<TextView>(R.id.tvRankingPercentile)
+        val btnConfirm = dialogView.findViewById<TextView>(R.id.btnRankingConfirm)
+
+        tvMajorGrade.text = rankingInfo.majorAndGrade
+        tvRankingNum.text = rankingInfo.rank.toString()
+        tvRankingTotal.text = "/${rankingInfo.total}"
+
+        // "百分比排位为 85 %" (其中 85 加粗展示)
+        val percentileStr = rankingInfo.percentile.toString()
+        val fullPercentileText = "百分比排位为 $percentileStr %"
+        val spannable = SpannableString(fullPercentileText)
+        val startIdx = fullPercentileText.indexOf(percentileStr)
+        if (startIdx >= 0) {
+            val endIdx = startIdx + percentileStr.length
+            spannable.setSpan(
+                StyleSpan(Typeface.BOLD),
+                startIdx,
+                endIdx,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            spannable.setSpan(
+                RelativeSizeSpan(1.15f),
+                startIdx,
+                endIdx,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        tvRankingPercentile.text = spannable
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        btnConfirm.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        try {
+            dialog.show()
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Failed to show ranking dialog", e)
+        }
+    }
+
     private fun downloadAndOpenDocument(docType: GradeDocumentType) {
         val progressDialog = MaterialAlertDialogBuilder(this)
             .setTitle("正在下载 ${docType.displayName}")
@@ -2430,6 +3037,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        supportFragmentManager.addOnBackStackChangedListener {
+            val count = supportFragmentManager.backStackEntryCount
+            binding.pageTronclass.flTronClassSecondaryContainer.visibility = if (count > 0) View.VISIBLE else View.GONE
+        }
+
         // Back press handling: close drawer first if opened
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -2437,6 +3049,8 @@ class MainActivity : AppCompatActivity() {
                     finish()
                 } else if (isNavDrawerOpen()) {
                     closeNavDrawer()
+                } else if (currentTab == MainTab.TRONCLASS && supportFragmentManager.backStackEntryCount > 0) {
+                    supportFragmentManager.popBackStack()
                 } else if (isPhoneBottomBarMode() && (
                         currentTab == MainTab.COURSE_SEARCH ||
                         currentTab == MainTab.FREE_CLASSROOM ||
@@ -2461,6 +3075,13 @@ class MainActivity : AppCompatActivity() {
         binding.tabBottomGrades.setOnClickListener {
             switchTab(MainTab.GRADES)
         }
+        binding.tabBottomTronClass.setOnClickListener {
+            if (currentTab == MainTab.TRONCLASS && supportFragmentManager.backStackEntryCount > 0) {
+                clearTronClassBackStack()
+            } else {
+                switchTab(MainTab.TRONCLASS)
+            }
+        }
         binding.tabBottomMore.setOnClickListener {
             switchTab(MainTab.MORE_FEATURES)
         }
@@ -2469,6 +3090,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         // More Features Hub Page (Bottom Bar Mode)
+        binding.pageMoreFeatures.btnOpenDrawerMoreFeatures.setOnClickListener {
+            openNavDrawer()
+        }
         binding.pageMoreFeatures.rowMoreCourseSearch.setOnClickListener {
             switchTab(MainTab.COURSE_SEARCH)
         }
@@ -2482,27 +3106,21 @@ class MainActivity : AppCompatActivity() {
             switchTab(MainTab.GRADE_REPORTS)
         }
         binding.pageMoreFeatures.rowMoreWidgetPin.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val appWidgetManager = getSystemService(android.appwidget.AppWidgetManager::class.java)
-                val provider = android.content.ComponentName(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider::class.java)
-                if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
-                    appWidgetManager.requestPinAppWidget(provider, null, null)
-                } else {
-                    Toast.makeText(this, "当前手机桌面启动器不支持自动添加，请在桌面空白处长按手动添加小组件", Toast.LENGTH_LONG).show()
-                }
-            } else {
-                Toast.makeText(this, "请在手机桌面空白处长按手动添加今日课表小组件", Toast.LENGTH_LONG).show()
-            }
+            handleWidgetPinRequest()
         }
+
         binding.pageMoreFeatures.rowMoreJwglWeb.setOnClickListener {
-            JwglWebActivity.start(this)
+            JwglWebActivity.start(this, JwglWebActivity.DEFAULT_TARGET_URL, "官方教务系统 (jwgl)")
         }
+
         binding.pageMoreFeatures.rowMoreXgWeb.setOnClickListener {
-            JwglWebActivity.start(this, "https://new2017.webvpn.usst.edu.cn/StuDefault.aspx", "学工一体化")
+            JwglWebActivity.start(this, JwglWebActivity.XG_TARGET_URL, "学工一体化 (new2017)")
         }
+
         binding.pageMoreFeatures.rowMoreLiveWeb.setOnClickListener {
-            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播")
+            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播平台 (live)")
         }
+                        
 
         // Quick Service Entries in Profile (Bottom Bar Mode)
         binding.btnProfileExamQuery.setOnClickListener {
@@ -2511,16 +3129,19 @@ class MainActivity : AppCompatActivity() {
         binding.btnProfileGradeReports.setOnClickListener {
             switchTab(MainTab.GRADE_REPORTS)
         }
+
         binding.btnProfileJwglWeb.setOnClickListener {
-            JwglWebActivity.start(this)
-        }
-        binding.btnProfileXgWeb.setOnClickListener {
-            JwglWebActivity.start(this, "https://new2017.webvpn.usst.edu.cn/StuDefault.aspx", "学工一体化")
-        }
-        binding.btnProfileLiveWeb.setOnClickListener {
-            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播")
+            JwglWebActivity.start(this, JwglWebActivity.DEFAULT_TARGET_URL, "官方教务系统 (jwgl)")
         }
 
+        binding.btnProfileXgWeb.setOnClickListener {
+            JwglWebActivity.start(this, JwglWebActivity.XG_TARGET_URL, "学工一体化 (new2017)")
+        }
+
+        binding.btnProfileLiveWeb.setOnClickListener {
+            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播平台 (live)")
+        }
+                                
         // Hamburger Menu Buttons to Open Drawer
         binding.btnOpenDrawerTimetable.setOnClickListener {
             openNavDrawer()
@@ -2533,6 +3154,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Side Navigation Drawer: Main Tabs
+        binding.layoutDrawer.cardDrawerProfileHeader.setOnClickListener {
+            closeNavDrawer()
+            switchTab(MainTab.PROFILE)
+        }
         binding.layoutDrawer.drawerNavTimetable.setOnClickListener {
             closeNavDrawer()
             switchTab(MainTab.TIMETABLE)
@@ -2567,20 +3192,32 @@ class MainActivity : AppCompatActivity() {
             switchTab(MainTab.GRADE_REPORTS)
         }
 
-
         binding.layoutDrawer.drawerItemJwglWeb.setOnClickListener {
             closeNavDrawer()
-            JwglWebActivity.start(this)
+            JwglWebActivity.start(this, JwglWebActivity.DEFAULT_TARGET_URL, "官方教务系统 (jwgl)")
         }
 
         binding.layoutDrawer.drawerItemXgWeb.setOnClickListener {
             closeNavDrawer()
-            JwglWebActivity.start(this, "https://new2017.webvpn.usst.edu.cn/StuDefault.aspx", "学工一体化")
+            JwglWebActivity.start(this, JwglWebActivity.XG_TARGET_URL, "学工一体化 (new2017)")
         }
 
         binding.layoutDrawer.drawerItemLiveWeb.setOnClickListener {
             closeNavDrawer()
-            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播")
+            JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播平台 (live)")
+        }
+
+
+        
+        
+        
+        binding.layoutDrawer.drawerNavTronClass.setOnClickListener {
+            closeNavDrawer()
+            if (currentTab == MainTab.TRONCLASS && supportFragmentManager.backStackEntryCount > 0) {
+                clearTronClassBackStack()
+            } else {
+                switchTab(MainTab.TRONCLASS)
+            }
         }
 
         // Side Navigation Drawer: Logout
@@ -2735,6 +3372,7 @@ class MainActivity : AppCompatActivity() {
     private val schoolCourseList = mutableListOf<MergedSchoolCourse>()
     private var currentSearchXn = "2026-2027"
     private var currentSearchXq = "1"
+    private var selectedSearchLevel = "ALL" // "ALL", "UNDERGRADUATE", "GRADUATE"
     private var selectedSearchWeek = -1
     private var selectedSearchCollege = ""
     private var selectedSearchDay = -1
@@ -2797,7 +3435,8 @@ class MainActivity : AppCompatActivity() {
                 selectedSearchCollege.isNotEmpty() ||
                 selectedSearchDay != -1 ||
                 selectedSearchWeek != -1 ||
-                selectedSearchSection != "-1"
+                selectedSearchSection != "-1" ||
+                selectedSearchLevel != "ALL"
 
         if (hasActiveSearch && !isUserInitiatedReset) {
             return
@@ -2897,21 +3536,31 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     val merged = MergedSchoolCourse.fromLappItems(validSlotItems)
+                    val levelFiltered = when (selectedSearchLevel) {
+                        "UNDERGRADUATE" -> merged.filter { it.isUndergraduate }
+                        "GRADUATE" -> merged.filter { it.isGraduate }
+                        else -> merged
+                    }
 
-                    if (merged.isNotEmpty()) {
+                    if (levelFiltered.isNotEmpty()) {
                         schoolCourseList.clear()
-                        schoolCourseList.addAll(merged)
+                        schoolCourseList.addAll(levelFiltered)
                         schoolCourseAdapter?.notifyDataSetChanged()
 
                         page.rvCourseList.visibility = View.VISIBLE
                         page.layoutEmptyResults.visibility = View.GONE
-                        page.tvCourseSearchSubtitle.text = "$weekPrefix$dayName ${slot.slotName} · 共 ${merged.size} 门$cacheSuffix"
+                        val levelSuffix = when (selectedSearchLevel) {
+                            "UNDERGRADUATE" -> " (本科生)"
+                            "GRADUATE" -> " (研究生)"
+                            else -> ""
+                        }
+                        page.tvCourseSearchSubtitle.text = "$weekPrefix$dayName ${slot.slotName}$levelSuffix · 共 ${levelFiltered.size} 门$cacheSuffix"
 
                         if (forceRefresh) {
-                            Toast.makeText(this@MainActivity, "已手动刷新当前时段排课 (共 ${merged.size} 门课程)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "已手动刷新当前时段排课 (共 ${levelFiltered.size} 门课程)", Toast.LENGTH_SHORT).show()
                         }
 
-                        val pendingItems = merged.filter { it.category == "待定" && it.kcdm.isNotEmpty() }
+                        val pendingItems = levelFiltered.filter { it.category == "待定" && it.kcdm.isNotEmpty() }
                             .distinctBy { it.kcdm }
                             .take(25)
                         if (pendingItems.isNotEmpty()) {
@@ -2990,14 +3639,7 @@ class MainActivity : AppCompatActivity() {
                 openNavDrawer()
             }
         }
-        page.btnOpenLappWeb.setOnClickListener {
-            JwglWebActivity.start(
-                this,
-                "https://lapp.usst.edu.cn/_web/_customizes/usst/schoolTimetable/mobile/permit/pc/pub/index.html",
-                "全校课表"
-            )
-        }
-
+        
         schoolCourseAdapter = SchoolCourseAdapter(
             schoolCourseList,
             onSyllabusClick = { course ->
@@ -3010,15 +3652,25 @@ class MainActivity : AppCompatActivity() {
                 sheet.show(supportFragmentManager, "CourseSyllabus")
             }
         ) { mergedCourse ->
-            val (curXnm, curXqm) = SemesterHelper.getCurrentSemester()
-            val semesterKey = "${curXnm}_$curXqm"
-            val customMgr = CustomCourseManager(this)
-            val itemsToAdd = mergedCourse.toCourseItems()
-            for (c in itemsToAdd) {
-                customMgr.addCustomCourse(semesterKey, c)
+            lifecycleScope.launch(Dispatchers.IO) {
+                val tableId = currentTable?.id ?: db.tableDao.getDefaultTable().id
+                val conflicts = db.findConflictsForMergedCourse(tableId, mergedCourse)
+                if (conflicts.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        showSchoolCourseConflictDialog(tableId, mergedCourse, conflicts)
+                    }
+                } else {
+                    db.addMergedSchoolCourse(tableId, mergedCourse)
+                    withContext(Dispatchers.Main) {
+                        reloadTimetableFromDb()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "已成功添加《${mergedCourse.kcmc}》(共${mergedCourse.slots.size}个时段) 到课表！",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
             }
-            Toast.makeText(this, "已成功添加《${mergedCourse.kcmc}》(共${itemsToAdd.size}个时段) 到课表！", Toast.LENGTH_SHORT).show()
-            scheduleAdapter?.refreshAllFragments()
         }
         page.rvCourseList.layoutManager = if (isTabletLandscapeMode) GridLayoutManager(this, 2) else LinearLayoutManager(this)
         page.rvCourseList.adapter = schoolCourseAdapter
@@ -3084,6 +3736,13 @@ class MainActivity : AppCompatActivity() {
         )
         val sectionAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, sectionOptions.map { it.first })
 
+        val levelOptions = listOf(
+            Pair("全部层次 (本科/研究生)", "ALL"),
+            Pair("仅本科生课程", "UNDERGRADUATE"),
+            Pair("仅研究生课程", "GRADUATE")
+        )
+        val levelAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, levelOptions.map { it.first })
+
         val defaultColleges = mutableListOf("全部学院")
         val collegeAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, defaultColleges)
 
@@ -3100,7 +3759,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 更多筛选弹窗 (收纳 学期、周次、学院、星期、时段)
+        // 更多筛选弹窗 (收纳 学期、培养层次、周次、学院、星期、时段)
         val filterDialog = BottomSheetDialog(this)
         val filterView = layoutInflater.inflate(R.layout.dialog_course_search_filters, null)
         filterDialog.setContentView(filterView)
@@ -3109,6 +3768,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val dialogSpinnerSemester = filterView.findViewById<Spinner>(R.id.dialogSpinnerSemester)
+        val dialogSpinnerLevel = filterView.findViewById<Spinner>(R.id.dialogSpinnerLevel)
         val dialogSpinnerWeek = filterView.findViewById<Spinner>(R.id.dialogSpinnerWeek)
         val dialogSpinnerCollege = filterView.findViewById<Spinner>(R.id.dialogSpinnerCollege)
         val dialogSpinnerDay = filterView.findViewById<Spinner>(R.id.dialogSpinnerDay)
@@ -3119,6 +3779,9 @@ class MainActivity : AppCompatActivity() {
 
         dialogSpinnerSemester.adapter = semAdapter
         dialogSpinnerSemester.setSelection(defaultSemIndex)
+        dialogSpinnerLevel.adapter = levelAdapter
+        val defaultLevelIndex = levelOptions.indexOfFirst { it.second == selectedSearchLevel }.coerceAtLeast(0)
+        dialogSpinnerLevel.setSelection(defaultLevelIndex)
         dialogSpinnerWeek.adapter = weekAdapter
         dialogSpinnerCollege.adapter = collegeAdapter
         dialogSpinnerDay.adapter = dayAdapter
@@ -3128,6 +3791,11 @@ class MainActivity : AppCompatActivity() {
             val conditions = mutableListOf<String>()
             if (currentSearchXn != curYearSpan || currentSearchXq != curTermNum) {
                 conditions.add("${currentSearchXn.takeLast(4)}-${currentSearchXq}")
+            }
+            if (selectedSearchLevel == "UNDERGRADUATE") {
+                conditions.add("本科生")
+            } else if (selectedSearchLevel == "GRADUATE") {
+                conditions.add("研究生")
             }
             if (selectedSearchWeek != -1) {
                 conditions.add("第${selectedSearchWeek}周")
@@ -3159,6 +3827,14 @@ class MainActivity : AppCompatActivity() {
                 val pair = semesterOptions[position].second
                 currentSearchXn = pair.first
                 currentSearchXq = pair.second
+                updateFilterBadge()
+            }
+            override fun onNothingSelected(p0: AdapterView<*>?) {}
+        }
+
+        dialogSpinnerLevel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p0: AdapterView<*>?, p1: View?, position: Int, id: Long) {
+                selectedSearchLevel = levelOptions[position].second
                 updateFilterBadge()
             }
             override fun onNothingSelected(p0: AdapterView<*>?) {}
@@ -3197,17 +3873,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnCloseFilterDialog.setOnClickListener { filterDialog.dismiss() }
-        btnConfirmFilters.setOnClickListener { filterDialog.dismiss() }
 
         btnResetFilters.setOnClickListener {
             val resetSemIndex = semesterOptions.indexOfFirst { it.second == Pair(curYearSpan, curTermNum) }.coerceAtLeast(0)
             dialogSpinnerSemester.setSelection(resetSemIndex)
+            dialogSpinnerLevel.setSelection(0)
             dialogSpinnerWeek.setSelection(0)
             dialogSpinnerCollege.setSelection(0)
             dialogSpinnerDay.setSelection(0)
             dialogSpinnerSection.setSelection(0)
             currentSearchXn = curYearSpan
             currentSearchXq = curTermNum
+            selectedSearchLevel = "ALL"
             selectedSearchWeek = -1
             selectedSearchCollege = ""
             selectedSearchDay = -1
@@ -3224,7 +3901,7 @@ class MainActivity : AppCompatActivity() {
             val courseKeyword = page.etSearchCourse.text.toString().trim()
             val teacherKeyword = page.etSearchTeacher.text.toString().trim()
 
-            if (courseKeyword.isEmpty() && teacherKeyword.isEmpty() && selectedSearchCollege.isEmpty() && selectedSearchDay == -1 && selectedSearchWeek == -1 && selectedSearchSection == "-1") {
+            if (courseKeyword.isEmpty() && teacherKeyword.isEmpty() && selectedSearchCollege.isEmpty() && selectedSearchDay == -1 && selectedSearchWeek == -1 && selectedSearchSection == "-1" && selectedSearchLevel == "ALL") {
                 if (getCurrentWeekdaySlot() != null) {
                     checkAndLoadDefaultCourseSearch(isUserInitiatedReset = true, forceRefresh = forceRefresh)
                 } else {
@@ -3310,8 +3987,9 @@ class MainActivity : AppCompatActivity() {
                                 it.kcdm == extractedCode || it.bjmc.contains(extractedCode)
                             }
                         } else if (courseKeyword.isNotBlank()) {
+                            val normKeyword = LappClient.normalizeKeyword(courseKeyword)
                             filtered = filtered.filter {
-                                it.kcmc.contains(courseKeyword, ignoreCase = true) ||
+                                LappClient.normalizeKeyword(it.kcmc).contains(normKeyword) ||
                                 it.kcdm.contains(courseKeyword, ignoreCase = true) ||
                                 it.bjmc.contains(courseKeyword, ignoreCase = true)
                             }
@@ -3351,14 +4029,19 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         val merged = MergedSchoolCourse.fromLappItems(filtered)
-                        Log.i("MainActivity", "executeSearch: filtered.size=${filtered.size}, merged.size=${merged.size}")
+                        val levelFiltered = when (selectedSearchLevel) {
+                            "UNDERGRADUATE" -> merged.filter { it.isUndergraduate }
+                            "GRADUATE" -> merged.filter { it.isGraduate }
+                            else -> merged
+                        }
+                        Log.i("MainActivity", "executeSearch: filtered.size=${filtered.size}, merged.size=${merged.size}, levelFiltered.size=${levelFiltered.size}")
 
                         schoolCourseList.clear()
-                        schoolCourseList.addAll(merged)
+                        schoolCourseList.addAll(levelFiltered)
                         schoolCourseAdapter?.notifyDataSetChanged()
 
                         // 异步精确解析尚未匹配到类别的课程（前 25 项，随解析随更新 UI）
-                        val pendingItems = merged.filter { it.category == "待定" && it.kcdm.isNotEmpty() }
+                        val pendingItems = levelFiltered.filter { it.category == "待定" && it.kcdm.isNotEmpty() }
                             .distinctBy { it.kcdm }
                             .take(25)
                         if (pendingItems.isNotEmpty()) {
@@ -3383,7 +4066,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
 
-                        if (merged.isEmpty()) {
+                        if (levelFiltered.isEmpty()) {
                             page.rvCourseList.visibility = View.GONE
                             page.layoutEmptyResults.visibility = View.VISIBLE
                             page.tvEmptyTitle.text = "未找到匹配开课班级"
@@ -3393,12 +4076,17 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             page.rvCourseList.visibility = View.VISIBLE
                             page.layoutEmptyResults.visibility = View.GONE
-                            page.tvCourseSearchSubtitle.text = "检索结果 共 ${merged.size} 个教学班$cacheSuffix"
+                            val levelSuffix = when (selectedSearchLevel) {
+                                "UNDERGRADUATE" -> " [仅本科生]"
+                                "GRADUATE" -> " [仅研究生]"
+                                else -> ""
+                            }
+                            page.tvCourseSearchSubtitle.text = "检索结果 共 ${levelFiltered.size} 个教学班$levelSuffix$cacheSuffix"
                             val codeHint = if (extractedCode != null) " [代码 $extractedCode]" else ""
                             val msg = if (forceRefresh) {
-                                "已刷新排课数据 · 共 ${merged.size} 个教学班$codeHint"
+                                "已刷新排课数据 · 共 ${levelFiltered.size} 个教学班$levelSuffix$codeHint"
                             } else {
-                                "共检索到 ${merged.size} 个教学班$codeHint (共 ${filtered.size} 个上课时段)"
+                                "共检索到 ${levelFiltered.size} 个教学班$levelSuffix$codeHint (共 ${filtered.size} 个上课时段)"
                             }
                             Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                         }
@@ -3424,6 +4112,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        btnConfirmFilters.setOnClickListener {
+            filterDialog.dismiss()
+            executeSearch(forceRefresh = false)
+        }
+
         page.btnDoSearch.setOnClickListener { executeSearch(forceRefresh = false) }
         page.etSearchCourse.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -3444,7 +4137,8 @@ class MainActivity : AppCompatActivity() {
                     selectedSearchCollege.isNotEmpty() ||
                     selectedSearchDay != -1 ||
                     selectedSearchWeek != -1 ||
-                    selectedSearchSection != "-1"
+                    selectedSearchSection != "-1" ||
+                    selectedSearchLevel != "ALL"
             if (hasActive) {
                 executeSearch(forceRefresh = true)
             } else {
@@ -3453,6 +4147,35 @@ class MainActivity : AppCompatActivity() {
         }
 
         checkAndLoadDefaultCourseSearch(isUserInitiatedReset = false, forceRefresh = false)
+    }
+
+    private fun showSchoolCourseConflictDialog(
+        tableId: Int,
+        mergedCourse: MergedSchoolCourse,
+        conflicts: List<CourseConflictInfo>
+    ) {
+        val conflictLines = conflicts.joinToString("\n") { it.formatConflictSummary() }
+        val message = "检测到《${mergedCourse.kcmc}》与当前课表中的以下课程存在时间冲突：\n\n$conflictLines\n\n是否仍要将其添加到课表？"
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("课程时间冲突提示")
+            .setMessage(message)
+            .setIcon(android.R.drawable.ic_dialog_alert)
+            .setPositiveButton("仍要添加") { _, _ ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    db.addMergedSchoolCourse(tableId, mergedCourse)
+                    withContext(Dispatchers.Main) {
+                        reloadTimetableFromDb()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "已成功添加《${mergedCourse.kcmc}》(共${mergedCourse.slots.size}个时段) 到课表！",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     // ==========================================
@@ -3979,5 +4702,806 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-}
 
+    // ==========================================
+    // --- 9. TronClass Native Embedded Page ---
+    // ==========================================
+    private fun updateMoreFeaturesHeaderSpacing(headerHeight: Int) {
+        val params = binding.pageMoreFeatures.viewMoreFeaturesHeaderSpacing.layoutParams
+        if (params.height != headerHeight) {
+            params.height = headerHeight
+            binding.pageMoreFeatures.viewMoreFeaturesHeaderSpacing.layoutParams = params
+        }
+    }
+
+    private fun updateProfileHeaderSpacing(headerHeight: Int) {
+        val params = binding.viewProfileHeaderSpacing.layoutParams
+        if (params.height != headerHeight) {
+            params.height = headerHeight
+            binding.viewProfileHeaderSpacing.layoutParams = params
+        }
+    }
+
+    private fun updateTronClassHeaderSpacing(headerHeight: Int) {
+        val params = binding.pageTronclass.viewTronClassHeaderSpacing.layoutParams
+        if (params.height != headerHeight) {
+            params.height = headerHeight
+            binding.pageTronclass.viewTronClassHeaderSpacing.layoutParams = params
+        }
+    }
+
+    private fun initTronClassPage() {
+        if (isTronClassInitialized) return
+        isTronClassInitialized = true
+
+        binding.pageTronclass.btnOpenDrawerTronClass.setOnClickListener {
+            openNavDrawer()
+        }
+
+        binding.pageTronclass.btnRefreshTronClass.setOnClickListener {
+            loadTronClassData(forceRefresh = true)
+        }
+
+        binding.pageTronclass.btnTronClassDownloads.setOnClickListener {
+            openTronClassDownloads()
+        }
+
+        binding.pageTronclass.btnTronClassCacheManager.setOnClickListener {
+            val sheet = cn.edu.usst.jwgl.ui.tronclass.TronClassCacheBottomSheet.newInstance()
+            sheet.setOnCacheClearedListener {
+                loadTronClassData(forceRefresh = true)
+            }
+            sheet.show(supportFragmentManager, cn.edu.usst.jwgl.ui.tronclass.TronClassCacheBottomSheet.TAG)
+        }
+
+        binding.pageTronclass.etTronClassCourseSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                tronClassCourseSearchQuery = s?.toString()?.trim() ?: ""
+                binding.pageTronclass.btnTronClassCourseSearchClear.visibility =
+                    if (tronClassCourseSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+                val latestSemester = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.distinct().sortedDescending().firstOrNull() ?: ""
+                renderFilteredCourses(latestSemester)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+
+        binding.pageTronclass.btnTronClassCourseSearchClear.setOnClickListener {
+            binding.pageTronclass.etTronClassCourseSearch.setText("")
+        }
+
+        tronClassTodoAdapter = TronClassTodoAdapter { todo ->
+            openTronClassHomework(todo.id, todo.courseId, todo.getCleanTitle(), todo.getCleanCourseName())
+        }
+        binding.pageTronclass.rvTronClassTodos.layoutManager = LinearLayoutManager(this)
+        binding.pageTronclass.rvTronClassTodos.adapter = tronClassTodoAdapter
+
+        tronClassCourseAdapter = TronClassCourseAdapter { course ->
+            openTronClassCourseDetail(course)
+        }
+        binding.pageTronclass.rvTronClassCourses.layoutManager = if (isTabletLandscapeMode) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        binding.pageTronclass.rvTronClassCourses.adapter = tronClassCourseAdapter
+
+        // 🚀 0ms 瞬间秒开：先从本地持久化缓存立即铺满待办与课程列表，拒绝白屏与等待
+        val cacheMgr = TronClassDataCacheManager.getInstance(this)
+        val cachedTodos = cacheMgr.getCachedTodos()
+        if (cachedTodos.isNotEmpty()) {
+            tronClassTodoAdapter.updateData(cachedTodos)
+            binding.pageTronclass.tvTronClassTodoBadge.text = "${cachedTodos.size} 项待办"
+            binding.pageTronclass.tvTronClassEmptyTodos.visibility = View.GONE
+        }
+        val cachedCourses = cacheMgr.getCachedCourses()
+        if (cachedCourses.isNotEmpty()) {
+            allTronClassCourses = cachedCourses
+            setupTronClassSemesterChips(cachedCourses)
+        }
+
+        binding.pageTronclass.swipeRefreshTronClass.isEnabled = false
+
+
+
+        binding.pageTronclass.btnTronClassSmartSign.setOnClickListener {
+            triggerSmartRollcall()
+        }
+
+        binding.pageTronclass.btnTronClassLoginPrompt.setOnClickListener {
+            promptTronClassLogin()
+        }
+
+        binding.pageTronclass.btnTronClassQuickSign.setOnClickListener {
+            triggerSmartRollcall()
+        }
+
+        updateTronClassUserHeader()
+    }
+
+    fun openTronClassCourseDetail(course: TronClassCourse) {
+        if (currentTab != MainTab.TRONCLASS) {
+            switchTab(MainTab.TRONCLASS)
+        }
+        val fragment = TronClassCourseDetailFragment.newInstance(course)
+        pushTronClassSecondaryFragment(fragment, "course_detail_${course.id}")
+    }
+
+    fun openTronClassCourseDetail(courseId: Long, courseName: String) {
+        if (currentTab != MainTab.TRONCLASS) {
+            switchTab(MainTab.TRONCLASS)
+        }
+        val fragment = TronClassCourseDetailFragment.newInstance(courseId, courseName)
+        pushTronClassSecondaryFragment(fragment, "course_detail_$courseId")
+    }
+
+    fun openTronClassHomework(activityId: Long, courseId: Long, title: String, courseName: String) {
+        if (currentTab != MainTab.TRONCLASS) {
+            switchTab(MainTab.TRONCLASS)
+        }
+        val fragment = TronClassHomeworkFragment.newInstance(activityId, courseId, title, courseName)
+        pushTronClassSecondaryFragment(fragment, "homework_$activityId")
+    }
+
+    fun openTronClassExam(examId: Long, courseId: Long, title: String, courseName: String) {
+        if (currentTab != MainTab.TRONCLASS) {
+            switchTab(MainTab.TRONCLASS)
+        }
+        val fragment = TronClassExamFragment.newInstance(examId, courseId, title, courseName)
+        pushTronClassSecondaryFragment(fragment, "exam_$examId")
+    }
+
+    fun openTronClassDownloads() {
+        if (currentTab != MainTab.TRONCLASS) {
+            switchTab(MainTab.TRONCLASS)
+        }
+        val fragment = TronClassDownloadFragment.newInstance()
+        pushTronClassSecondaryFragment(fragment, "downloads")
+    }
+
+    private fun pushTronClassSecondaryFragment(fragment: androidx.fragment.app.Fragment, tag: String) {
+        binding.pageTronclass.flTronClassSecondaryContainer.visibility = View.VISIBLE
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                android.R.anim.fade_in,
+                android.R.anim.fade_out,
+                android.R.anim.fade_in,
+                android.R.anim.fade_out
+            )
+            .replace(R.id.flTronClassSecondaryContainer, fragment, tag)
+            .addToBackStack(tag)
+            .commit()
+    }
+
+    fun clearTronClassBackStack() {
+        while (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate()
+        }
+        binding.pageTronclass.flTronClassSecondaryContainer.visibility = View.GONE
+    }
+
+    private fun checkAndLoadTronClassData() {
+        if (!tronClassClient.isLoggedIn()) {
+            updateTronClassUserHeader()
+            // 首次点进一网畅学，若尚未完成畅课认证，自动静默触发 SSO 认证直登
+            autoPerformTronClassSsoLogin()
+            return
+        }
+        val cacheMgr = TronClassDataCacheManager.getInstance(this)
+        if (tronClassCourseAdapter.itemCount == 0) {
+            val cachedCourses = cacheMgr.getCachedCourses()
+            if (cachedCourses.isNotEmpty()) {
+                allTronClassCourses = cachedCourses
+                setupTronClassSemesterChips(cachedCourses)
+            }
+            val cachedTodos = cacheMgr.getCachedTodos()
+            if (cachedTodos.isNotEmpty()) {
+                tronClassTodoAdapter.updateData(cachedTodos)
+                binding.pageTronclass.tvTronClassTodoBadge.text = "${cachedTodos.size} 项待办"
+                binding.pageTronclass.tvTronClassEmptyTodos.visibility = View.GONE
+            }
+        }
+        val hasCache = tronClassCourseAdapter.itemCount > 0
+        loadTronClassData(forceRefresh = false, silent = hasCache)
+    }
+
+    private fun autoPerformTronClassSsoLogin() {
+        if (isAutoAuthenticatingTronClass) return
+        isAutoAuthenticatingTronClass = true
+        binding.pageTronclass.tvTronClassUserName.text = "正在同步认证..."
+        binding.pageTronclass.tvTronClassUserNo.text = "正在通过学校统一身份认证 (SSO) 直连一网畅学..."
+        binding.pageTronclass.btnTronClassLoginPrompt.visibility = View.GONE
+        promptTronClassLogin()
+    }
+
+    private fun updateTronClassUserHeader() {
+        if (tronClassClient.isLoggedIn()) {
+            val name = tronClassClient.getUserName()
+            val no = tronClassClient.getUserNo()
+            val displayName = if (name.endsWith("同学")) name else "${name}同学"
+            binding.pageTronclass.tvTronClassUserName.text = displayName
+            binding.pageTronclass.tvTronClassUserNo.text = if (no.isNotBlank()) "学号: $no" else "已登录"
+            binding.pageTronclass.btnTronClassSmartSign.visibility = View.VISIBLE
+            binding.pageTronclass.btnTronClassLoginPrompt.visibility = View.GONE
+        } else {
+            binding.pageTronclass.tvTronClassUserName.text = "同学，你好！"
+            binding.pageTronclass.tvTronClassUserNo.text = "点击下方按钮授权登录"
+            binding.pageTronclass.btnTronClassSmartSign.visibility = View.GONE
+            binding.pageTronclass.btnTronClassLoginPrompt.visibility = View.VISIBLE
+        }
+    }
+
+    private fun promptTronClassLogin() {
+        val intent = Intent(this, TronClassLoginActivity::class.java)
+        tronClassLoginLauncher.launch(intent)
+    }
+
+    private fun loadTronClassData(forceRefresh: Boolean, silent: Boolean = false) {
+        if (!tronClassClient.isLoggedIn()) {
+            binding.pageTronclass.swipeRefreshTronClass.isRefreshing = false
+            return
+        }
+
+        if (!silent) {
+            binding.pageTronclass.swipeRefreshTronClass.isRefreshing = true
+        }
+
+        lifecycleScope.launch {
+            val cacheMgr = TronClassDataCacheManager.getInstance(this@MainActivity)
+            val todosDeferred = async { tronClassClient.fetchTodos() }
+            val coursesDeferred = async { tronClassClient.fetchMyCourses() }
+            val rollcallsDeferred = async { tronClassClient.fetchOngoingRollcalls() }
+
+            val todosRes = todosDeferred.await()
+            val coursesRes = coursesDeferred.await()
+            val rollcallsRes = rollcallsDeferred.await()
+
+            binding.pageTronclass.swipeRefreshTronClass.isRefreshing = false
+
+            // 1. 处理待办作业并写回缓存
+            if (todosRes.isSuccess) {
+                val todos = todosRes.getOrDefault(emptyList())
+                cacheMgr.saveTodos(todos)
+                tronClassTodoAdapter.updateData(todos)
+                TronClassDdlScheduler.scheduleFromPreferences(this@MainActivity)
+                binding.pageTronclass.tvTronClassTodoBadge.text = "${todos.size} 项待办"
+                binding.pageTronclass.tvTronClassEmptyTodos.visibility = if (todos.isEmpty()) View.VISIBLE else View.GONE
+            }
+
+            // 2. 处理在读课程并写回缓存
+            if (coursesRes.isSuccess) {
+                val courses = coursesRes.getOrDefault(emptyList())
+                if (courses.isNotEmpty()) {
+                    cacheMgr.saveCourses(courses)
+                }
+                allTronClassCourses = courses
+                setupTronClassSemesterChips(allTronClassCourses)
+            }
+
+            // 3. 处理正在进行的课堂签到
+            if (rollcallsRes.isSuccess) {
+                tronClassActiveRollcalls = rollcallsRes.getOrDefault(emptyList())
+                if (tronClassActiveRollcalls.isNotEmpty()) {
+                    val r = tronClassActiveRollcalls.first()
+                    binding.pageTronclass.cardTronClassActiveRollcall.visibility = View.VISIBLE
+                    val typeDesc = r.getTypeDisplayName()
+                    val btnText = when (r.getNormalizedType()) {
+                        "number" -> "口令签到"
+                        "radar" -> "雷达签到"
+                        "self_registration" -> "自主签到"
+                        else -> "扫码签到"
+                    }
+                    binding.pageTronclass.tvTronClassActiveRollcallInfo.text = "课程: ${r.courseName ?: "课堂教学"} · $typeDesc"
+                    binding.pageTronclass.btnTronClassQuickSign.text = btnText
+                    updateSmartSignButtonState()
+                } else {
+                    binding.pageTronclass.cardTronClassActiveRollcall.visibility = View.GONE
+                    updateSmartSignButtonState()
+                }
+            }
+        }
+    }
+
+    // Google ML Kit 高灵敏扫码器 Launcher
+    private val tronClassMlKitScannerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val rawContents = result.data?.getStringExtra(MlKitScannerActivity.EXTRA_SCAN_RESULT) ?: ""
+            if (rawContents.isNotBlank()) {
+                handleTronClassScannedQrResult(rawContents)
+            }
+        }
+    }
+
+    private fun startTronClassQrScan() {
+        val intent = Intent(this, MlKitScannerActivity::class.java)
+        tronClassMlKitScannerLauncher.launch(intent)
+    }
+
+    private fun handleTronClassScannedQrResult(rawContents: String) {
+        val parsed = tronClassClient.parseRollcallQr(rawContents)
+        if (parsed != null) {
+            val progress = ProgressDialog(this).apply {
+                setMessage("正在向一网畅学提交扫码签到...")
+                setCancelable(false)
+                show()
+            }
+
+            lifecycleScope.launch {
+                val res = tronClassClient.answerQRRollcall(parsed.rollcallId, parsed.qrData)
+                progress.dismiss()
+
+                val result = res.getOrNull()
+                if (result != null && result.success) {
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("🎉 签到成功！")
+                        .setMessage(result.message)
+                        .setPositiveButton("太棒了", null)
+                        .show()
+                    loadTronClassData(forceRefresh = true)
+                } else {
+                    val msg = result?.message ?: res.exceptionOrNull()?.message ?: "未知签到错误"
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle("签到结果反馈")
+                        .setMessage(msg)
+                        .setPositiveButton("确定", null)
+                        .show()
+                }
+            }
+        } else {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("二维码提示")
+                .setMessage("未能识别为有效的课堂签到二维码：\n$rawContents\n\n请确认教师屏幕上的签到二维码是否已刷新。")
+                .setPositiveButton("确定", null)
+                .show()
+        }
+    }
+
+    /**
+     * 单一合并签到核心入口：根据当前点名类型全自动分流
+     */
+    private fun triggerSmartRollcall() {
+        if (!tronClassClient.isLoggedIn()) {
+            promptTronClassLogin()
+            return
+        }
+
+        // 1. 若当前内存中已有拉取到的点名记录，直接按类型分流
+        val active = tronClassActiveRollcalls.firstOrNull()
+        if (active != null) {
+            dispatchRollcallByType(active)
+            return
+        }
+
+        // 2. 若暂无缓存，实时探测一次进行中的课堂点名
+        val progress = ProgressDialog(this).apply {
+            setMessage("正在探测是否有进行中的课堂签到...")
+            setCancelable(false)
+            show()
+        }
+
+        lifecycleScope.launch {
+            val res = tronClassClient.fetchOngoingRollcalls()
+            progress.dismiss()
+
+            val list = res.getOrDefault(emptyList())
+            tronClassActiveRollcalls = list
+            updateSmartSignButtonState()
+
+            val found = list.firstOrNull()
+            if (found != null) {
+                dispatchRollcallByType(found)
+            } else {
+                // 3. 确实暂无进行中点名，弹出便捷自选向导（绝无死循环！）
+                showManualRollcallGuideDialog()
+            }
+        }
+    }
+
+    /**
+     * 依据点名类型精准分流，杜绝混淆
+     */
+    private fun dispatchRollcallByType(rollcall: TronClassRollcall) {
+        when (rollcall.getNormalizedType()) {
+            "radar" -> {
+                showTronClassRadarRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
+            }
+            "number" -> {
+                showTronClassNumberRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
+            }
+            "qr_code" -> {
+                startTronClassQrScan()
+            }
+            else -> {
+                showManualRollcallGuideDialog(rollcall.getEffectiveId(), rollcall.courseName)
+            }
+        }
+    }
+
+    /**
+     * 手动选择签到向导面板（彻底消除死循环）
+     */
+    private fun showManualRollcallGuideDialog(designatedId: Long? = null, courseName: String? = null) {
+        val options = arrayOf(
+            "📷 启动扫码签到 (针对教师投影仪二维码)",
+            "🔢 输入口令签到 (针对数字签到码)",
+            "📡 雷达定位签到 (上理教学楼基准/GPS)",
+            "🔄 刷新点名状态"
+        )
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (courseName != null) "课程签到 · $courseName" else "课堂签到向导")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startTronClassQrScan()
+                    1 -> showTronClassNumberRollcallDialog(designatedId, courseName)
+                    2 -> showTronClassRadarRollcallDialog(designatedId, courseName)
+                    3 -> loadTronClassData(forceRefresh = true)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showTronClassRadarRollcallDialog(
+        designatedRollcallId: Long? = null,
+        courseName: String? = null,
+        classroom: String? = null
+    ) {
+        val rollcallId = designatedRollcallId ?: tronClassActiveRollcalls.firstOrNull { it.getNormalizedType() == "radar" }?.getEffectiveId() ?: tronClassActiveRollcalls.firstOrNull()?.getEffectiveId()
+
+        if (rollcallId == null || rollcallId <= 0L) {
+            // 没有明确的雷达点名 ID，提供手动输入或选择教学楼
+            val input = EditText(this@MainActivity).apply {
+                hint = "请输入雷达点名 ID（选填）"
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setPadding(48, 36, 48, 36)
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("雷达定位签到")
+                .setMessage("当前无进行中的雷达点名。若教师已发起，可输入点名 ID 或直接进入定位面板：")
+                .setView(input)
+                .setPositiveButton("进入定位") { _, _ ->
+                    val id = input.text.toString().trim().toLongOrNull() ?: 0L
+                    val dialog = RadarRollcallBottomSheetDialog.newInstance(
+                        rollcallId = id,
+                        courseName = courseName ?: "课堂雷达签到",
+                        classroom = classroom
+                    )
+                    dialog.setOnSignSuccessListener {
+                        loadTronClassData(forceRefresh = true)
+                    }
+                    dialog.show(supportFragmentManager, "RadarRollcallBottomSheet")
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        val dialog = RadarRollcallBottomSheetDialog.newInstance(
+            rollcallId = rollcallId,
+            courseName = courseName ?: tronClassActiveRollcalls.firstOrNull { it.getEffectiveId() == rollcallId }?.courseName,
+            classroom = classroom
+        )
+        dialog.setOnSignSuccessListener {
+            loadTronClassData(forceRefresh = true)
+        }
+        dialog.show(supportFragmentManager, "RadarRollcallBottomSheet")
+    }
+
+    private fun showTronClassNumberRollcallDialog(
+        designatedRollcallId: Long? = null,
+        designatedCourseName: String? = null
+    ) {
+        val targetRollcall = designatedRollcallId?.let { id -> tronClassActiveRollcalls.firstOrNull { it.getEffectiveId() == id } }
+            ?: tronClassActiveRollcalls.firstOrNull { it.getNormalizedType() == "number" }
+            ?: tronClassActiveRollcalls.firstOrNull()
+
+        val courseName = designatedCourseName ?: targetRollcall?.courseName
+        val titleText = if (!courseName.isNullOrBlank()) "口令签到 · $courseName" else "数字口令签到"
+
+        val input = EditText(this).apply {
+            hint = "请输入4位或6位数字签到码"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setPadding(48, 36, 48, 36)
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(titleText)
+            .setMessage(if (targetRollcall != null) "已连接课堂点名，请输入教师发布的数字口令：" else "请输入教师发布的数字签到码：")
+            .setView(input)
+            .setPositiveButton("提交签到") { _, _ ->
+                val code = input.text.toString().trim()
+                if (code.isEmpty()) {
+                    Toast.makeText(this, "签到码不能为空", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+
+                val progress = ProgressDialog(this).apply {
+                    setMessage("正在提交签到口令...")
+                    setCancelable(false)
+                    show()
+                }
+
+                lifecycleScope.launch {
+                    var rollcallId = designatedRollcallId ?: targetRollcall?.getEffectiveId() ?: 0L
+                    if (rollcallId <= 0L) {
+                        val freshList = tronClassClient.fetchOngoingRollcalls().getOrDefault(emptyList())
+                        tronClassActiveRollcalls = freshList
+                        rollcallId = freshList.firstOrNull()?.getEffectiveId() ?: 0L
+                    }
+
+                    val res = tronClassClient.answerNumberRollcall(rollcallId, code)
+                    progress.dismiss()
+
+                    val result = res.getOrNull()
+                    if (result != null && result.success) {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("🎉 签到成功！")
+                            .setMessage(result.message)
+                            .setPositiveButton("太棒了", null)
+                            .show()
+                        loadTronClassData(forceRefresh = true)
+                    } else {
+                        val msg = result?.message ?: res.exceptionOrNull()?.message ?: "签到失败，请检查口令"
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("签到未通过")
+                            .setMessage(msg)
+                            .setPositiveButton("重试") { _, _ ->
+                                showTronClassNumberRollcallDialog(rollcallId, courseName)
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun updateSmartSignButtonState() {
+        val active = tronClassActiveRollcalls.firstOrNull()
+        if (active != null) {
+            when (active.getNormalizedType()) {
+                "radar" -> {
+                    binding.pageTronclass.btnTronClassSmartSign.text = "📡 雷达签到"
+                }
+                "number" -> {
+                    binding.pageTronclass.btnTronClassSmartSign.text = "🔢 口令签到"
+                }
+                "self_registration" -> {
+                    binding.pageTronclass.btnTronClassSmartSign.text = "✍️ 自主签到"
+                }
+                else -> {
+                    binding.pageTronclass.btnTronClassSmartSign.text = "📷 扫码签到"
+                }
+            }
+        } else {
+            binding.pageTronclass.btnTronClassSmartSign.text = "⚡ 课堂签到"
+        }
+    }
+
+    private fun setupTronClassSemesterChips(courses: List<TronClassCourse>) {
+        if (courses.isEmpty()) {
+            binding.pageTronclass.hsvTronClassSemesters.visibility = View.GONE
+            binding.pageTronclass.tvTronClassCourseSectionTitle.text = "本学期在读课程"
+            binding.pageTronclass.tvTronClassCourseBadge.text = "0 门"
+            binding.pageTronclass.tvTronClassEmptyCourses.visibility = View.VISIBLE
+            tronClassCourseAdapter.updateData(emptyList())
+            return
+        }
+
+        binding.pageTronclass.hsvTronClassSemesters.visibility = View.VISIBLE
+        binding.pageTronclass.tvTronClassEmptyCourses.visibility = View.GONE
+
+        // 提取所有不重复的学期代号并倒序排列 (如 "2026-2027-1", "2025-2026-2", ...)
+        val semesterCodes = courses.mapNotNull { it.extractSemesterCode() }
+            .distinct()
+            .sortedDescending()
+
+        val latestSemester = semesterCodes.firstOrNull() ?: ""
+        if (currentSelectedSemester == null || (!semesterCodes.contains(currentSelectedSemester) && currentSelectedSemester != "OTHER")) {
+            currentSelectedSemester = latestSemester
+        }
+
+        val chipGroup = binding.pageTronclass.chipGroupTronClassSemesters
+        chipGroup.removeAllViews()
+
+        for (code in semesterCodes) {
+            val chip = com.google.android.material.chip.Chip(this).apply {
+                isCheckable = true
+                val label = if (code == latestSemester) "$code (本学期)" else code
+                text = label
+                textSize = 12f
+                isChecked = (code == currentSelectedSemester)
+                chipCornerRadius = 24f
+                setChipBackgroundColorResource(if (isChecked) R.color.primary else R.color.surface)
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (isChecked) R.color.on_primary else R.color.text_primary))
+                setOnClickListener {
+                    currentSelectedSemester = code
+                    renderFilteredCourses(latestSemester)
+                    for (i in 0 until chipGroup.childCount) {
+                        val c = chipGroup.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                        val active = (c == this)
+                        c.isChecked = active
+                        c.setChipBackgroundColorResource(if (active) R.color.primary else R.color.surface)
+                        c.setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.on_primary else R.color.text_primary))
+                    }
+                }
+            }
+            chipGroup.addView(chip)
+        }
+
+        val otherCount = courses.count { it.extractSemesterCode() == null }
+        if (otherCount > 0) {
+            val otherChip = com.google.android.material.chip.Chip(this).apply {
+                isCheckable = true
+                text = "其他课程"
+                textSize = 12f
+                isChecked = (currentSelectedSemester == "OTHER")
+                chipCornerRadius = 24f
+                setChipBackgroundColorResource(if (isChecked) R.color.primary else R.color.surface)
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (isChecked) R.color.on_primary else R.color.text_primary))
+                setOnClickListener {
+                    currentSelectedSemester = "OTHER"
+                    renderFilteredCourses(latestSemester)
+                    for (i in 0 until chipGroup.childCount) {
+                        val c = chipGroup.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                        val active = (c == this)
+                        c.isChecked = active
+                        c.setChipBackgroundColorResource(if (active) R.color.primary else R.color.surface)
+                        c.setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.on_primary else R.color.text_primary))
+                    }
+                }
+            }
+            chipGroup.addView(otherChip)
+        }
+
+        renderFilteredCourses(latestSemester)
+    }
+
+    private fun renderFilteredCourses(latestSemester: String) {
+        val selected = currentSelectedSemester
+        var filtered = when (selected) {
+            "OTHER" -> allTronClassCourses.filter { it.extractSemesterCode() == null }
+            null, "" -> allTronClassCourses
+            else -> allTronClassCourses.filter { it.extractSemesterCode() == selected }
+        }
+
+        if (tronClassCourseSearchQuery.isNotBlank()) {
+            val q = tronClassCourseSearchQuery.lowercase()
+            filtered = allTronClassCourses.filter { course ->
+                val nameMatch = course.name.lowercase().contains(q) || course.getCleanName().lowercase().contains(q)
+                val codeMatch = course.courseCode?.lowercase()?.contains(q) == true
+                val teacherMatch = (course.teacher?.lowercase()?.contains(q) == true) ||
+                        course.instructors.any { it.lowercase().contains(q) }
+                nameMatch || codeMatch || teacherMatch
+            }
+        }
+
+        tronClassCourseAdapter.updateData(filtered)
+        binding.pageTronclass.tvTronClassCourseBadge.text = "${filtered.size} 门"
+
+        if (tronClassCourseSearchQuery.isNotBlank()) {
+            binding.pageTronclass.tvTronClassCourseSectionTitle.text = "搜索结果 (\"$tronClassCourseSearchQuery\")"
+        } else if (selected == latestSemester) {
+            binding.pageTronclass.tvTronClassCourseSectionTitle.text = "本学期在读课程"
+        } else if (selected == "OTHER") {
+            binding.pageTronclass.tvTronClassCourseSectionTitle.text = "其他/拓展课程"
+        } else {
+            binding.pageTronclass.tvTronClassCourseSectionTitle.text = "${selected} 学期课程"
+        }
+
+        binding.pageTronclass.tvTronClassEmptyCourses.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        binding.pageTronclass.tvTronClassEmptyCourses.text = if (tronClassCourseSearchQuery.isNotBlank()) {
+            "未找到匹配的课程，请尝试更换关键词"
+        } else {
+            "暂无课程数据，点击右上角刷新获取"
+        }
+    }
+
+
+    private fun showTronClassTodoDetailDialog(todo: TronClassTodo) {
+        val msg = StringBuilder()
+            .append("课程：${todo.getCleanCourseName()}\n")
+            .append("作业：${todo.getCleanTitle()}\n")
+            .append("截止时间：${todo.getFormattedDeadline()}\n")
+            .append("当前状态：${todo.getRemainingTimeText()}\n\n")
+            .append("提示：点击“进入作业答题”可直接在客户端内提交作业与附件。")
+            .toString()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("作业详情")
+            .setMessage(msg)
+            .setPositiveButton("进入作业答题") { _, _ ->
+                openTronClassHomework(todo.id, todo.courseId, todo.getCleanTitle(), todo.getCleanCourseName())
+            }
+            .setNeutralButton("课程章节与课件") { _, _ ->
+                openTronClassCourseDetail(todo.courseId, todo.getCleanCourseName())
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun handleWidgetPinRequest() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val appWidgetManager = getSystemService(android.appwidget.AppWidgetManager::class.java)
+            val provider = android.content.ComponentName(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider::class.java)
+            var pinSent = false
+            if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
+                val successIntent = Intent(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider::class.java).apply {
+                    action = cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider.ACTION_REFRESH_WIDGET
+                }
+                val successPendingIntent = android.app.PendingIntent.getBroadcast(
+                    this,
+                    0,
+                    successIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                pinSent = appWidgetManager.requestPinAppWidget(provider, null, successPendingIntent)
+            }
+            showWidgetPinGuidanceDialog(pinSent)
+        } else {
+            showWidgetPinGuidanceDialog(false)
+        }
+    }
+
+    private fun showWidgetPinGuidanceDialog(autoPinTriggered: Boolean) {
+        val msg = StringBuilder()
+        if (autoPinTriggered) {
+            msg.append("已向系统发送添加桌面微件请求！\n\n")
+        } else {
+            msg.append("当前手机桌面启动器未支持自动添加微件。\n\n")
+        }
+        msg.append("📌【国内定制系统（小米/红米 HyperOS、华为鸿蒙、OPPO ColorOS、vivo OriginOS 等）注意事项】\n")
+            .append("1. 国产系统为保障桌面安全，默认会静默拦截第三方 App 的微件添加请求，常表现为点击后界面没有任何反应。\n")
+            .append("2. 如未弹出系统添加确认框，请点击下方【前往权限设置】开启本应用的“桌面快捷方式”或“添加桌面小部件”权限。\n\n")
+            .append("💡【最推荐：桌面手动捏合添加（100%成功）】\n")
+            .append("👉 返回手机桌面 -> 双指捏合或长按空白处 -> 点击底部【微件 / 小组件 / 插件】 -> 搜索或下滑找到【上理教务】的【今日课表】拖拽到桌面即可！")
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("添加今日课表小组件")
+            .setMessage(msg.toString())
+            .setPositiveButton("我知道了", null)
+            .setNeutralButton("前往权限设置") { _, _ ->
+                openAppPermissionSettings()
+            }
+            .setNegativeButton("再次尝试自动添加") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val appWidgetManager = getSystemService(android.appwidget.AppWidgetManager::class.java)
+                    val provider = android.content.ComponentName(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider::class.java)
+                    if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
+                        val successIntent = Intent(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider::class.java).apply {
+                            action = cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider.ACTION_REFRESH_WIDGET
+                        }
+                        val successPendingIntent = android.app.PendingIntent.getBroadcast(
+                            this,
+                            0,
+                            successIntent,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                        )
+                        appWidgetManager.requestPinAppWidget(provider, null, successPendingIntent)
+                        Toast.makeText(this, "已再次触发系统微件添加请求", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun openAppPermissionSettings() {
+        try {
+            val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                putExtra("extra_pkgname", packageName)
+            }
+            startActivity(miuiIntent)
+            return
+        } catch (_: Exception) {}
+
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "请前往手机“设置 - 应用设置”开启桌面权限", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

@@ -14,18 +14,28 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
+import cn.edu.usst.jwgl.data.model.TronClassTodo
+import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.data.wakeup.AppDatabase
 import cn.edu.usst.jwgl.data.wakeup.CourseBean
 import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.ui.JwglWebActivity
+import cn.edu.usst.jwgl.ui.tronclass.TronClassCourseDetailActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CourseDetailDialog : BottomSheetDialogFragment() {
 
     private lateinit var course: CourseBean
     private var targetDate: String? = null
     private var targetWeek: Int = -1
+    private var isCurrentWeek: Boolean = true
     private var onCourseChangedListener: (() -> Unit)? = null
 
     fun setOnCourseChangedListener(listener: () -> Unit) {
@@ -37,6 +47,16 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
         val args = arguments ?: return
         targetDate = args.getString("targetDate")
         targetWeek = args.getInt("targetWeek", -1)
+        if (args.containsKey("isCurrentWeek")) {
+            isCurrentWeek = args.getBoolean("isCurrentWeek", true)
+        } else if (targetWeek > 0) {
+            val startWeek = args.getInt("startWeek")
+            val endWeek = args.getInt("endWeek")
+            val type = args.getInt("type")
+            val inRange = targetWeek in startWeek..endWeek
+            val typeMatch = type == 0 || (type == 1 && targetWeek % 2 != 0) || (type == 2 && targetWeek % 2 == 0)
+            isCurrentWeek = inRange && typeMatch
+        }
         course = CourseBean(
             id = args.getInt("id"),
             courseName = args.getString("courseName") ?: "",
@@ -100,8 +120,7 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
             targetDate = CourseUtils.getFullDateForWeekDay(table.startDate, targetWeek, dayIndex, table.sundayFirst).takeIf { it.isNotBlank() }
         }
 
-        // Time display
-        val dayStr = CourseUtils.getDayStr(course.day)
+        // Time display (只保留节次和具体时间)
         val endNode = course.startNode + course.step - 1
         var timeSpan = ""
         if (course.startNode <= times.size && endNode <= times.size) {
@@ -109,8 +128,8 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
             val endT = times[endNode - 1].endTime
             timeSpan = "  $startT - $endT"
         }
-        val datePrefix = if (!targetDate.isNullOrBlank()) "$targetDate ($dayStr)" else dayStr
-        tvDetailTime.text = "$datePrefix 第 ${course.startNode} - $endNode 节$timeSpan"
+        val nodeStr = if (course.step > 1) "第 ${course.startNode} - $endNode 节" else "第 ${course.startNode} 节"
+        tvDetailTime.text = if (timeSpan.isNotEmpty()) "$nodeStr$timeSpan" else nodeStr
 
         tvDetailRoom.text = if (course.room.isNullOrBlank()) "未指定地点" else course.room
         tvDetailTeacher.text = if (course.teacher.isNullOrBlank()) "未指定教师" else course.teacher
@@ -122,12 +141,118 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
         }
         tvDetailWeeks.text = "第 ${course.startWeek} - ${course.endWeek} 周$typeStr"
 
+        // --- 一网畅学 (TronClass) 深度联动 ---
+        val cardTronClassLink = view.findViewById<MaterialCardView>(R.id.cardTronClassLink)
+        val tvTronClassLinkTitle = view.findViewById<TextView>(R.id.tvTronClassLinkTitle)
+        val tvTronClassLinkSub = view.findViewById<TextView>(R.id.tvTronClassLinkSub)
+
+        try {
+            val cacheMgr = TronClassDataCacheManager.getInstance(context)
+            val cachedCourses = cacheMgr.getCachedCourses()
+            val matchedCourse = TronClassDataCacheManager.findMatchingCourse(course.courseName, cachedCourses)
+
+            if (matchedCourse != null) {
+                cardTronClassLink.visibility = View.VISIBLE
+
+                fun updateLinkContent(percent: Int, todos: List<TronClassTodo>) {
+                    if (percent > 0) {
+                        tvTronClassLinkTitle.text = "进入一网畅学（学习进度${percent}%）"
+                    } else {
+                        tvTronClassLinkTitle.text = "进入一网畅学"
+                    }
+
+                    val courseTodos = todos.filter {
+                        it.courseId == matchedCourse.id ||
+                        it.getCleanCourseName().equals(matchedCourse.getCleanName(), ignoreCase = true)
+                    }
+                    val pendingTodos = courseTodos.filter { !it.isOverdue() }
+                    if (pendingTodos.isNotEmpty()) {
+                        val mostUrgent = pendingTodos.minByOrNull { it.getRemainingHours() } ?: pendingTodos.first()
+                        val remainingText = mostUrgent.getRemainingTimeText().replace(" ", "")
+                        val rawTitle = mostUrgent.getCleanTitle()
+                        val displayTitle = if (rawTitle.length > 10) rawTitle.take(10) + "…" else rawTitle
+                        tvTronClassLinkSub.text = "待办：${displayTitle}（$remainingText）"
+                        tvTronClassLinkSub.setTextColor(context.getColor(R.color.primary))
+                    } else {
+                        tvTronClassLinkSub.text = "当前暂无待办事项"
+                        tvTronClassLinkSub.setTextColor(context.getColor(R.color.text_secondary))
+                    }
+                }
+
+                // 1. 本地缓存秒级直出 (0ms 渲染)
+                val initialPercent = cacheMgr.getCourseProgressPercent(matchedCourse.id)
+                val cachedTodos = cacheMgr.getCachedTodos()
+                updateLinkContent(initialPercent, cachedTodos)
+
+                // 2. 若本地暂无该课程的大纲进度缓存或待办缓存，则后台轻量静默获取并补全更新
+                if (initialPercent < 0 || cachedTodos.isEmpty()) {
+                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                        try {
+                            val client = TronClassClient(context)
+                            var updatedPercent = initialPercent
+                            var updatedTodos = cachedTodos
+
+                            if (cachedTodos.isEmpty()) {
+                                val todosRes = client.fetchTodos()
+                                if (todosRes.isSuccess) {
+                                    val fetched = todosRes.getOrDefault(emptyList())
+                                    if (fetched.isNotEmpty()) {
+                                        cacheMgr.saveTodos(fetched)
+                                        updatedTodos = fetched
+                                    }
+                                }
+                            }
+
+                            if (initialPercent < 0) {
+                                val actsRes = client.fetchCourseActivities(matchedCourse.id)
+                                val readsRes = client.fetchActivityReads(matchedCourse.id)
+                                if (actsRes.isSuccess) {
+                                    val acts = actsRes.getOrDefault(emptyList())
+                                    val reads = readsRes.getOrDefault(emptyMap())
+                                    if (acts.isNotEmpty()) {
+                                        cacheMgr.saveCourseSyllabus(matchedCourse.id, acts)
+                                        if (reads.isNotEmpty()) {
+                                            cacheMgr.saveCourseReads(matchedCourse.id, reads)
+                                        }
+                                        updatedPercent = cacheMgr.getCourseProgressPercent(matchedCourse.id)
+                                    }
+                                }
+                            }
+
+                            withContext(Dispatchers.Main) {
+                                if (isAdded && !isDetached && this@CourseDetailDialog.view != null) {
+                                    updateLinkContent(updatedPercent, updatedTodos)
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                cardTronClassLink.setOnClickListener {
+                    dismiss()
+                    TronClassCourseDetailActivity.start(context, matchedCourse)
+                }
+            } else {
+                cardTronClassLink.visibility = View.GONE
+            }
+        } catch (e: Exception) {
+            cardTronClassLink.visibility = View.GONE
+        }
+
         btnClose.setOnClickListener { dismiss() }
 
-        if (!targetDate.isNullOrBlank()) {
-            btnOpenCourseLive.text = "播放此节回放 ($targetDate)"
+        if (!isCurrentWeek) {
+            btnOpenCourseLive.visibility = View.GONE
+            (btnEditCourse.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
         } else {
-            btnOpenCourseLive.text = "查看课程直录播"
+            btnOpenCourseLive.visibility = View.VISIBLE
+            (btnEditCourse.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin =
+                (context.resources.displayMetrics.density * 8).toInt()
+            if (!targetDate.isNullOrBlank()) {
+                btnOpenCourseLive.text = "播放此节回放 ($targetDate)"
+            } else {
+                btnOpenCourseLive.text = "查看课程直录播"
+            }
         }
 
         btnOpenCourseLive.setOnClickListener {
@@ -171,7 +296,12 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
                 .setPositiveButton("删除") { _, _ ->
                     val detail = CourseUtils.courseBean2DetailBean(course)
                     db.courseDetailDao.deleteCourseDetail(detail)
+                    val remainingDetails = db.courseDetailDao.getDetailByIdOfTable(course.id, course.tableId)
+                    if (remainingDetails.isEmpty()) {
+                        db.courseBaseDao.deleteCourseBase(course.id, course.tableId)
+                    }
                     Toast.makeText(context, "已删除该时间段", Toast.LENGTH_SHORT).show()
+                    (activity as? cn.edu.usst.jwgl.ui.MainActivity)?.reloadTimetableFromDb()
                     onCourseChangedListener?.invoke()
                     dismiss()
                 }
@@ -184,8 +314,21 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
                 .setMessage("确定删除《${course.courseName}》及其所有时间段吗？此操作不可恢复。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认删除") { _, _ ->
-                    db.courseBaseDao.deleteCourseBase(course.id, course.tableId)
+                    val targetName = course.courseName.trim()
+                    val allCoursesInTable = db.courseBaseDao.getCourseOfTable(course.tableId)
+                    val matchingIds = allCoursesInTable
+                        .filter { it.courseName.trim() == targetName }
+                        .map { it.id }
+                        .toMutableSet()
+                    matchingIds.add(course.id)
+
+                    for (cId in matchingIds) {
+                        db.courseDetailDao.deleteByIdOfTable(cId, course.tableId)
+                        db.courseBaseDao.deleteCourseBase(cId, course.tableId)
+                    }
+
                     Toast.makeText(context, "已删除整门课程", Toast.LENGTH_SHORT).show()
+                    (activity as? cn.edu.usst.jwgl.ui.MainActivity)?.reloadTimetableFromDb()
                     onCourseChangedListener?.invoke()
                     dismiss()
                 }
@@ -197,7 +340,8 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
         fun newInstance(
             course: CourseBean,
             targetDate: String? = null,
-            targetWeek: Int? = null
+            targetWeek: Int? = null,
+            isCurrentWeek: Boolean = true
         ): CourseDetailDialog {
             return CourseDetailDialog().apply {
                 arguments = Bundle().apply {
@@ -219,6 +363,7 @@ class CourseDetailDialog : BottomSheetDialogFragment() {
                     if (targetWeek != null) {
                         putInt("targetWeek", targetWeek)
                     }
+                    putBoolean("isCurrentWeek", isCurrentWeek)
                 }
             }
         }

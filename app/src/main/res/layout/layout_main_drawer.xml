@@ -10,12 +10,23 @@
     android:focusable="true"
     android:orientation="vertical">
 
+    <!-- Top Spacing for Status Bar when profile header is hidden -->
+    <View
+        android:id="@+id/viewDrawerStatusBarTop"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:visibility="gone" />
+
     <!-- Top Header: Student Profile Card -->
     <LinearLayout
+        android:id="@+id/cardDrawerProfileHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/bg_glass_top_bar"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
         android:paddingHorizontal="20dp"
         android:paddingTop="36dp"
         android:paddingBottom="16dp">
@@ -75,10 +86,10 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/dividerDrawerProfileHeader"
         android:layout_width="match_parent"
         android:layout_height="0.8dp"
         android:background="@color/border" />
-
     <!-- Scrollable Drawer Items -->
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -134,13 +145,6 @@
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <!-- Nav Item: 学业情况查询 -->
@@ -172,15 +176,39 @@
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
+
+            <!-- Nav Item: TronClass -->
+            <LinearLayout
+                android:id="@+id/drawerNavTronClass"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
+
+                <ImageView
+                    android:id="@+id/ivNavTronClass"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_school"
+                    app:tint="@color/primary" />
+
+                <TextView
+                    android:id="@+id/tvNavTronClass"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="14dp"
+                    android:text="&#x4E00;&#x7F51;&#x7545;&#x5B66; (TronClass)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <!-- Nav Item: 个人与设置 -->
             <LinearLayout
@@ -211,13 +239,6 @@
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <View
@@ -283,13 +304,6 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <!-- Feature: 空教室自习查询 -->
@@ -337,13 +351,6 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <!-- Feature: 考试日程查询 -->
@@ -391,13 +398,6 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <!-- Feature: 成绩单与证明下载 -->
@@ -445,13 +445,6 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="›"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="16sp" />
             </LinearLayout>
 
             <View
@@ -499,16 +492,6 @@
                     android:text="官方教务系统 (jwgl)"
                     android:textColor="@color/text_primary"
                     android:textSize="13.5sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/badge_bg"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="2dp"
-                    android:text="网页"
-                    android:textColor="@color/badge_text"
-                    android:textSize="10.5sp" />
             </LinearLayout>
 
             <!-- Xg Web -->
@@ -537,16 +520,6 @@
                     android:text="学工一体化 (new2017)"
                     android:textColor="@color/text_primary"
                     android:textSize="13.5sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/badge_bg"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="2dp"
-                    android:text="小程序"
-                    android:textColor="@color/badge_text"
-                    android:textSize="10.5sp" />
             </LinearLayout>
 
             <!-- Live Video Web -->
@@ -575,17 +548,9 @@
                     android:text="课程直播/点播平台 (live)"
                     android:textColor="@color/text_primary"
                     android:textSize="13.5sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/badge_bg"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="2dp"
-                    android:text="直播"
-                    android:textColor="@color/badge_text"
-                    android:textSize="10.5sp" />
             </LinearLayout>
+
+            
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
