@@ -64,6 +64,11 @@ object TronClassHtmlHelper {
     }
 
     /**
+     * 清理 HTML 获得纯文本别名
+     */
+    fun htmlToPlainText(html: String?): String = getCleanText(html)
+
+    /**
      * 清理 HTML 并在深色主题下正确展示：
      * 1. 移除 <img> 标签（避免原生 TextView 显示异常绿块，图片单独提取为原生控件加载）；
      * 2. 清除所有 style 中的 color 属性（如 color: black, color: #000000），使文字颜色自动跟随 TextView 的 text_primary（高亮浅色）；
@@ -243,5 +248,41 @@ object TronClassHtmlHelper {
                 ""
             }
         }
+    }
+
+    /**
+     * 从富文本 HTML 中解析可能以超链接形式内嵌的附件文件
+     * 例如 <a href="/api/uploads/12345/blob">预习报告格式.docx</a>
+     */
+    fun extractEmbeddedUploads(html: String?): List<cn.edu.usst.jwgl.data.model.TronClassUpload> {
+        if (html.isNullOrBlank()) return emptyList()
+        val list = mutableListOf<cn.edu.usst.jwgl.data.model.TronClassUpload>()
+        try {
+            val doc = Jsoup.parse(html)
+            val links = doc.select("a[href]")
+            val uploadRegex = Regex("""/(?:api/)?(?:uploads|attachments)/(\d+)(?:/blob)?""")
+            for (a in links) {
+                val href = a.attr("href").trim()
+                val match = uploadRegex.find(href)
+                if (match != null) {
+                    val id = match.groupValues[1].toLongOrNull() ?: continue
+                    val text = a.text().trim()
+                    val name = if (text.isNotBlank() && text.contains(".")) {
+                        text
+                    } else {
+                        href.substringAfterLast("/").takeIf { it.contains(".") } ?: "附件_$id"
+                    }
+                    list.add(
+                        cn.edu.usst.jwgl.data.model.TronClassUpload(
+                            id = id,
+                            name = name,
+                            size = 0L,
+                            type = "document"
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        return list.distinctBy { it.id }
     }
 }

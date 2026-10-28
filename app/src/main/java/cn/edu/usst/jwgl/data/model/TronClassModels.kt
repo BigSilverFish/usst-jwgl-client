@@ -1,6 +1,7 @@
 package cn.edu.usst.jwgl.data.model
 
 import com.google.gson.annotations.SerializedName
+import cn.edu.usst.jwgl.ui.tronclass.TronClassHtmlHelper
 import java.io.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -239,6 +240,131 @@ data class RollcallSubmitResult(
     val distance: Double? = null
 ) : Serializable
 
+data class TronClassStudentRollcall(
+    @SerializedName("rollcall_id")
+    val rollcallId: Long = 0L,
+
+    @SerializedName("id")
+    val id: Long = 0L,
+
+    @SerializedName("title")
+    val title: String? = null,
+
+    @SerializedName("rollcall_time")
+    val rollcallTime: String? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("type")
+    val type: String? = null,
+
+    @SerializedName("is_radar")
+    val isRadar: Boolean = false,
+
+    @SerializedName("is_number")
+    val isNumber: Boolean = false,
+
+    @SerializedName("student_status")
+    val studentStatus: String? = null,
+
+    @SerializedName("status")
+    val status: String? = null,
+
+    @SerializedName("rollcall_status")
+    val rollcallStatus: String? = null
+) : Serializable {
+    fun getEffectiveId(): Long = if (id > 0) id else rollcallId
+
+    fun getEffectiveStatus(): String {
+        return (studentStatus ?: status ?: "").lowercase().trim()
+    }
+
+    fun getStatusDisplayName(): String {
+        val s = getEffectiveStatus()
+        return when {
+            s == "on_call" || s == "on_call_fine" || s == "present" || s == "attended" -> "已到"
+            s == "on_call_arrive_late" || s == "late" -> "迟到"
+            s == "on_call_leave_early" || s == "leave_early" -> "早退"
+            s == "on_call_arrive_late_leave_early" -> "迟到早退"
+            s == "absent" -> "缺勤"
+            isLeave() -> "请假"
+            s == "in_progress" -> "进行中"
+            s.isNotBlank() -> s
+            else -> "未知"
+        }
+    }
+
+    fun isAttended(): Boolean {
+        val s = getEffectiveStatus()
+        return s == "on_call" || s == "on_call_fine" || s == "present" || s == "attended"
+    }
+
+    fun isLateOrEarly(): Boolean {
+        val s = getEffectiveStatus()
+        return s.contains("late") || s.contains("leave_early")
+    }
+
+    fun isAbsent(): Boolean {
+        val s = getEffectiveStatus()
+        return s == "absent"
+    }
+
+    fun isLeave(): Boolean {
+        val s = getEffectiveStatus()
+        return s.contains("leave") && !s.contains("leave_early")
+    }
+
+    fun getNormalizedType(): String {
+        if (isNumber || type == "number") return "number"
+        if (isRadar || type == "radar" || type == "roomis") return "radar"
+        if (type == "self_registration") return "self_registration"
+        if (type == "qr_code" || type == "qr") return "qr_code"
+        return type ?: "rollcall"
+    }
+
+    fun getTypeDisplayName(): String {
+        return when (getNormalizedType()) {
+            "number" -> "数字口令"
+            "radar" -> "雷达定位"
+            "self_registration" -> "自主签到"
+            "qr_code" -> "二维码"
+            "manual" -> "教师点名"
+            else -> "课堂签到"
+        }
+    }
+
+    fun getDisplayTitle(): String {
+        val t = title?.trim()
+        if (!t.isNullOrBlank()) return t
+        val typeName = getTypeDisplayName()
+        val timeStr = getFormattedTime()
+        return if (timeStr.isNotBlank()) "$typeName ($timeStr)" else typeName
+    }
+
+    fun getFormattedTime(): String {
+        val raw = rollcallTime ?: createdAt ?: return ""
+        return try {
+            if (raw.contains("T") || raw.endsWith("Z")) {
+                val clean = raw.substringBefore(".")
+                val parser = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                val date = parser.parse(clean)
+                if (date != null) {
+                    val formatter = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).apply {
+                        timeZone = java.util.TimeZone.getDefault()
+                    }
+                    return formatter.format(date)
+                }
+            }
+            raw.replace("T", " ").replace("Z", "").substringBeforeLast(".")
+        } catch (_: Exception) {
+            raw.replace("T", " ").replace("Z", "").substringBeforeLast(".")
+        }
+    }
+}
+
 data class TronClassModule(
     @SerializedName("id")
     val id: Long,
@@ -394,8 +520,24 @@ data class TronClassBulletin(
     val createdAt: String? = null,
 
     @SerializedName("updated_at")
-    val updatedAt: String? = null
-) : Serializable
+    val updatedAt: String? = null,
+
+    @SerializedName("uploads")
+    val uploads: List<TronClassUpload>? = null,
+
+    @SerializedName("attachments")
+    val attachments: List<TronClassUpload>? = null,
+
+    var courseId: Long = 0L,
+    var courseName: String? = null
+) : Serializable {
+    fun getAllAttachments(): List<TronClassUpload> {
+        val list = mutableListOf<TronClassUpload>()
+        uploads?.let { list.addAll(it) }
+        attachments?.let { list.addAll(it) }
+        return list.distinctBy { it.id }
+    }
+}
 
 data class TronClassSubmission(
     @SerializedName("id")
@@ -674,3 +816,321 @@ data class TronClassExamDetail(
     val submissionId: Long? = selectedSubmissionId,
     val score: Double? = currentScore ?: finalScore
 ) : Serializable
+
+/**
+ * 课堂讨论模型
+ */
+data class TronClassDiscussion(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("title")
+    val title: String? = null,
+
+    @SerializedName("content")
+    val content: String? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("updated_at")
+    val updatedAt: String? = null,
+
+    @SerializedName("replies_count")
+    var repliesCount: Int = 0,
+
+    @SerializedName("views_count")
+    var viewsCount: Int = 0,
+
+    @SerializedName("user")
+    val user: TronClassDiscussionUser? = null,
+
+    @SerializedName("creator")
+    val creator: TronClassDiscussionUser? = null,
+
+    // 关联的课程活动对象（当讨论对应 forum 类型的活动时）
+    val activityItem: TronClassActivityItem? = null,
+
+    // 关联的帖子详情对象（当讨论对应论坛具体讨论帖子时）
+    var topicDetail: TronClassTopicDetail? = null,
+
+    // 是否为当前登录用户的帖子
+    var isSelf: Boolean = false,
+
+    // 是否为议题说明卡片
+    var isCategoryHeader: Boolean = false,
+
+    // 讨论分类 ID
+    var categoryId: Long? = null
+) : Serializable {
+    data class TronClassDiscussionUser(
+        @SerializedName("id")
+        val id: Long = 0,
+
+        @SerializedName("name")
+        val name: String? = null,
+
+        @SerializedName("avatar_url")
+        val avatarUrl: String? = null
+    ) : Serializable
+
+    fun getAuthorName(): String {
+        if (topicDetail != null) {
+            return topicDetail?.createdBy?.getDisplayName() ?: "同学"
+        }
+        return (user?.name ?: creator?.name ?: "").trim().ifBlank {
+            if (activityItem != null) "课程教师" else "匿名同学"
+        }
+    }
+
+    fun getCleanTitle(): String = (title ?: topicDetail?.getCleanTitle() ?: activityItem?.getCleanTitle() ?: "").trim().ifBlank { "课堂讨论主题" }
+
+    fun getFormattedTime(): String {
+        val iso = createdAt ?: topicDetail?.createdAt ?: activityItem?.startTime ?: activityItem?.endTime ?: return ""
+        return try {
+            val inFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val date = inFormat.parse(iso)
+            if (date != null) {
+                val outFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+                outFormat.format(date)
+            } else {
+                iso.substringBefore("T")
+            }
+        } catch (_: Exception) {
+            iso.take(16).replace("T", " ")
+        }
+    }
+
+    companion object {
+        fun fromActivity(act: TronClassActivityItem): TronClassDiscussion {
+            return TronClassDiscussion(
+                id = act.id,
+                title = act.getCleanTitle(),
+                content = act.data?.description,
+                createdAt = act.startTime ?: act.endTime,
+                repliesCount = 0,
+                viewsCount = 0,
+                creator = TronClassDiscussionUser(name = "课程教师"),
+                activityItem = act,
+                isCategoryHeader = true
+            )
+        }
+
+        fun fromTopic(topic: TronClassTopicDetail, isSelf: Boolean = false): TronClassDiscussion {
+            return TronClassDiscussion(
+                id = topic.id,
+                title = topic.getCleanTitle(),
+                content = topic.content,
+                createdAt = topic.createdAt,
+                repliesCount = topic.replyCount,
+                viewsCount = topic.likeCount,
+                creator = TronClassDiscussionUser(
+                    id = topic.createdBy?.id ?: 0L,
+                    name = topic.createdBy?.getDisplayName() ?: "同学",
+                    avatarUrl = topic.createdBy?.avatarBigUrl
+                ),
+                topicDetail = topic,
+                isSelf = isSelf,
+                isCategoryHeader = false,
+                categoryId = topic.categoryId
+            )
+        }
+    }
+}
+
+/**
+ * 畅学讨论区分类模型
+ * 对应 GET /api/courses/{courseId}/topic-categories
+ */
+data class TronClassTopicCategory(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("title")
+    val title: String? = null,
+
+    @SerializedName("activity_id")
+    val activityId: Long? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("activity")
+    val activity: TronClassActivityItem? = null,
+
+    @SerializedName("topics")
+    val topics: List<TronClassTopicSummary>? = null
+) : Serializable
+
+data class TronClassTopicSummary(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("reply_count")
+    val replyCount: Int = 0
+) : Serializable
+
+/**
+ * 畅学讨论帖子完整详情
+ * 对应 GET /api/topics/{topicId}
+ */
+data class TronClassTopicDetail(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("title")
+    val title: String? = null,
+
+    @SerializedName("content")
+    val content: String? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("created_by")
+    val createdBy: TronClassTopicUser? = null,
+
+    @SerializedName("activity_id")
+    val activityId: Long? = null,
+
+    @SerializedName("category_id")
+    val categoryId: Long? = null,
+
+    @SerializedName("like_count")
+    var likeCount: Int = 0,
+
+    @SerializedName("reply_count")
+    var replyCount: Int = 0,
+
+    @SerializedName("current_user_liked")
+    var currentUserLiked: Boolean = false,
+
+    @SerializedName("is_closed")
+    val isClosed: Boolean = false,
+
+    @SerializedName("replies")
+    var replies: List<TronClassTopicReply>? = null,
+
+    @SerializedName("uploads")
+    val uploads: List<TronClassUpload>? = null
+) : Serializable {
+    data class TronClassTopicUser(
+        @SerializedName("id")
+        val id: Long = 0,
+
+        @SerializedName("name")
+        val name: String? = null,
+
+        @SerializedName("nickname")
+        val nickname: String? = null,
+
+        @SerializedName("avatar_big_url")
+        val avatarBigUrl: String? = null
+    ) : Serializable {
+        fun getDisplayName(): String = (name ?: nickname ?: "").trim().ifBlank { "同学" }
+    }
+
+    fun getCleanTitle(): String = (title ?: "").trim().ifBlank { "课堂讨论发言" }
+
+    fun getCleanContent(): String {
+        val raw = content ?: return ""
+        return TronClassHtmlHelper.htmlToPlainText(raw).trim()
+    }
+
+    fun getAuthorName(): String = createdBy?.getDisplayName() ?: "同学"
+
+    fun getFormattedTime(): String {
+        val iso = createdAt ?: return ""
+        return try {
+            val inFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val date = inFormat.parse(iso)
+            if (date != null) {
+                val outFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+                outFormat.format(date)
+            } else {
+                iso.substringBefore("T")
+            }
+        } catch (_: Exception) {
+            iso.take(16).replace("T", " ")
+        }
+    }
+}
+
+/**
+ * 讨论回帖模型
+ */
+data class TronClassTopicReply(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("content")
+    val content: String? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("created_by")
+    val createdBy: TronClassTopicDetail.TronClassTopicUser? = null,
+
+    @SerializedName("like_count")
+    var likeCount: Int = 0,
+
+    @SerializedName("current_user_liked")
+    var currentUserLiked: Boolean = false,
+
+    @SerializedName("comments")
+    var comments: List<TronClassTopicComment>? = null
+) : Serializable {
+    fun getCleanContent(): String {
+        val raw = content ?: return ""
+        return TronClassHtmlHelper.htmlToPlainText(raw).trim()
+    }
+
+    fun getAuthorName(): String = createdBy?.getDisplayName() ?: "同学"
+
+    fun getFormattedTime(): String {
+        val iso = createdAt ?: return ""
+        return try {
+            val inFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val date = inFormat.parse(iso)
+            if (date != null) {
+                val outFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+                outFormat.format(date)
+            } else {
+                iso.substringBefore("T")
+            }
+        } catch (_: Exception) {
+            iso.take(16).replace("T", " ")
+        }
+    }
+}
+
+/**
+ * 回帖下的嵌套评论模型
+ */
+data class TronClassTopicComment(
+    @SerializedName("id")
+    val id: Long,
+
+    @SerializedName("content")
+    val content: String? = null,
+
+    @SerializedName("created_at")
+    val createdAt: String? = null,
+
+    @SerializedName("created_by")
+    val createdBy: TronClassTopicDetail.TronClassTopicUser? = null
+) : Serializable {
+    fun getAuthorName(): String = createdBy?.getDisplayName() ?: "同学"
+
+    fun getCleanContent(): String {
+        val raw = content ?: return ""
+        return TronClassHtmlHelper.htmlToPlainText(raw).trim()
+    }
+}
