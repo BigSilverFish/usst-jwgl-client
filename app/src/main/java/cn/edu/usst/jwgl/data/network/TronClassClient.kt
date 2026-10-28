@@ -18,6 +18,8 @@ import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.model.*
 import cn.edu.usst.jwgl.data.model.TronClassUpload
 import cn.edu.usst.jwgl.data.model.TronClassSubmission
+import cn.edu.usst.jwgl.util.AppAuthExpiredException
+import cn.edu.usst.jwgl.util.AppNetworkException
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okio.BufferedSink
@@ -32,8 +34,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 class TronClassClient(private val context: Context) {
@@ -113,9 +119,9 @@ class TronClassClient(private val context: Context) {
     /**
      * 1. 使用 OAuth Authorization Code 换取 Access Token 并完成登录
      */
-    suspend fun loginWithAuthCode(authCode: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun loginWithAuthCode(authCode: String, studentId: String? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Exchanging auth code for tokens...")
+            Log.d(TAG, "Exchanging auth code for tokens (studentId=$studentId)...")
             val tokenUrl = "$AUTH_SERVER_URL/realms/usst/protocol/openid-connect/token"
             val formBody = FormBody.Builder()
                 .add("grant_type", "authorization_code")
@@ -145,7 +151,7 @@ class TronClassClient(private val context: Context) {
                 return@withContext Result.failure(Exception("认证Token为空"))
             }
 
-            exchangeAccessTokenForSession(accessToken, refreshToken)
+            exchangeAccessTokenForSession(accessToken, refreshToken, studentId)
         } catch (e: Exception) {
             Log.e(TAG, "loginWithAuthCode failed", e)
             Result.failure(e)
@@ -155,10 +161,14 @@ class TronClassClient(private val context: Context) {
     /**
      * 2. 将 Access Token 提交至 TronClass 换取真正的 sessionID
      */
-    suspend fun exchangeAccessTokenForSession(accessToken: String, refreshToken: String? = null): Result<Boolean> =
+    suspend fun exchangeAccessTokenForSession(
+        accessToken: String,
+        refreshToken: String? = null,
+        studentId: String? = null
+    ): Result<Boolean> =
         withContext(Dispatchers.IO) {
             try {
-                Log.d(TAG, "Exchanging access token for TronClass session...")
+                Log.d(TAG, "Exchanging access token for TronClass session (studentId=$studentId)...")
                 val loginUrl = "$BASE_URL/api/login?login=access_token"
                 val payload = JSONObject().apply {
                     put("access_token", accessToken)
@@ -208,7 +218,7 @@ class TronClassClient(private val context: Context) {
                 val userEmail = if (json.has("email")) json.optString("email", "") else (userObj?.optString("email", "") ?: "")
 
                 if (userNo.isBlank()) {
-                    userNo = AuthPreferences(context).getStudentId().trim()
+                    userNo = if (!studentId.isNullOrBlank()) studentId else AuthPreferences(context).getStudentId().trim()
                 }
 
                 // 若基础信息不完整，尝试从 /api/users/me 获取详情补充
@@ -243,7 +253,8 @@ class TronClassClient(private val context: Context) {
                     userId = finalUserId,
                     userName = if (finalUserName.isNotBlank()) finalUserName else null,
                     userNo = if (finalUserNo.isNotBlank()) finalUserNo else null,
-                    userEmail = if (finalUserEmail.isNotBlank()) finalUserEmail else null
+                    userEmail = if (finalUserEmail.isNotBlank()) finalUserEmail else null,
+                    studentId = studentId
                 )
 
                 Log.d(TAG, "TronClass session established successfully! User: $finalUserName ($finalUserNo)")
@@ -257,8 +268,8 @@ class TronClassClient(private val context: Context) {
     /**
      * 3. 使用 RefreshToken 自动刷新 Session
      */
-    suspend fun refreshSession(): Result<Boolean> = withContext(Dispatchers.IO) {
-        val refreshToken = prefs.getRefreshToken()
+    suspend fun refreshSession(studentId: String? = null): Result<Boolean> = withContext(Dispatchers.IO) {
+        val refreshToken = prefs.getRefreshToken(studentId)
         if (refreshToken.isNullOrBlank()) {
             return@withContext Result.failure(Exception("无有效刷新凭证，请重新登录"))
         }
@@ -288,7 +299,7 @@ class TronClassClient(private val context: Context) {
             val newAccessToken = tokenJson.optString("access_token")
             val newRefreshToken = tokenJson.optString("refresh_token", refreshToken)
 
-            exchangeAccessTokenForSession(newAccessToken, newRefreshToken)
+            exchangeAccessTokenForSession(newAccessToken, newRefreshToken, studentId)
         } catch (e: Exception) {
             Log.e(TAG, "refreshSession failed", e)
             Result.failure(e)
@@ -311,11 +322,11 @@ class TronClassClient(private val context: Context) {
                 if (refreshed) {
                     return@withContext fetchTodos()
                 }
-                return@withContext Result.failure(Exception("登录已失效，请重新登录"))
+                return@withContext Result.failure(AppAuthExpiredException("一网畅学登录已失效，请重新授权登录"))
             }
 
             if (!resp.isSuccessful) {
-                return@withContext Result.failure(Exception("获取待办列表失败 (${resp.code})"))
+                return@withContext Result.failure(AppNetworkException(resp.code, "获取待办列表失败 (${resp.code})", url = url))
             }
 
             val json = JSONObject(body)
@@ -349,12 +360,7 @@ class TronClassClient(private val context: Context) {
             Result.success(list)
         } catch (e: Exception) {
             Log.e(TAG, "fetchTodos error", e)
-            val cached = prefs.getCachedTodos()
-            if (cached.isNotEmpty()) {
-                Result.success(cached)
-            } else {
-                Result.failure(e)
-            }
+            Result.failure(e)
         }
     }
 
@@ -368,8 +374,17 @@ class TronClassClient(private val context: Context) {
             val resp = okHttpClient.newCall(req).execute()
             val body = resp.body?.string() ?: ""
 
+            if (resp.code == 401 || resp.code == 403) {
+                // 尝试刷新 Token
+                val refreshed = refreshSession().getOrDefault(false)
+                if (refreshed) {
+                    return@withContext fetchMyCourses()
+                }
+                return@withContext Result.failure(AppAuthExpiredException("一网畅学登录已失效，请重新授权登录"))
+            }
+
             if (!resp.isSuccessful) {
-                return@withContext Result.failure(Exception("获取课程列表失败 (${resp.code})"))
+                return@withContext Result.failure(AppNetworkException(resp.code, "获取课程列表失败 (${resp.code})", url = url))
             }
 
             val json = JSONObject(body)
@@ -413,12 +428,7 @@ class TronClassClient(private val context: Context) {
             Result.success(list)
         } catch (e: Exception) {
             Log.e(TAG, "fetchMyCourses error", e)
-            val cached = prefs.getCachedCourses()
-            if (cached.isNotEmpty()) {
-                Result.success(cached)
-            } else {
-                Result.failure(e)
-            }
+            Result.failure(e)
         }
     }
 
@@ -432,8 +442,16 @@ class TronClassClient(private val context: Context) {
             val resp = okHttpClient.newCall(req).execute()
             val body = resp.body?.string() ?: ""
 
+            if (resp.code == 401 || resp.code == 403) {
+                val refreshed = refreshSession().getOrDefault(false)
+                if (refreshed) {
+                    return@withContext fetchOngoingRollcalls()
+                }
+                return@withContext Result.failure(AppAuthExpiredException("一网畅学登录已失效，请重新授权登录"))
+            }
+
             if (!resp.isSuccessful) {
-                return@withContext Result.failure(Exception("查询签到状态失败 (${resp.code})"))
+                return@withContext Result.failure(AppNetworkException(resp.code, "查询签到状态失败 (${resp.code})", url = url))
             }
 
             val json = JSONObject(body)
@@ -483,20 +501,31 @@ class TronClassClient(private val context: Context) {
      * PUT /api/rollcall/{rollcallId}/answer_qr_rollcall
      * Body: { "data": qrTokenData, "deviceId": deviceId }
      */
-    suspend fun answerQRRollcall(rollcallId: Long, qrTokenData: String): Result<RollcallSubmitResult> =
+    suspend fun answerQRRollcall(
+        rollcallId: Long,
+        qrTokenData: String,
+        customSessionId: String? = null,
+        customDeviceId: String? = null
+    ): Result<RollcallSubmitResult> =
         withContext(Dispatchers.IO) {
             try {
                 val url = "$BASE_URL/api/rollcall/$rollcallId/answer_qr_rollcall"
+                val targetDeviceId = customDeviceId ?: prefs.getDeviceId()
                 val payload = JSONObject().apply {
                     put("data", qrTokenData)
-                    put("deviceId", prefs.getDeviceId())
+                    put("deviceId", targetDeviceId)
                 }
 
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(url)
                     .put(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
 
+                if (!customSessionId.isNullOrBlank()) {
+                    reqBuilder.header("x-session-id", customSessionId)
+                    reqBuilder.header("Cookie", "session_id=$customSessionId")
+                }
+
+                val req = reqBuilder.build()
                 val resp = okHttpClient.newCall(req).execute()
                 val body = resp.body?.string() ?: ""
 
@@ -524,7 +553,12 @@ class TronClassClient(private val context: Context) {
      * PUT /api/rollcall/{rollcallId}/answer_number_rollcall
      * Body: { "numberCode": "1234", "deviceId": deviceId }
      */
-    suspend fun answerNumberRollcall(rollcallId: Long, numberCode: String): Result<RollcallSubmitResult> =
+    suspend fun answerNumberRollcall(
+        rollcallId: Long,
+        numberCode: String,
+        customSessionId: String? = null,
+        customDeviceId: String? = null
+    ): Result<RollcallSubmitResult> =
         withContext(Dispatchers.IO) {
             try {
                 var targetRollcallId = rollcallId
@@ -536,16 +570,22 @@ class TronClassClient(private val context: Context) {
                     return@withContext Result.failure(Exception("暂无正在签到的课程，请确认任课教师已在课堂开启签到"))
                 }
                 val url = "$BASE_URL/api/rollcall/$targetRollcallId/answer_number_rollcall"
+                val targetDeviceId = customDeviceId ?: prefs.getDeviceId()
                 val payload = JSONObject().apply {
                     put("numberCode", numberCode.trim())
-                    put("deviceId", prefs.getDeviceId())
+                    put("deviceId", targetDeviceId)
                 }
 
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(url)
                     .put(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
 
+                if (!customSessionId.isNullOrBlank()) {
+                    reqBuilder.header("x-session-id", customSessionId)
+                    reqBuilder.header("Cookie", "session_id=$customSessionId")
+                }
+
+                val req = reqBuilder.build()
                 val resp = okHttpClient.newCall(req).execute()
                 val body = resp.body?.string() ?: ""
 
@@ -597,12 +637,15 @@ class TronClassClient(private val context: Context) {
         rollcallId: Long,
         latitude: Double,
         longitude: Double,
-        accuracy: Double = 15.0
+        accuracy: Double = 15.0,
+        customSessionId: String? = null,
+        customDeviceId: String? = null
     ): Result<RollcallSubmitResult> = withContext(Dispatchers.IO) {
         try {
             val url = "$BASE_URL/api/rollcall/$rollcallId/answer?api_version=1.76"
+            val targetDeviceId = customDeviceId ?: prefs.getDeviceId()
             val payload = JSONObject().apply {
-                put("deviceId", prefs.getDeviceId())
+                put("deviceId", targetDeviceId)
                 put("latitude", latitude)
                 put("longitude", longitude)
                 put("accuracy", accuracy)
@@ -610,13 +653,18 @@ class TronClassClient(private val context: Context) {
                 put("radarSignal", JSONObject.NULL)
             }
 
-            Log.i(TAG, "Submitting radar rollcall: rollcallId=$rollcallId, lat=$latitude, lng=$longitude, devId=${prefs.getDeviceId()}")
+            Log.i(TAG, "Submitting radar rollcall: rollcallId=$rollcallId, lat=$latitude, lng=$longitude, devId=$targetDeviceId, hasCustomSession=${!customSessionId.isNullOrBlank()}")
 
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .put(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
 
+            if (!customSessionId.isNullOrBlank()) {
+                reqBuilder.header("x-session-id", customSessionId)
+                reqBuilder.header("Cookie", "session_id=$customSessionId")
+            }
+
+            val req = reqBuilder.build()
             val resp = okHttpClient.newCall(req).execute()
             val body = resp.body?.string() ?: ""
             Log.i(TAG, "Radar rollcall response code=${resp.code}, body=$body")
@@ -634,7 +682,7 @@ class TronClassClient(private val context: Context) {
 
                 val friendlyMsg = when {
                     errCode == "ROLLCALL_RADAR_OUT_OF_SCOPE" || rawMsg.contains("scope", ignoreCase = true) ->
-                        "当前定位超出签到有效范围，请靠近上课教室或选择正确教学楼基准"
+                        "当前定位超出签到有效范围，请靠近上课教室后重试"
                     errCode == "RADAR_ROLLCALL_POSITION_INVALID" ->
                         "经纬度坐标为空或无效，请重新定位"
                     errCode == "ROLLCALL_DEVICE_ALREADY_IN_USE" ->
@@ -849,6 +897,341 @@ suspend fun fetchCourseModules(courseId: Long): Result<List<TronClassModule>> = 
             Result.success(items)
         } catch (e: Exception) {
             Log.e(TAG, "fetchCourseBulletins error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.1 获取公告详情 (包含可能未在列表返回的附件 uploads)
+     * GET /api/bulletins/{bulletinId} 或 GET /api/courses/{courseId}/bulletins/{bulletinId}
+     */
+    suspend fun fetchBulletinDetail(bulletinId: Long, courseId: Long = 0L): Result<TronClassBulletin> = withContext(Dispatchers.IO) {
+        try {
+            val url = if (courseId > 0) {
+                "$BASE_URL/api/courses/$courseId/bulletins/$bulletinId"
+            } else {
+                "$BASE_URL/api/bulletins/$bulletinId"
+            }
+            val req = Request.Builder().url(url).build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (!resp.isSuccessful) {
+                if (resp.code == 404 && courseId > 0) {
+                    return@withContext fetchBulletinDetail(bulletinId, 0L)
+                }
+                return@withContext Result.failure(Exception("获取公告详情失败: HTTP ${resp.code}"))
+            }
+
+            val item: TronClassBulletin = gson.fromJson(body, TronClassBulletin::class.java)
+            Result.success(item)
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchBulletinDetail error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.2 获取课程讨论板块与帖子列表 (全面支持 /api/courses/{courseId}/topic-categories 与 /api/topics/{id})
+     */
+    suspend fun fetchCourseDiscussions(courseId: Long): Result<List<TronClassDiscussion>> = withContext(Dispatchers.IO) {
+        try {
+            val categoriesRes = fetchCourseTopicCategories(courseId)
+            val categories = categoriesRes.getOrNull() ?: emptyList()
+
+            if (categories.isNotEmpty()) {
+                val discussions = mutableListOf<TronClassDiscussion>()
+                val currentUserId = prefs.getUserId()
+                val currentUserName = prefs.getUserName()
+
+                for (cat in categories) {
+                    // 1. 如果该分类绑定了活动，添加议题要求导读卡片
+                    val act = cat.activity
+                    if (act != null) {
+                        val headerDisc = TronClassDiscussion.fromActivity(act).apply {
+                            categoryId = cat.id
+                        }
+                        discussions.add(headerDisc)
+                    }
+
+                    // 2. 并发拉取分类下的所有讨论帖子 (最多前 50 条)
+                    val topicRefs = cat.topics ?: emptyList()
+                    if (topicRefs.isNotEmpty()) {
+                        val topicDetails = coroutineScope {
+                            topicRefs.take(50).map { ref ->
+                                async {
+                                    fetchTopicDetail(ref.id).getOrNull()
+                                }
+                            }.awaitAll().filterNotNull()
+                        }
+
+                        // 将用户自己的帖子排在前面，其余按时间倒序排列
+                        val mapped = topicDetails.map { t ->
+                            val isSelf = (currentUserId > 0L && t.createdBy?.id == currentUserId) ||
+                                         (!currentUserName.isNullOrBlank() && t.createdBy?.name?.contains(currentUserName) == true)
+                            TronClassDiscussion.fromTopic(t, isSelf = isSelf)
+                        }.sortedWith(compareByDescending<TronClassDiscussion> { it.isSelf }.thenByDescending { it.createdAt ?: "" })
+
+                        discussions.addAll(mapped)
+                    }
+                }
+
+                if (discussions.isNotEmpty()) {
+                    return@withContext Result.success(discussions)
+                }
+            }
+
+            // 回退到老端点备用获取
+            val url1 = "$BASE_URL/api/courses/$courseId/forum/topics"
+            var req = Request.Builder().url(url1).build()
+            var resp = okHttpClient.newCall(req).execute()
+            var body = resp.body?.string() ?: ""
+
+            if (!resp.isSuccessful) {
+                if (resp.code == 401 && refreshSession().isSuccess) {
+                    return@withContext fetchCourseDiscussions(courseId)
+                }
+                val url2 = "$BASE_URL/api/courses/$courseId/discussions"
+                req = Request.Builder().url(url2).build()
+                resp = okHttpClient.newCall(req).execute()
+                body = resp.body?.string() ?: ""
+            }
+
+            if (!resp.isSuccessful) {
+                return@withContext Result.success(emptyList())
+            }
+
+            val type = object : TypeToken<List<TronClassDiscussion>>() {}.type
+            val items: List<TronClassDiscussion> = try {
+                if (body.trim().startsWith("[")) {
+                    gson.fromJson(body, type) ?: emptyList()
+                } else {
+                    val json = JSONObject(body)
+                    val arr = json.optJSONArray("topics") ?: json.optJSONArray("discussions") ?: json.optJSONArray("items")
+                    if (arr != null) {
+                        gson.fromJson(arr.toString(), type) ?: emptyList()
+                    } else emptyList()
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+
+            Result.success(items)
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchCourseDiscussions error", e)
+            Result.success(emptyList())
+        }
+    }
+
+    /**
+     * 13.3 获取课程讨论区分类
+     * GET /api/courses/{courseId}/topic-categories
+     */
+    suspend fun fetchCourseTopicCategories(courseId: Long): Result<List<TronClassTopicCategory>> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/courses/$courseId/topic-categories"
+            val req = Request.Builder().url(url).build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (!resp.isSuccessful) {
+                if (resp.code == 401 && refreshSession().isSuccess) {
+                    return@withContext fetchCourseTopicCategories(courseId)
+                }
+                return@withContext Result.failure(Exception("获取讨论分类失败: HTTP ${resp.code}"))
+            }
+
+            val json = JSONObject(body)
+            val arr = json.optJSONArray("topic_categories") ?: JSONArray()
+            val type = object : TypeToken<List<TronClassTopicCategory>>() {}.type
+            val list: List<TronClassTopicCategory> = gson.fromJson(arr.toString(), type) ?: emptyList()
+            Result.success(list)
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchCourseTopicCategories error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.4 获取单篇帖子/讨论详情 (含正文与回帖列表)
+     * GET /api/topics/{topicId}
+     */
+    suspend fun fetchTopicDetail(topicId: Long): Result<TronClassTopicDetail> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/topics/$topicId"
+            val req = Request.Builder().url(url).build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(Exception("获取讨论详情失败: HTTP ${resp.code}"))
+            }
+
+            val detail: TronClassTopicDetail = gson.fromJson(body, TronClassTopicDetail::class.java)
+            Result.success(detail)
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchTopicDetail error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.5 点赞或取消点赞帖子
+     * POST /api/topics/{topicId}/likes 或 DELETE /api/topics/{topicId}/likes
+     */
+    suspend fun likeTopic(topicId: Long, like: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/topics/$topicId/likes"
+            val reqBuilder = Request.Builder().url(url)
+            if (like) {
+                reqBuilder.post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+            } else {
+                reqBuilder.delete()
+            }
+            val resp = okHttpClient.newCall(reqBuilder.build()).execute()
+            val body = resp.body?.string() ?: ""
+            if (resp.isSuccessful) {
+                Result.success(true)
+            } else {
+                val errMsg = try {
+                    JSONObject(body).optString("message", "操作失败 (${resp.code})")
+                } catch (_: Exception) {
+                    "操作失败 (${resp.code})"
+                }
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "likeTopic error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.6 发表回帖参与讨论
+     * POST /api/topics/{topicId}/replies
+     * Body: { "content": "<p>...</p>", "uploads": [] }
+     */
+    suspend fun postTopicReply(topicId: Long, content: String): Result<TronClassTopicReply> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/topics/$topicId/replies"
+            val htmlContent = if (content.trim().startsWith("<p>")) content.trim() else "<p>${content.trim()}</p>"
+            val payload = JSONObject().apply {
+                put("content", htmlContent)
+                put("uploads", JSONArray())
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (resp.isSuccessful) {
+                val createdReply = try {
+                    gson.fromJson(body, TronClassTopicReply::class.java)
+                } catch (_: Exception) { null } ?: TronClassTopicReply(
+                    id = System.currentTimeMillis(),
+                    content = htmlContent,
+                    createdAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(Date()),
+                    createdBy = TronClassTopicDetail.TronClassTopicUser(
+                        id = prefs.getUserId(),
+                        name = prefs.getUserName() ?: "我"
+                    )
+                )
+                Result.success(createdReply)
+            } else {
+                val errMsg = try {
+                    JSONObject(body).optString("message", "发表回帖失败 (${resp.code})")
+                } catch (_: Exception) {
+                    "发表回帖失败 (${resp.code})"
+                }
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "postTopicReply error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.7 在回帖下追加评论
+     * POST /api/replies/{replyId}/comments
+     * Body: { "content": "..." }
+     */
+    suspend fun postReplyComment(replyId: Long, content: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/replies/$replyId/comments"
+            val payload = JSONObject().apply {
+                put("content", content.trim())
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (resp.isSuccessful) {
+                Result.success(true)
+            } else {
+                val errMsg = try {
+                    JSONObject(body).optString("message", "发表评论失败 (${resp.code})")
+                } catch (_: Exception) {
+                    "发表评论失败 (${resp.code})"
+                }
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "postReplyComment error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 13.8 发布新的讨论主题 (发帖参与讨论)
+     * POST /api/topics
+     * Body: { "title": "...", "content": "<p>...</p>", "category_id": categoryId, "activity_id": activityId, "uploads": [] }
+     */
+    suspend fun postNewTopic(
+        categoryId: Long,
+        title: String,
+        content: String,
+        activityId: Long? = null
+    ): Result<TronClassTopicDetail> = withContext(Dispatchers.IO) {
+        try {
+            val url = "$BASE_URL/api/topics"
+            val htmlContent = if (content.trim().startsWith("<p>")) content.trim() else "<p>${content.trim()}</p>"
+            val payload = JSONObject().apply {
+                put("title", title.trim())
+                put("content", htmlContent)
+                put("category_id", categoryId)
+                if (activityId != null && activityId > 0) {
+                    put("activity_id", activityId)
+                }
+                put("uploads", JSONArray())
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (resp.isSuccessful) {
+                val item: TronClassTopicDetail = gson.fromJson(body, TronClassTopicDetail::class.java)
+                Result.success(item)
+            } else {
+                val errMsg = try {
+                    JSONObject(body).optString("message", "发布讨论失败 (${resp.code})")
+                } catch (_: Exception) {
+                    "发布讨论失败 (${resp.code})"
+                }
+                Result.failure(Exception(errMsg))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "postNewTopic error", e)
             Result.failure(e)
         }
     }
@@ -1733,5 +2116,103 @@ suspend fun fetchSubmissionDetail(
      * 获取视频/课件的在线流媒体播放 URL
      */
     fun getVideoStreamUrl(uploadId: Long): String = "$BASE_URL/api/uploads/$uploadId/blob"
+
+    /**
+     * 查询学生在指定课程下的历史签到记录
+     * GET /api/course/{courseId}/student/{studentId}/rollcalls
+     */
+    suspend fun fetchCourseStudentRollcalls(courseId: Long): Result<List<TronClassStudentRollcall>> = withContext(Dispatchers.IO) {
+        try {
+            var uid = prefs.getUserId()
+            if (uid <= 0L) {
+                // 尝试从 /api/users/me 补全用户 ID
+                try {
+                    val meReq = Request.Builder()
+                        .url("$BASE_URL/api/users/me")
+                        .build()
+                    val meResp = okHttpClient.newCall(meReq).execute()
+                    if (meResp.isSuccessful) {
+                        val meJson = JSONObject(meResp.body?.string() ?: "")
+                        uid = meJson.optLong("id", 0L)
+                        if (uid > 0L) {
+                            prefs.setUserId(uid)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to auto-resolve user ID via /api/users/me", e)
+                }
+            }
+
+            if (uid <= 0L) {
+                Log.w(TAG, "fetchCourseStudentRollcalls aborted: user ID is missing")
+                return@withContext Result.failure(Exception("无法获取当前用户信息，请重新登录一网畅学"))
+            }
+
+            val url = "$BASE_URL/api/course/$courseId/student/$uid/rollcalls"
+            val req = Request.Builder().url(url).build()
+            val resp = okHttpClient.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+
+            if (!resp.isSuccessful) {
+                Log.w(TAG, "fetchCourseStudentRollcalls HTTP ${resp.code} for course $courseId: ${body.take(200)}")
+                return@withContext Result.failure(Exception("获取签到历史失败 (${resp.code})"))
+            }
+
+            val list = mutableListOf<TronClassStudentRollcall>()
+            val trimmed = body.trim()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    list.add(parseStudentRollcallJson(obj))
+                }
+            } else if (trimmed.startsWith("{")) {
+                val json = JSONObject(trimmed)
+                val arr = json.optJSONArray("rollcalls") ?: json.optJSONArray("data")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        list.add(parseStudentRollcallJson(obj))
+                    }
+                }
+            }
+
+            // 按时间从新到旧倒序排序
+            list.sortByDescending { it.rollcallTime ?: it.createdAt ?: "" }
+
+            Result.success(list)
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchCourseStudentRollcalls failed for course $courseId", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun parseStudentRollcallJson(obj: JSONObject): TronClassStudentRollcall {
+        val rollcallId = obj.optLong("rollcall_id", obj.optLong("rollcallId", obj.optLong("id", 0L)))
+        val id = obj.optLong("id", rollcallId)
+        val title = obj.optString("title").takeIf { it.isNotBlank() }
+        val rollcallTime = obj.optString("rollcall_time", obj.optString("rollcallTime", obj.optString("created_at", ""))).takeIf { it.isNotBlank() }
+        val createdAt = obj.optString("created_at").takeIf { it.isNotBlank() }
+        val type = obj.optString("type").takeIf { it.isNotBlank() }
+        val isRadar = obj.optBoolean("is_radar", false)
+        val isNumber = obj.optBoolean("is_number", false)
+        val studentStatus = obj.optString("student_status", obj.optString("statusType", "")).takeIf { it.isNotBlank() }
+        val status = obj.optString("status").takeIf { it.isNotBlank() }
+        val rollcallStatus = obj.optString("rollcall_status", obj.optString("rollcallStatus", "")).takeIf { it.isNotBlank() }
+
+        return TronClassStudentRollcall(
+            rollcallId = rollcallId,
+            id = id,
+            title = title,
+            rollcallTime = rollcallTime,
+            createdAt = createdAt,
+            type = type,
+            isRadar = isRadar,
+            isNumber = isNumber,
+            studentStatus = studentStatus,
+            status = status,
+            rollcallStatus = rollcallStatus
+        )
+    }
 
 }

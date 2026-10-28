@@ -27,7 +27,7 @@
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:background="@drawable/bg_badge_rounded"
-            android:backgroundTint="#EFF6FF"
+            android:backgroundTint="@color/surface_variant"
             android:gravity="center"
             android:text="📡"
             android:textSize="20sp" />
@@ -71,7 +71,7 @@
 
     </LinearLayout>
 
-    <!-- 定位方式选择 RadioGroup -->
+    <!-- 实时定位状态卡片 -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -91,98 +91,38 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="选择签到定位基准"
+                android:text="设备原生 GPS / 基站定位"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <RadioGroup
-                android:id="@+id/rgLocationMode"
+            <!-- GPS 定位状态 -->
+            <LinearLayout
+                android:id="@+id/layoutGpsStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <!-- 模式1: 教学楼预设 (推荐) -->
-                <RadioButton
-                    android:id="@+id/rbModeBuilding"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvGpsStatus"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="上理教学楼基准 (推荐，免疫室内信号漂移)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:layout_weight="1"
+                    android:text="正在获取当前高精度位置..."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
 
-                <!-- 教学楼选择下拉框 -->
-                <LinearLayout
-                    android:id="@+id/layoutBuildingSelector"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginBottom="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRefreshGps"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:text="重新定位"
+                    android:textSize="11sp" />
 
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        app:cardBackgroundColor="#F8FAFC"
-                        app:cardCornerRadius="8dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/border"
-                        app:strokeWidth="0.8dp">
-
-                        <Spinner
-                            android:id="@+id/spinnerBuildings"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:paddingHorizontal="10dp" />
-
-                    </com.google.android.material.card.MaterialCardView>
-
-                </LinearLayout>
-
-                <!-- 模式2: 手机当前真实 GPS -->
-                <RadioButton
-                    android:id="@+id/rbModeCurrentGps"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="手机原生 GPS / 基站定位"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-
-                <!-- GPS 定位状态 -->
-                <LinearLayout
-                    android:id="@+id/layoutGpsStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tvGpsStatus"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="正在获取当前高精度位置..."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRefreshGps"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:text="重新定位"
-                        android:textSize="11sp" />
-
-                </LinearLayout>
-
-            </RadioGroup>
+            </LinearLayout>
 
         </LinearLayout>
 
@@ -193,7 +133,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        app:cardBackgroundColor="#F8FAFC"
+        app:cardBackgroundColor="@color/surface_variant"
         app:cardCornerRadius="12dp"
         app:cardElevation="0dp"
         app:strokeColor="@color/border"
@@ -223,8 +163,8 @@
                     android:id="@+id/tvAccuracyTip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="精度: ±15m"
-                    android:textColor="#2563EB"
+                    android:text="精度: --"
+                    android:textColor="@color/grade_blue_text"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -236,7 +176,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="monospace"
-                android:text="纬度: 31.291700, 经度: 121.554200"
+                android:text="等待获取设备定位..."
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -246,7 +186,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="校区: 上海理工大学军工路516号第一教学楼"
+                android:text="来源: 移动设备传感器实时定位"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
@@ -286,7 +226,7 @@
                 android:layout_height="match_parent"
                 android:backgroundTint="@color/primary"
                 android:text="立即雷达签到"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/on_primary"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 app:cornerRadius="12dp" />

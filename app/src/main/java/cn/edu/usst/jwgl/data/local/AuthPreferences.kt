@@ -6,7 +6,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 
-class AuthPreferences(context: Context) {
+class AuthPreferences(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     private val securePrefs: SharedPreferences = createSecurePrefs(context)
@@ -16,6 +16,7 @@ class AuthPreferences(context: Context) {
         private const val PREF_NAME = "usst_jwgl_auth_prefs"
         private const val SECURE_PREF_NAME = "usst_jwgl_secure_prefs"
         private const val KEY_STUDENT_ID = "pref_student_id"
+        private const val KEY_LAST_STUDENT_ID = "pref_last_student_id"
         private const val KEY_PASSWORD = "pref_password"
         private const val KEY_AUTO_LOGIN = "pref_auto_login"
         private const val KEY_DISCLAIMER_AGREED = "pref_disclaimer_agreed"
@@ -130,9 +131,27 @@ class AuthPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_INITIAL_SYNC_COMPLETED, completed).apply()
     }
 
+    /**
+     * 保存当前单账号凭据；若切换为不同学号，自动清理旧账号的会话与离线缓存防止串染
+     */
     fun saveCredentials(studentId: String, password: String, autoLogin: Boolean) {
+        val lastStudentId = prefs.getString(KEY_LAST_STUDENT_ID, null)
+            ?: securePrefs.getString(KEY_STUDENT_ID, null)
+            ?: prefs.getString(KEY_STUDENT_ID, null)
+            ?: ""
+        if (lastStudentId.isNotBlank() && lastStudentId != studentId) {
+            try {
+                DataCacheManager.getInstance(context).clearAccountCache(lastStudentId)
+                TronClassPreferences.getInstance(context).clearSession(lastStudentId)
+                TronClassDataCacheManager.clearDataCache(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to purge previous account cache on re-login", e)
+            }
+        }
+
         prefs.edit()
             .putString(KEY_STUDENT_ID, studentId)
+            .putString(KEY_LAST_STUDENT_ID, studentId)
             .putBoolean(KEY_AUTO_LOGIN, autoLogin)
             .apply()
         securePrefs.edit()
@@ -141,20 +160,29 @@ class AuthPreferences(context: Context) {
             .apply()
     }
 
+    /**
+     * 获取当前登录学号
+     */
     fun getStudentId(): String {
         val secureId = securePrefs.getString(KEY_STUDENT_ID, null)
         if (!secureId.isNullOrEmpty()) return secureId
         return prefs.getString(KEY_STUDENT_ID, "") ?: ""
     }
 
-    fun getPassword(): String = securePrefs.getString(KEY_PASSWORD, "") ?: ""
+    /**
+     * 获取当前登录账号密码（解密）
+     */
+    fun getPassword(): String {
+        return securePrefs.getString(KEY_PASSWORD, "") ?: ""
+    }
 
-    fun isAutoLoginEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_LOGIN, false)
+    fun isAutoLoginEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTO_LOGIN, false)
+    }
 
     fun clearAutoLogin() {
         prefs.edit().putBoolean(KEY_AUTO_LOGIN, false).apply()
     }
-
 
     fun clearAll() {
         prefs.edit().clear().apply()

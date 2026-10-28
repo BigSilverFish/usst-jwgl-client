@@ -28,6 +28,8 @@ class TronClassDataCacheManager(private val context: Context) {
     private val memExams = ConcurrentHashMap<Long, List<TronClassExam>>()
     private val memMembers = ConcurrentHashMap<Long, List<TronClassMember>>()
     private val memBulletins = ConcurrentHashMap<Long, List<TronClassBulletin>>()
+    private val memDiscussions = ConcurrentHashMap<Long, List<TronClassDiscussion>>()
+    private val memHomeBulletins = ConcurrentHashMap<String, List<TronClassBulletin>>()
 
     companion object {
         private const val TAG = "TronClassDataCache"
@@ -56,6 +58,12 @@ class TronClassDataCacheManager(private val context: Context) {
 
         private const val PREFIX_BULLETINS = "tc_cache_bulletins_"
         private const val PREFIX_BULLETINS_TIME = "tc_cache_bulletins_time_"
+
+        private const val PREFIX_DISCUSSIONS = "tc_cache_discussions_"
+        private const val PREFIX_DISCUSSIONS_TIME = "tc_cache_discussions_time_"
+
+        private const val KEY_HOME_BULLETINS = "tc_cache_home_bulletins"
+        private const val KEY_HOME_BULLETINS_TIME = "tc_cache_home_bulletins_time"
 
         private const val PREFIX_EXAM_DETAIL = "tc_cache_exam_detail_"
         private const val PREFIX_EXAM_DETAIL_TIME = "tc_cache_exam_detail_time_"
@@ -86,6 +94,14 @@ class TronClassDataCacheManager(private val context: Context) {
             return getInstance(context).getCachedExamDetail(examId)
         }
 
+        fun saveCourseDiscussions(context: Context, courseId: Long, discussions: List<TronClassDiscussion>) {
+            getInstance(context).saveCourseDiscussions(courseId, discussions)
+        }
+
+        fun getCourseDiscussions(context: Context, courseId: Long): List<TronClassDiscussion>? {
+            return getInstance(context).getCachedCourseDiscussions(courseId).takeIf { it.isNotEmpty() }
+        }
+
         fun getDataCacheSize(context: Context): Long {
             return getInstance(context).getDataCacheSizeBytes()
         }
@@ -95,6 +111,7 @@ class TronClassDataCacheManager(private val context: Context) {
                 val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "tronclass_downloads")
                 calculateFolderSize(dir)
             } catch (e: Exception) {
+                Log.w(TAG, "Failed to calculate download files size", e)
                 0L
             }
         }
@@ -194,6 +211,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached courses from prefs", e)
             emptyList()
         }
     }
@@ -226,6 +244,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached todos from prefs", e)
             emptyList()
         }
     }
@@ -253,6 +272,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached modules for course $courseId", e)
             emptyList()
         }
     }
@@ -278,6 +298,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached reads for course $courseId", e)
             emptyMap()
         }
     }
@@ -303,6 +324,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached syllabus for course $courseId", e)
             emptyList()
         }
     }
@@ -346,6 +368,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached exams for course $courseId", e)
             emptyList()
         }
     }
@@ -371,6 +394,7 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached members for course $courseId", e)
             emptyList()
         }
     }
@@ -396,6 +420,61 @@ class TronClassDataCacheManager(private val context: Context) {
             }
             res
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached bulletins for course $courseId", e)
+            emptyList()
+        }
+    }
+
+    // --- 6.1 主页多课程聚合公告缓存 ---
+    fun saveHomeBulletins(bulletins: List<TronClassBulletin>) {
+        if (bulletins.isEmpty()) return
+        memHomeBulletins["all"] = bulletins
+        prefs.edit()
+            .putString(KEY_HOME_BULLETINS, gson.toJson(bulletins))
+            .putLong(KEY_HOME_BULLETINS_TIME, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getCachedHomeBulletins(): List<TronClassBulletin> {
+        memHomeBulletins["all"]?.let { return it }
+        val json = prefs.getString(KEY_HOME_BULLETINS, null) ?: return emptyList()
+        return try {
+            val type = object : TypeToken<List<TronClassBulletin>>() {}.type
+            val res: List<TronClassBulletin> = gson.fromJson(json, type) ?: emptyList()
+            if (res.isNotEmpty()) {
+                memHomeBulletins["all"] = res
+            }
+            res
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached home bulletins from prefs", e)
+            emptyList()
+        }
+    }
+
+    fun getHomeBulletinsCacheTime(): Long = prefs.getLong(KEY_HOME_BULLETINS_TIME, 0L)
+
+    // --- 6.2 课程课堂讨论缓存 ---
+    fun saveCourseDiscussions(courseId: Long, discussions: List<TronClassDiscussion>) {
+        if (discussions.isEmpty()) return
+        memDiscussions[courseId] = discussions
+        prefs.edit()
+            .putString(PREFIX_DISCUSSIONS + courseId, gson.toJson(discussions))
+            .putLong(PREFIX_DISCUSSIONS_TIME + courseId, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getCachedCourseDiscussions(courseId: Long): List<TronClassDiscussion> {
+        memDiscussions[courseId]?.let { return it }
+        val json = prefs.getString(PREFIX_DISCUSSIONS + courseId, null) ?: return emptyList()
+        return try {
+            val type = object : TypeToken<List<TronClassDiscussion>>() {}.type
+            val res: List<TronClassDiscussion> = gson.fromJson(json, type) ?: emptyList()
+            if (res.isNotEmpty()) {
+                memDiscussions[courseId] = res
+            }
+            res
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached discussions for course $courseId", e)
             emptyList()
         }
     }
@@ -413,6 +492,7 @@ class TronClassDataCacheManager(private val context: Context) {
         return try {
             gson.fromJson(json, TronClassExamDetail::class.java)
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to deserialize cached exam detail for exam $examId", e)
             null
         }
     }
@@ -443,6 +523,8 @@ class TronClassDataCacheManager(private val context: Context) {
         memExams.clear()
         memMembers.clear()
         memBulletins.clear()
+        memDiscussions.clear()
+        memHomeBulletins.clear()
         prefs.edit().clear().apply()
         return size
     }
