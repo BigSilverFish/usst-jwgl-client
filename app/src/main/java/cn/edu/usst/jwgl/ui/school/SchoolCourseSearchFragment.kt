@@ -341,6 +341,10 @@ class SchoolCourseSearchFragment : Fragment() {
         val curYearSpan = "$curYear-${curYear + 1}"
         val curTermNum = if (curXqm == "3") "1" else "2"
 
+        // 默认动态使用当前学期，避免固定学期硬编码（SCH-03）
+        currentSearchXn = curYearSpan
+        currentSearchXq = curTermNum
+
         val (nextXnm, nextXqm) = SemesterHelper.getNextSemester(curXnm, curXqm)
         val nextYear = nextXnm.toIntOrNull() ?: 2026
         val nextYearSpan = "$nextYear-${nextYear + 1}"
@@ -904,30 +908,19 @@ class SchoolCourseSearchFragment : Fragment() {
                     }
                     if (selectedSearchWeek > 0) {
                         filtered = filtered.filter {
-                            it.weekList.contains(selectedSearchWeek) ||
-                            (it.qsz <= selectedSearchWeek && it.jsz >= selectedSearchWeek) ||
-                            it.zc.contains(selectedSearchWeek.toString())
+                            LappClient.isCourseActiveInWeek(it, selectedSearchWeek)
                         }
                     }
                     if (selectedSearchCollege.isNotBlank() && selectedSearchCollege != "全部学院") {
                         filtered = filtered.filter {
-                            it.xy.contains(selectedSearchCollege) || selectedSearchCollege.contains(it.xy)
+                            LappClient.matchesCollege(it.xy, selectedSearchCollege)
                         }
                     }
                     if (selectedSearchDay > 0) {
                         filtered = filtered.filter { it.zj == selectedSearchDay }
                     }
                     if (selectedSearchSection != "-1") {
-                        filtered = filtered.filter { item ->
-                            when (selectedSearchSection) {
-                                "1-2" -> item.jc in 1..2
-                                "3-5" -> item.jc in 3..5
-                                "6-7" -> item.jc in 6..8
-                                "8-9" -> item.jc in 8..10
-                                "10-12" -> item.jc in 11..13
-                                else -> true
-                            }
-                        }
+                        filtered = filtered.filter { LappClient.matchesSection(it, selectedSearchSection) }
                     }
 
                     val merged = MergedSchoolCourse.fromLappItems(filtered)
@@ -978,7 +971,6 @@ class SchoolCourseSearchFragment : Fragment() {
                             curPage.tvEmptyTitle.text = "未找到匹配开课班级"
                             curPage.tvEmptyDesc.text = "请尝试减少筛选条件、检查关键词拼写或更换学期"
                             curPage.tvCourseSearchSubtitle.text = "未找到匹配开课班级$cacheSuffix"
-                            Toast.makeText(context, "未检索到匹配的开课班级", Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         curPage.rvCourseList.visibility = View.VISIBLE
@@ -989,13 +981,14 @@ class SchoolCourseSearchFragment : Fragment() {
                             else -> ""
                         }
                         curPage.tvCourseSearchSubtitle.text = "检索结果 共 ${levelFiltered.size} 个教学班$levelSuffix$cacheSuffix"
-                        val codeHint = if (extractedCode != null) " [代码 $extractedCode]" else ""
-                        val msg = if (forceRefresh) {
-                            "已刷新排课数据 · 共 ${levelFiltered.size} 个教学班$levelSuffix$codeHint"
-                        } else {
-                            "共检索到 ${levelFiltered.size} 个教学班$levelSuffix$codeHint (共 ${filtered.size} 个上课时段)"
+                        if (forceRefresh) {
+                            val codeHint = if (extractedCode != null) " [代码 $extractedCode]" else ""
+                            Toast.makeText(
+                                context,
+                                "已刷新排课数据 · 共 ${levelFiltered.size} 个教学班$levelSuffix$codeHint",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 } else {
                     if (schoolCourseList.isEmpty()) {

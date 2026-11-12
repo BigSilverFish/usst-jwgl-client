@@ -5,8 +5,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
-import eightbitlab.com.blurview.BlurView
-import eightbitlab.com.blurview.RenderEffectBlur
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -61,6 +59,9 @@ class ScheduleWeekFragment : Fragment() {
         llSidebarNodes = view.findViewById(R.id.llSidebarNodes)
         llWeekColumnsContainer = view.findViewById(R.id.llWeekColumnsContainer)
         flScheduleContent = view.findViewById(R.id.flScheduleContent)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            flScheduleContent.isForceDarkAllowed = false
+        }
         setupEmptySpaceDoubleTap()
         applyContentPadding()
         return view
@@ -143,10 +144,10 @@ class ScheduleWeekFragment : Fragment() {
         }
     }
 
-    private fun renderSchedule() {
+    internal fun renderSchedule() {
         val context = context ?: return
-        val db = AppDatabase.getDatabase(context)
         val act = activity as? cn.edu.usst.jwgl.ui.MainActivity
+        val db = act?.getDatabaseInstance() ?: AppDatabase.getDatabase(context)
         val actTable = act?.currentTable
         val table = if (actTable != null && (tableId <= 0 || actTable.id == tableId)) {
             actTable
@@ -169,16 +170,7 @@ class ScheduleWeekFragment : Fragment() {
             emptyList()
         }
 
-        val isTabletLand = cn.edu.usst.jwgl.util.TabletLayoutHelper.isTabletLandscape(context)
-        val itemHeightPx = if (isTabletLand && table.itemHeight == 56) {
-            val topPad = cn.edu.usst.jwgl.ui.MainActivity.topBarHeightPx.takeIf { it > 0 } ?: dpToPx(110f)
-            val botPad = dpToPx(24f)
-            val availH = resources.displayMetrics.heightPixels - topPad - botPad
-            val calcH = (availH / table.nodes.coerceAtLeast(13)) - dpToPx(2f)
-            calcH.coerceIn(dpToPx(42f), dpToPx(54f))
-        } else {
-            dpToPx(table.itemHeight.toFloat())
-        }
+        val itemHeightPx = dpToPx(table.itemHeight.toFloat())
         val examSessionHeightPx = dpToPx(105f)
         val marTopPx = dpToPx(2f)
 
@@ -332,7 +324,7 @@ class ScheduleWeekFragment : Fragment() {
                     ).apply {
                         topMargin = dpToPx(90f)
                     }
-                    text = "🎉\n${resolved.holidayName}\n放假停课"
+                    text = "${resolved.holidayName}\n放假停课"
                     textSize = 11.5f
                     gravity = Gravity.CENTER
                     setTextColor(0xFF888888.toInt())
@@ -371,7 +363,7 @@ class ScheduleWeekFragment : Fragment() {
                         val seat = if (exam.seatNumber.isNotBlank()) "座号:${exam.seatNumber}" else exam.examMethod.ifBlank { "考试" }
                         val timeStr = exam.getTimeRangeString()
 
-                        text = "📝 ${exam.courseName}\n$loc\n$seat\n$timeStr"
+                        text = "${exam.courseName}\n$loc\n$seat\n$timeStr"
 
                         setOnClickListener {
                             showExamDetailDialog(exam)
@@ -472,6 +464,9 @@ class ScheduleWeekFragment : Fragment() {
                 }
 
                 val courseCard = TextView(context).apply {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        isForceDarkAllowed = false
+                    }
                     layoutParams = FrameLayout.LayoutParams(
                         initialWidth,
                         cardHeight
@@ -488,7 +483,8 @@ class ScheduleWeekFragment : Fragment() {
                     setLineSpacing(0f, 1.0f)
                     includeFontPadding = false
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    maxLines = if (course.step >= 3) 8 else (course.step * 2).coerceAtLeast(2)
+                    val singleLineHeight = lineHeight.coerceAtLeast(paint.getFontMetricsInt(null))
+                    maxLines = computeCardMaxLines(cardHeight, vPad, singleLineHeight)
 
                     val bgDrawable = (ContextCompat.getDrawable(context, R.drawable.course_item_bg)!!.mutate()) as GradientDrawable
                     bgDrawable.setStroke(dpToPx(1.5f), table.strokeColor)
@@ -497,9 +493,14 @@ class ScheduleWeekFragment : Fragment() {
                     }
 
                     val alphaHex = String.format("%02X", (255 * (table.itemAlpha.coerceIn(0, 100) / 100f)).toInt())
+                    val isSysDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    val isDark = isSysDark || cn.edu.usst.jwgl.util.ThemeManager.getThemeMode(context) == cn.edu.usst.jwgl.util.ThemeManager.MODE_DARK
 
                     if (isWeekActive) {
-                        setTextColor(table.courseTextColor)
+                        // 深色模式下文字强制纯白高亮；即使在浅色环境下，无论卡片底色深浅，统一采用高对比纯白，彻底杜绝黑底黑字
+                        setTextColor(Color.WHITE)
+                        bgDrawable.setStroke(dpToPx(1.5f), table.strokeColor)
+
                         try {
                             val baseHex = course.color.removePrefix("#")
                             val colorWithAlpha = Color.parseColor("#$alphaHex$baseHex")
@@ -509,15 +510,21 @@ class ScheduleWeekFragment : Fragment() {
                         }
                     } else {
                         // Non-current week
-                        setTextColor(0xFF555555.toInt())
+                        if (isDark) {
+                            setTextColor(0xFF94A3B8.toInt())
+                            bgDrawable.setColor(Color.parseColor("#$alphaHex" + "242730"))
+                            bgDrawable.setStroke(dpToPx(1f), 0x1AFFFFFF)
+                        } else {
+                            setTextColor(0xFF555555.toInt())
+                            bgDrawable.setColor(Color.parseColor("#$alphaHex" + "CCCCCC"))
+                            bgDrawable.setStroke(dpToPx(1.5f), table.strokeColor)
+                        }
                         alpha = 0.65f
-                        val isDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        val inactiveHex = if (isDark) "252830" else "CCCCCC"
-                        bgDrawable.setColor(Color.parseColor("#$alphaHex$inactiveHex"))
                     }
                     background = bgDrawable
 
-                    val textBuilder = StringBuilder(course.courseName)
+                    val lockPrefix = if (course.isLocked) "[锁定] " else ""
+                    val textBuilder = StringBuilder("$lockPrefix${course.courseName}")
                     val teacher = course.teacher?.trim()
                     if (!teacher.isNullOrBlank()) {
                         textBuilder.append("\n$teacher")
@@ -581,9 +588,16 @@ class ScheduleWeekFragment : Fragment() {
         }
 
         if (showDayParts) {
-            val primaryColor = ContextCompat.getColor(context, R.color.primary)
-            val dividerColor = (primaryColor and 0x00FFFFFF) or (0xB0 shl 24)
-            val dividerHeightPx = dpToPx(1.5f).coerceAtLeast(2)
+            val isSysDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val isDark = isSysDark || cn.edu.usst.jwgl.util.ThemeManager.getThemeMode(context) == cn.edu.usst.jwgl.util.ThemeManager.MODE_DARK
+            val dividerColor = if (isDark) {
+                // 深色模式下：使用内敛柔和的深灰分界线，消除突兀刺眼的红线
+                Color.parseColor("#262933")
+            } else {
+                // 浅色模式下：使用细腻半透明灰线，消除突兀刺眼的红线
+                Color.parseColor("#1A000000")
+            }
+            val dividerHeightPx = if (isDark) dpToPx(1f).coerceAtLeast(1) else dpToPx(1f).coerceAtLeast(1)
 
             // Noon Divider (between morning and afternoon)
             val noonY = morningEndNode * (itemHeightPx + marTopPx) + (marTopPx - dividerHeightPx) / 2
@@ -618,24 +632,24 @@ class ScheduleWeekFragment : Fragment() {
     private fun showExamDetailDialog(exam: ExamItem) {
         val context = context ?: return
         val sb = StringBuilder()
-        sb.append("📅 考试时间：").append(exam.examTime).append("\n\n")
-        sb.append("🏫 考场地点：").append(exam.location.ifBlank { "待定" })
+        sb.append("考试时间：").append(exam.examTime).append("\n\n")
+        sb.append("考场地点：").append(exam.location.ifBlank { "待定" })
         if (exam.building.isNotBlank() && !exam.location.contains(exam.building)) {
             sb.append(" (").append(exam.building).append(")")
         }
         sb.append("\n\n")
-        sb.append("🪑 考试座号：").append(exam.seatNumber.ifBlank { "未指定" }).append("\n\n")
+        sb.append("考试座号：").append(exam.seatNumber.ifBlank { "未指定" }).append("\n\n")
         if (exam.examName.isNotBlank()) {
-            sb.append("📌 考试类别：").append(exam.examName).append("\n\n")
+            sb.append("考试类别：").append(exam.examName).append("\n\n")
         }
-        sb.append("📋 考核方式：").append(exam.examMethod.ifBlank { "笔试(闭卷)" })
+        sb.append("考核方式：").append(exam.examMethod.ifBlank { "笔试(闭卷)" })
         if (exam.examNature.isNotBlank()) {
             sb.append(" · ").append(exam.examNature)
         }
         sb.append("\n\n")
-        sb.append("🎓 课程学分：").append(exam.credit).append(" 学分")
+        sb.append("课程学分：").append(exam.credit).append(" 学分")
         if (exam.remarks.isNotBlank()) {
-            sb.append("\n\n💡 备注：").append(exam.remarks)
+            sb.append("\n\n备注：").append(exam.remarks)
         }
 
         MaterialAlertDialogBuilder(context)
@@ -764,6 +778,17 @@ class ScheduleWeekFragment : Fragment() {
     companion object {
         const val ARG_WEEK = "arg_week"
         const val ARG_TABLE_ID = "arg_table_id"
+
+        /**
+         * Compute maximum lines fitting inside a course card based on its height,
+         * vertical padding, and single-line text height so multi-line locations aren't
+         * prematurely ellipsized while vertical space remains.
+         */
+        fun computeCardMaxLines(cardHeight: Int, verticalPadding: Int, lineHeightPx: Int): Int {
+            val availableHeight = (cardHeight - verticalPadding * 2).coerceAtLeast(1)
+            val safeLineHeight = lineHeightPx.coerceAtLeast(1)
+            return (availableHeight / safeLineHeight).coerceAtLeast(2)
+        }
 
         fun newInstance(week: Int, tableId: Int = -1): ScheduleWeekFragment {
             return ScheduleWeekFragment().apply {
