@@ -1,23 +1,25 @@
 package cn.edu.usst.jwgl.receiver
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.ui.tronclass.TronClassHomeworkActivity
+import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
+import cn.edu.usst.jwgl.util.NotificationUiHelper
 import java.util.concurrent.TimeUnit
 
 class TronClassDdlReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_TRONCLASS_DDL_ALARM = "cn.edu.usst.jwgl.action.TRONCLASS_DDL_ALARM"
-        const val CHANNEL_ID = "tronclass_ddl_channel"
+        const val CHANNEL_ID = NotificationDiagnosticHelper.CHANNEL_DDL
         const val PREF_DDL_NOTIFIED = "tronclass_ddl_notified"
 
         const val EXTRA_TODO_ID = "extra_todo_id"
@@ -28,29 +30,7 @@ class TronClassDdlReceiver : BroadcastReceiver() {
         const val EXTRA_DEADLINE_MILLIS = "extra_deadline_millis"
 
         fun createNotificationChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val notificationManager =
-                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val defaultSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                val audioAttributes = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "一网畅学作业与测验截止预警",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "在作业或测验临近截止时间（24小时内及临近1-3小时）时发出提醒"
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 350, 150, 350)
-                    setSound(defaultSound, audioAttributes)
-                    enableLights(true)
-                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                }
-                notificationManager.createNotificationChannel(channel)
-            }
+            NotificationDiagnosticHelper.initNotificationChannels(context)
         }
     }
 
@@ -86,7 +66,7 @@ class TronClassDdlReceiver : BroadcastReceiver() {
         val timeLeftStr = if (hoursLeft > 0) "${hoursLeft}小时${minutesLeft}分钟" else "${minutesLeft}分钟"
 
         val title = if (isUrgent) {
-            "⚠️【一网畅学】作业紧急临期提醒 (仅剩$timeLeftStr)"
+            "【一网畅学】作业紧急临期提醒 (仅剩$timeLeftStr)"
         } else {
             "【一网畅学】作业截止预警 (剩$timeLeftStr)"
         }
@@ -99,6 +79,9 @@ class TronClassDdlReceiver : BroadcastReceiver() {
 
         createNotificationChannel(context)
 
+        // 熄屏时自动点亮屏幕 4 秒
+        NotificationDiagnosticHelper.wakeScreenBriefly(context, 4000L)
+
         val openIntent = Intent(context, TronClassHomeworkActivity::class.java).apply {
             putExtra("extra_activity_id", todoId)
             putExtra("extra_course_id", courseId)
@@ -107,32 +90,48 @@ class TronClassDdlReceiver : BroadcastReceiver() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
+        val notifId = todoId.hashCode()
         val pendingIntent = PendingIntent.getActivity(
             context,
-            todoId.hashCode(),
+            notifId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
+        val dismissPendingIntent = NotificationUiHelper.createDismissPendingIntent(context, notifId)
         val defaultSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+
+        val alertColor = if (isUrgent) {
+            Color.parseColor("#D32F2F") // 鲜艳警示红
+        } else {
+            Color.parseColor("#E65100") // 琥珀深橙
+        }
+        val largeIcon = NotificationDiagnosticHelper.createCircleIconBitmap(context, R.drawable.ic_homework, alertColor)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
+            .apply { if (largeIcon != null) setLargeIcon(largeIcon) }
+            .setColor(alertColor)
+            .setColorized(true)
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSound(defaultSound)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 300, 150, 300))
+            .setTicker(title)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .addAction(R.drawable.ic_homework, "前往作业", pendingIntent)
+            .addAction(R.drawable.ic_check_circle, "我知道了", dismissPendingIntent)
             .build()
 
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(todoId.hashCode(), notification)
+        notificationManager.notify(notifId, notification)
 
         sp.edit().putBoolean(notifyKey, true).apply()
     }

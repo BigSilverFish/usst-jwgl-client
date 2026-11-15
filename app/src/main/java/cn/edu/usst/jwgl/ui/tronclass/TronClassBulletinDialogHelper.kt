@@ -25,7 +25,6 @@ import cn.edu.usst.jwgl.databinding.ItemTronclassAttachmentBinding
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,7 +68,52 @@ object TronClassBulletinDialogHelper {
         val rawContent = bulletin.content ?: "<p>暂无公告内容</p>"
         val htmlData = TronClassHtmlHelper.buildThemedHtmlDocument(bulletin.title ?: "课程公告", rawContent, isDarkMode)
 
-        dialogBinding.webViewContent.settings.javaScriptEnabled = false
+        dialogBinding.webViewContent.settings.javaScriptEnabled = true
+        dialogBinding.webViewContent.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun openImage(url: String) {
+                dialogBinding.webViewContent.post {
+                    TronClassImageHelper.showFullScreenPreview(
+                        context = context,
+                        imageUrl = url,
+                        title = bulletin.title ?: "公告图片",
+                        courseId = courseId,
+                        courseName = cName
+                    )
+                }
+            }
+        }, "AndroidBridge")
+
+        // 支持长按 WebView 内图片弹出保存/分享/预览菜单
+        dialogBinding.webViewContent.setOnLongClickListener { v ->
+            val webView = v as? WebView ?: return@setOnLongClickListener false
+            val hitResult = webView.hitTestResult ?: return@setOnLongClickListener false
+            val type = hitResult.type
+            if (type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                val imgUrl = hitResult.extra
+                if (!imgUrl.isNullOrBlank()) {
+                    webView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    TronClassImageHelper.showImageOptionsDialog(
+                        context = context,
+                        imageUrl = imgUrl,
+                        title = bulletin.title ?: "公告图片",
+                        courseId = courseId,
+                        courseName = cName
+                    ) {
+                        TronClassImageHelper.showFullScreenPreview(
+                            context = context,
+                            imageUrl = imgUrl,
+                            title = bulletin.title ?: "公告图片",
+                            courseId = courseId,
+                            courseName = cName
+                        )
+                    }
+                    return@setOnLongClickListener true
+                }
+            }
+            false
+        }
+
         dialogBinding.webViewContent.loadDataWithBaseURL("https://1906.usst.edu.cn", htmlData, "text/html", "utf-8", null)
 
         val cacheManager = TronClassCacheManager(context)
@@ -168,7 +212,7 @@ object TronClassBulletinDialogHelper {
         }
 
         dialogBinding.layoutAttachmentsSection.visibility = View.VISIBLE
-        dialogBinding.tvAttachmentsHeader.text = "📎 附件下载 (${uploads.size})"
+        dialogBinding.tvAttachmentsHeader.text = "附件下载 (${uploads.size})"
         dialogBinding.llAttachmentsContainer.removeAllViews()
 
         for (upload in uploads) {
@@ -210,6 +254,30 @@ object TronClassBulletinDialogHelper {
 
             itemBinding.btnFileAction.setOnClickListener { doAction() }
             itemBinding.root.setOnClickListener { doAction() }
+
+            if (TronClassImageHelper.isImageUrl(upload.name)) {
+                itemBinding.root.setOnLongClickListener { v ->
+                    val existing = cacheManager.getExistingFile(upload.id, upload.name)
+                    val urlToUse = if (existing != null) "file://${existing.absolutePath}" else "https://1906.usst.edu.cn/api/uploads/${upload.id}"
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    TronClassImageHelper.showImageOptionsDialog(
+                        context,
+                        urlToUse,
+                        title = upload.name,
+                        courseId = courseId,
+                        courseName = courseName
+                    ) {
+                        TronClassImageHelper.showFullScreenPreview(
+                            context,
+                            urlToUse,
+                            title = upload.name,
+                            courseId = courseId,
+                            courseName = courseName
+                        )
+                    }
+                    true
+                }
+            }
 
             dialogBinding.llAttachmentsContainer.addView(itemBinding.root)
         }
@@ -260,17 +328,8 @@ object TronClassBulletinDialogHelper {
                         )
                     )
 
-                    Toast.makeText(context, "下载成功！已保存至本地", Toast.LENGTH_SHORT).show()
                     onCompleted?.invoke()
-
-                    MaterialAlertDialogBuilder(context)
-                        .setTitle("附件下载完毕")
-                        .setMessage("文件保存在：\n" + destFile.absolutePath + "\n\n是否立即用系统应用打开？")
-                        .setPositiveButton("立即打开") { _, _ ->
-                            cacheManager.openFile(destFile)
-                        }
-                        .setNegativeButton("稍后查看", null)
-                        .show()
+                    cacheManager.openFile(destFile)
                 } else {
                     val err = result.exceptionOrNull()?.message ?: "网络连接超时"
                     Toast.makeText(context, "下载失败: $err", Toast.LENGTH_LONG).show()

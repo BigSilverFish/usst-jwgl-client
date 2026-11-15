@@ -168,7 +168,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="🎯 教师批改与成绩反馈"
+                                        android:text="教师批改与成绩反馈"
                                         android:textColor="#2E7D32"
                                         android:textSize="15sp"
                                         android:textStyle="bold" />
@@ -229,7 +229,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="📝 作业题目与要求说明"
+                                    android:text="作业题目与要求说明"
                                     android:textColor="@color/text_primary"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -243,6 +243,15 @@
                                     android:textColor="@color/text_primary"
                                     android:textSize="14.5sp"
                                     tools:text="可采用清单式，也可采用图表式，建议3-4层，标注WBS每个工作包的编码" />
+
+                                <!-- ChaoXing Native Questions Container -->
+                                <LinearLayout
+                                    android:id="@+id/llChaoXingQuestions"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:orientation="vertical"
+                                    android:visibility="gone" />
 
                                 <!-- Embedded Rich Images Container -->
                                 <LinearLayout
@@ -259,7 +268,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="14dp"
-                                    android:text="📎 教师随堂附件"
+                                    android:text="随堂附件"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
@@ -314,7 +323,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="📤 我的提交记录"
+                                        android:text="我的提交记录"
                                         android:textColor="@color/text_primary"
                                         android:textSize="15sp"
                                         android:textStyle="bold" />
@@ -383,7 +392,7 @@
                                     android:id="@+id/tvSubmitHeader"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="📥 提交作业与附件"
+                                    android:text="提交作业与附件"
                                     android:textColor="@color/text_primary"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -585,6 +594,20 @@
                         android:textSize="11.5sp"
                         tools:text="数字图像处理A" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnWebPortal"
+                    style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="6dp"
+                    android:padding="0dp"
+                    android:contentDescription="网页端查看"
+                    app:icon="@drawable/ic_globe"
+                    app:iconGravity="textStart"
+                    app:iconPadding="0dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@color/primary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnCopyTitle"

@@ -77,11 +77,14 @@ data class TronClassTodo(
     }
 
     fun getFormattedDeadline(): String {
-        val date = getDeadlineDate() ?: return "未定截止时间"
-        val outFormat = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA).apply {
-            timeZone = TimeZone.getDefault()
+        val date = getDeadlineDate()
+        if (date != null) {
+            val outFormat = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            return outFormat.format(date)
         }
-        return outFormat.format(date)
+        return if (isLocked) "已截止" else "未定截止时间"
     }
 
     fun getRemainingHours(): Long {
@@ -91,6 +94,7 @@ data class TronClassTodo(
     }
 
     fun getRemainingTimeText(): String {
+        if (isLocked) return "已截止"
         val date = getDeadlineDate() ?: return "长期有效"
         val diffMs = date.time - System.currentTimeMillis()
         if (diffMs <= 0) {
@@ -115,6 +119,7 @@ data class TronClassTodo(
     }
 
     fun isOverdue(): Boolean {
+        if (isLocked) return true
         val date = getDeadlineDate() ?: return false
         return date.time < System.currentTimeMillis()
     }
@@ -209,17 +214,47 @@ data class TronClassRollcall(
     @SerializedName("is_radar")
     val isRadar: Boolean = false,
 
+    @SerializedName("is_self_registration")
+    val isSelfRegistration: Boolean = false,
+
+    @SerializedName("latitude")
+    val latitude: Double? = null,
+
+    @SerializedName("longitude")
+    val longitude: Double? = null,
+
+    @SerializedName("scope")
+    val scope: Double? = null,
+
+    @SerializedName("classroom")
+    val classroom: String? = null,
+
+    @SerializedName("number_code", alternate = ["numberCode", "code"])
+    val numberCode: String? = null,
+
     @SerializedName("created_at")
-    val createdAt: String? = null
+    val createdAt: String? = null,
+
+    @SerializedName("rollcall_time")
+    val rollcallTime: String? = null,
+
+    @SerializedName("is_expired")
+    val isExpired: Boolean = false
 ) : Serializable {
     fun getEffectiveId(): Long = if (id > 0) id else rollcallId
 
     fun getNormalizedType(): String {
-        if (isNumber || type == "number") return "number"
-        if (isRadar || type == "radar" || type == "roomis") return "radar"
-        if (type == "self_registration") return "self_registration"
-        if (type == "qr_code" || type == "qr") return "qr_code"
-        return if (source == "manual") "number" else "qr_code"
+        val types = mutableSetOf<String>()
+        if (isNumber) types.add("number")
+        if (isRadar) types.add("radar")
+        if (isSelfRegistration) types.add("self_registration")
+        when (type) {
+            "number" -> types.add("number")
+            "radar", "roomis" -> types.add("radar")
+            "self_registration" -> types.add("self_registration")
+            "qr_code", "qr", "qr_rollcall" -> types.add("qr_code")
+        }
+        return types.singleOrNull() ?: "unknown"
     }
 
     fun getTypeDisplayName(): String {
@@ -274,7 +309,7 @@ data class TronClassStudentRollcall(
     @SerializedName("rollcall_status")
     val rollcallStatus: String? = null
 ) : Serializable {
-    fun getEffectiveId(): Long = if (id > 0) id else rollcallId
+    fun getEffectiveId(): Long = if (rollcallId > 0) rollcallId else id
 
     fun getEffectiveStatus(): String {
         return (studentStatus ?: status ?: "").lowercase().trim()
@@ -302,7 +337,7 @@ data class TronClassStudentRollcall(
 
     fun isLateOrEarly(): Boolean {
         val s = getEffectiveStatus()
-        return s.contains("late") || s.contains("leave_early")
+        return s in setOf("on_call_arrive_late", "late", "on_call_leave_early", "leave_early", "on_call_arrive_late_leave_early")
     }
 
     fun isAbsent(): Boolean {
@@ -361,6 +396,41 @@ data class TronClassStudentRollcall(
             raw.replace("T", " ").replace("Z", "").substringBeforeLast(".")
         } catch (_: Exception) {
             raw.replace("T", " ").replace("Z", "").substringBeforeLast(".")
+        }
+    }
+}
+
+/**
+ * 课堂签到实时出勤统计模型
+ */
+data class RollcallAttendanceStats(
+    val rollcallId: Long,
+    val presentCount: Int,
+    val totalCount: Int,
+    val lateCount: Int = 0,
+    val absentCount: Int = 0,
+    val myStatus: String? = null
+) : Serializable {
+    val isAvailable: Boolean get() = totalCount > 0 || presentCount > 0
+    val presentRatePercent: Int get() = if (totalCount > 0) ((presentCount * 100f) / totalCount).toInt() else 0
+
+    fun formatBadgeText(): String {
+        return if (totalCount > 0) {
+            "已签到 $presentCount / $totalCount 人"
+        } else if (presentCount > 0) {
+            "已签到 $presentCount 人"
+        } else {
+            "等待首位同学签到"
+        }
+    }
+
+    fun formatSummary(): String {
+        return if (totalCount > 0) {
+            "已签到 $presentCount / $totalCount 人 ($presentRatePercent%)"
+        } else if (presentCount > 0) {
+            "已签到 $presentCount 人"
+        } else {
+            "暂无人签到"
         }
     }
 }
@@ -470,7 +540,9 @@ data class TronClassActivityItem(
     @SerializedName("data")
     val data: ActivityDetailData? = null,
 
-    var completeness: String? = null
+    var completeness: String? = null,
+    var extraChaoXingChapter: ChaoXingChapter? = null,
+    var extraChaoXingCourse: ChaoXingCourse? = null
 ) : Serializable {
 
     data class ActivityDetailData(
