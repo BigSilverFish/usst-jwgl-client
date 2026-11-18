@@ -57,6 +57,10 @@ class JwglWebActivity : AppCompatActivity() {
         const val EXTRA_SEARCH_QUERY = "extra_search_query"
         const val EXTRA_TARGET_DATE = "extra_target_date"
         const val EXTRA_TARGET_NODE = "extra_target_node"
+        const val EXTRA_ENABLE_LIVE_NUMBER_FAB = "extra_enable_live_number_fab"
+        const val EXTRA_ROLLCALL_ID = "extra_rollcall_id"
+        const val EXTRA_COURSE_NAME = "extra_course_name"
+        const val EXTRA_NAVIGATE_TO_LIVE = "extra_navigate_to_live"
 
         fun start(
             context: Context,
@@ -83,6 +87,25 @@ class JwglWebActivity : AppCompatActivity() {
             }
             context.startActivity(intent)
         }
+
+        fun startForNumberRollcall(
+            context: Context,
+            rollcallId: Long,
+            courseName: String? = null
+        ) {
+            val intent = Intent(context, JwglWebActivity::class.java).apply {
+                putExtra(EXTRA_URL, LIVE_TARGET_URL)
+                putExtra(EXTRA_TITLE, "课堂直播 · ${courseName ?: "签到口令"}")
+                if (!courseName.isNullOrBlank()) {
+                    putExtra(EXTRA_SEARCH_QUERY, courseName)
+                }
+                putExtra(EXTRA_ENABLE_LIVE_NUMBER_FAB, true)
+                putExtra(EXTRA_NAVIGATE_TO_LIVE, true)
+                putExtra(EXTRA_ROLLCALL_ID, rollcallId)
+                putExtra(EXTRA_COURSE_NAME, courseName)
+            }
+            context.startActivity(intent)
+        }
     }
 
     private lateinit var binding: ActivityWebViewBinding
@@ -93,6 +116,7 @@ class JwglWebActivity : AppCompatActivity() {
     private var targetDate: String? = null
     private var targetNode: Int = -1
     private var isDesktopMode = false
+    private var isLiveNavigation = false
     private var filePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
 
     private val fileChooserLauncher = registerForActivityResult(
@@ -207,13 +231,52 @@ class JwglWebActivity : AppCompatActivity() {
         initWebView(targetUrl)
         handleBackPress()
         prepareAndLoad(targetUrl)
+
+        val isNumberFabEnabled = intent.getBooleanExtra(EXTRA_ENABLE_LIVE_NUMBER_FAB, false)
+        isLiveNavigation = intent.getBooleanExtra(EXTRA_NAVIGATE_TO_LIVE, false) || isNumberFabEnabled
+        val rollcallId = intent.getLongExtra(EXTRA_ROLLCALL_ID, 0L)
+        val rollcallCourseName = intent.getStringExtra(EXTRA_COURSE_NAME)
+        if (isNumberFabEnabled) {
+            setupNumberRollcallFab(rollcallId, rollcallCourseName)
+        }
     }
 
-    private fun isAllowedUsstHost(host: String?): Boolean {
+    /**
+     * 🎯 数字口令签到联动悬浮按键
+     * 点击弹出轻量数字输入面板，成功后自动关闭直播页
+     */
+    private fun setupNumberRollcallFab(rollcallId: Long, courseName: String?) {
+        binding.fabNumberRollcall.visibility = View.VISIBLE
+        binding.fabNumberRollcall.bringToFront()
+
+        // 展开友好提示横幅，并确保绝对不尝试扫描二维码
+        binding.cardRollcallBanner.visibility = View.VISIBLE
+        binding.pbRollcallScanning.visibility = View.GONE
+        binding.ivRollcallStatusIcon.visibility = View.VISIBLE
+        binding.ivRollcallStatusIcon.setImageResource(R.drawable.ic_dialpad)
+        binding.tvRollcallBannerTitle.text = "请关注大屏展示的 4 位数字口令，点击右下角按钮直接输入"
+
+        binding.fabNumberRollcall.setOnClickListener {
+            val dialog = cn.edu.usst.jwgl.ui.tronclass.NumberRollcallBottomSheetDialog.newInstance(rollcallId, courseName)
+            dialog.setOnSignSuccessListener {
+                cn.edu.usst.jwgl.ui.tronclass.TronClassFragment.onRollcallCompleted(rollcallId)
+                Toast.makeText(this, "数字口令签到成功，已自动返回！", Toast.LENGTH_SHORT).show()
+                binding.fabNumberRollcall.postDelayed({
+                    finish()
+                }, 300)
+            }
+            dialog.show(supportFragmentManager, "live_number_rollcall")
+        }
+    }
+
+    private fun isAllowedTargetHost(host: String?): Boolean {
         if (host.isNullOrBlank()) return false
         val lower = host.lowercase()
-        return lower == "usst.edu.cn" || lower.endsWith(".usst.edu.cn")
+        return lower == "usst.edu.cn" || lower.endsWith(".usst.edu.cn") ||
+               lower == "chaoxing.com" || lower.endsWith(".chaoxing.com")
     }
+
+    private fun isAllowedUsstHost(host: String?): Boolean = isAllowedTargetHost(host)
 
     private fun isTrustedCasLoginUrl(rawUrl: String?): Boolean {
         if (rawUrl.isNullOrBlank()) return false
@@ -234,13 +297,19 @@ class JwglWebActivity : AppCompatActivity() {
         } ?: return DEFAULT_TARGET_URL
 
         val host = uri.host ?: return DEFAULT_TARGET_URL
-        if (!isAllowedUsstHost(host)) {
-            Log.w(TAG, "Blocked non-USST target URL host: $host")
+        if (!isAllowedTargetHost(host)) {
+            Log.w(TAG, "Blocked non-target URL host: $host")
             return DEFAULT_TARGET_URL
         }
         return when (uri.scheme?.lowercase()) {
             "https" -> uri.toString()
-            "http" -> uri.buildUpon().scheme("https").build().toString()
+            "http" -> {
+                if (host.lowercase().endsWith("chaoxing.com")) {
+                    uri.toString()
+                } else {
+                    uri.buildUpon().scheme("https").build().toString()
+                }
+            }
             else -> DEFAULT_TARGET_URL
         }
     }
@@ -264,6 +333,12 @@ class JwglWebActivity : AppCompatActivity() {
             it.setTint(textPrimaryColor)
         }
         updateDesktopMenuItemTitle()
+
+        // 悬浮横幅关闭按钮
+        binding.btnRollcallBannerClose.setOnClickListener {
+            binding.cardRollcallBanner.visibility = View.GONE
+        }
+
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_refresh -> {
@@ -339,7 +414,13 @@ class JwglWebActivity : AppCompatActivity() {
         val mobileChromeUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         val desktopChromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-        binding.webView.settings.userAgentString = if (isDesktopMode) desktopChromeUa else mobileChromeUa
+        val baseUa = if (isDesktopMode) desktopChromeUa else mobileChromeUa
+        val finalUa = if (url.contains("chaoxing.com")) {
+            "$baseUa ChaoXingStudy/ChaoXingStudy_5.2.4"
+        } else {
+            baseUa
+        }
+        binding.webView.settings.userAgentString = finalUa
         Log.d(TAG, "Selected UA (desktopMode=$isDesktopMode) for $url: ${binding.webView.settings.userAgentString}")
     }
 
@@ -482,6 +563,9 @@ class JwglWebActivity : AppCompatActivity() {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (binding.fabNumberRollcall.visibility == View.VISIBLE) {
+                    binding.fabNumberRollcall.bringToFront()
+                }
             }
 
             override fun onHideCustomView() {
@@ -492,6 +576,9 @@ class JwglWebActivity : AppCompatActivity() {
                     visibility = View.GONE
                 }
                 binding.layoutNormalWeb.visibility = View.VISIBLE
+                if (binding.fabNumberRollcall.visibility == View.VISIBLE) {
+                    binding.fabNumberRollcall.bringToFront()
+                }
 
                 customVideoCallback?.onCustomViewHidden()
                 customVideoView = null
@@ -521,9 +608,11 @@ class JwglWebActivity : AppCompatActivity() {
                 val host = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 Log.w(TAG, "onPageFinished: host=$host, url=$url")
 
-                // If on a successful destination page, sync fresh cookies back to JwglClient
+                // If on a successful destination page, sync fresh cookies back to JwglClient / ChaoXingClient
                 if (url != null && (url.contains("jwglxt") || url.contains("index_initMenu") || url.contains("live.usst.edu.cn") || url.contains("new2017.usst.edu.cn") || url.contains("new2017.webvpn.usst.edu.cn"))) {
                     CookieSyncHelper.syncWebViewCookiesToJwgl()
+                } else if (url != null && url.contains("chaoxing.com")) {
+                    CookieSyncHelper.syncWebViewCookiesToChaoXing(this@JwglWebActivity)
                 }
 
                 // 1. 正方教务原生登录拦截保护：一旦落入正方原生登录页，立即强制重定向至 SSO 入口
@@ -552,7 +641,8 @@ class JwglWebActivity : AppCompatActivity() {
                     val auth = AuthPreferences(this@JwglWebActivity)
                     val studentId = auth.getStudentId()
                     val password = auth.getPassword()
-                    Log.w(TAG, "CAS login page detected: attempt=$casAttemptCount, studentId='$studentId', pwd='$password'")
+                    val maskedId = if (studentId.length > 4) studentId.take(3) + "****" + studentId.takeLast(2) else studentId
+                    Log.i(TAG, "CAS login page detected: attempt=$casAttemptCount, studentId='$maskedId'")
                     if (casAttemptCount < 3 && studentId.isNotEmpty() && password.isNotEmpty()) {
                         casAttemptCount++
                         Log.w(TAG, "Auto-filling CAS login form in WebView (attempt $casAttemptCount)...")
@@ -616,18 +706,125 @@ class JwglWebActivity : AppCompatActivity() {
                 }
 
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
-                if (url != null && url.contains("live.usst.edu.cn") && (!searchQuery.isNullOrBlank() || !targetDate.isNullOrBlank())) {
-                    val quotedQuery = JSONObject.quote(searchQuery ?: "")
-                    val quotedTargetDate = JSONObject.quote(targetDate ?: "")
-                    val targetNodeVal = targetNode
-                    val jsSearch = """
-                        (function() {
-                            if (window.__usst_live_nav_running) return;
-                            window.__usst_live_nav_running = true;
+                if (url != null && url.contains("live.usst.edu.cn")) {
+                    if (!searchQuery.isNullOrBlank() || !targetDate.isNullOrBlank()) {
+                        val quotedQuery = JSONObject.quote(searchQuery ?: "")
+                        val quotedTargetDate = JSONObject.quote(targetDate ?: "")
+                        val targetNodeVal = targetNode
+                        val jsSearch = if (isLiveNavigation) {
+                            """
+                            (function() {
+                                if (window.__usst_live_nav_running) return;
+                                window.__usst_live_nav_running = true;
 
-                            var courseQuery = $quotedQuery;
-                            var targetDate = $quotedTargetDate;
-                            var targetNode = $targetNodeVal;
+                                var courseQuery = $quotedQuery;
+                                console.log("Starting USST Live auto-navigation (LIVE STREAM mode):", courseQuery);
+
+                                var attempts = 0;
+                                var maxAttempts = 75; // ~37.5s max duration
+                                var searchedCourse = false;
+                                var courseClicked = false;
+                                var playbackStarted = false;
+
+                                var timer = setInterval(function() {
+                                    attempts++;
+                                    if (attempts > maxAttempts || playbackStarted) {
+                                        clearInterval(timer);
+                                        window.__usst_live_nav_running = false;
+                                        return;
+                                    }
+
+                                    var hash = window.location.hash || "";
+
+                                    // 1. If in play-live player, ensure video starts playing
+                                    if (hash.indexOf('/play-live') !== -1 || hash.indexOf('/play-center') !== -1) {
+                                        var playBtn = document.querySelector('.kmedia-mobile-play-btn, .kmd-m-flex-center, .icon-play');
+                                        if (playBtn) playBtn.click();
+                                        var video = document.querySelector('video');
+                                        if (video) {
+                                            video.play().catch(function(e) {});
+                                            playbackStarted = true;
+                                            clearInterval(timer);
+                                            window.__usst_live_nav_running = false;
+                                            return;
+                                        }
+                                    }
+
+                                    // 2. On Mobile H5: Stay on Live tab! If on videoList, switch back to liveList
+                                    if (hash.indexOf('/videoList') !== -1) {
+                                        var tabs = Array.from(document.querySelectorAll('.van-tab'));
+                                        var liveTab = tabs.find(function(t) { return t.innerText && t.innerText.trim() === '直播'; });
+                                        if (liveTab && liveTab.getAttribute('aria-selected') !== 'true') {
+                                            liveTab.click();
+                                            return;
+                                        }
+                                    }
+
+                                    // 3. Search and find matching live course on liveList
+                                    if (hash.indexOf('/liveList') !== -1 || hash === '' || hash === '#/') {
+                                        var titleEls = Array.from(document.querySelectorAll('.live-item-title, .title, .live-item'));
+                                        if (titleEls.length > 0 && !courseClicked) {
+                                            var target = null;
+                                            if (courseQuery) {
+                                                target = titleEls.find(function(el) {
+                                                    var txt = el.innerText ? el.innerText.trim() : '';
+                                                    return txt && (txt === courseQuery || txt.indexOf(courseQuery) !== -1 || courseQuery.indexOf(txt) !== -1);
+                                                });
+                                            }
+                                            if (!target && !courseQuery && titleEls.length > 0) {
+                                                target = titleEls[0];
+                                            }
+
+                                            if (target) {
+                                                courseClicked = true;
+                                                var item = target.closest('.live-item') || target.closest('.van-cell') || target;
+                                                item.click();
+                                                return;
+                                            }
+                                        }
+
+                                        // Try searching courseQuery in search box if available and not searched
+                                        if (courseQuery && !searchedCourse) {
+                                            var input = document.querySelector('input[placeholder*="课程名称"]') || 
+                                                        document.querySelector('.van-search__content input') || 
+                                                        document.querySelector('input[type="search"]');
+                                            if (input && input.value !== courseQuery) {
+                                                searchedCourse = true;
+                                                input.focus();
+                                                input.value = courseQuery;
+                                                input.dispatchEvent(new Event('input', { bubbles: true }));
+                                                input.dispatchEvent(new Event('change', { bubbles: true }));
+                                                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+                                                input.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', keyCode: 13, bubbles: true }));
+                                                input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', keyCode: 13, bubbles: true }));
+                                                return;
+                                            }
+                                        }
+                                    }
+
+                                    // 4. Desktop mode
+                                    if (hash.indexOf('/liveCourse') !== -1 || hash.indexOf('/home') !== -1) {
+                                        var desktopLiveCards = Array.from(document.querySelectorAll('*')).filter(function(el) {
+                                            return el.children.length === 0 && el.innerText && (el.innerText.trim() === courseQuery || el.innerText.indexOf(courseQuery) !== -1);
+                                        });
+                                        if (desktopLiveCards.length > 0 && !courseClicked) {
+                                            courseClicked = true;
+                                            desktopLiveCards[0].click();
+                                            return;
+                                        }
+                                    }
+                                }, 500);
+                            })();
+                            """.trimIndent()
+                        } else {
+                            """
+                            (function() {
+                                if (window.__usst_live_nav_running) return;
+                                window.__usst_live_nav_running = true;
+
+                                var courseQuery = $quotedQuery;
+                                var targetDate = $quotedTargetDate;
+                                var targetNode = $targetNodeVal;
 
                             console.log("Starting USST Live auto-navigation:", courseQuery, targetDate, targetNode);
 
@@ -800,9 +997,11 @@ class JwglWebActivity : AppCompatActivity() {
                                 }
                             }, 500);
                         })();
-                    """.trimIndent()
+                        """.trimIndent()
+                    }
                     view?.evaluateJavascript(jsSearch, null)
                 }
+            }
 
             }
 
@@ -821,13 +1020,15 @@ class JwglWebActivity : AppCompatActivity() {
                     return true
                 }
 
-                if (!isAllowedUsstHost(host)) {
+                if (!isAllowedTargetHost(host)) {
                     Log.w(TAG, "Blocked navigation to external host: $host")
-                    Toast.makeText(this@JwglWebActivity, "已拦截非校园网域名访问: ${host ?: ""}", Toast.LENGTH_SHORT).show()
+                    if (request?.isForMainFrame == true && request.hasGesture()) {
+                        Toast.makeText(this@JwglWebActivity, "仅支持在应用内访问校内及课程平台链接", Toast.LENGTH_SHORT).show()
+                    }
                     return true
                 }
 
-                if (scheme == "http") {
+                if (scheme == "http" && host?.lowercase()?.endsWith("chaoxing.com") != true) {
                     val httpsUrl = uri.buildUpon().scheme("https").build().toString()
                     view?.loadUrl(httpsUrl)
                     return true
@@ -848,10 +1049,10 @@ class JwglWebActivity : AppCompatActivity() {
                     view?.loadUrl(XG_TARGET_URL)
                     return true
                 }
-                if (!isAllowedUsstHost(host)) {
+                if (!isAllowedTargetHost(host)) {
                     return true
                 }
-                if (scheme == "http") {
+                if (scheme == "http" && host?.lowercase()?.endsWith("chaoxing.com") != true) {
                     val httpsUrl = uri.buildUpon().scheme("https").build().toString()
                     view?.loadUrl(httpsUrl)
                     return true
@@ -865,6 +1066,24 @@ class JwglWebActivity : AppCompatActivity() {
         val authPrefs = AuthPreferences(this)
         val studentId = authPrefs.getStudentId()
         val password = authPrefs.getPassword()
+
+        val isChaoXing = targetUrl.contains("chaoxing.com")
+        if (isChaoXing) {
+            binding.layoutLoading.visibility = View.VISIBLE
+            binding.tvLoadingMessage.text = "正在为超星学习通同步登录凭据..."
+
+            lifecycleScope.launch {
+                val cxClient = cn.edu.usst.jwgl.data.network.ChaoXingClient(this@JwglWebActivity)
+                withContext(Dispatchers.IO) {
+                    cxClient.ensureSession(studentId.ifBlank { null })
+                }
+                CookieSyncHelper.syncChaoXingCookiesToWebView(this@JwglWebActivity, studentId.ifBlank { null })
+
+                binding.layoutLoading.visibility = View.GONE
+                binding.webView.loadUrl(targetUrl)
+            }
+            return
+        }
 
         // 1. 同步 JwglClient (OkHttp) 已有的认证 Cookie (JSESSIONID, CASTGC) 至 WebView
         CookieSyncHelper.syncJwglCookiesToWebView()

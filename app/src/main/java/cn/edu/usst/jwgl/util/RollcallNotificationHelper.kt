@@ -6,57 +6,65 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.tronclass.RollcallAlertActivity
 
 object RollcallNotificationHelper {
 
-    const val CHANNEL_ID_SERVICE = "tronclass_rollcall_service"
-    const val CHANNEL_ID_ALERT = "tronclass_rollcall_alert"
+    const val CHANNEL_ID_SERVICE = NotificationDiagnosticHelper.CHANNEL_ROLLCALL_SERVICE
+    const val CHANNEL_ID_ALERT = NotificationDiagnosticHelper.CHANNEL_ROLLCALL_ALERT
 
     const val NOTIFICATION_ID_FOREGROUND = 88001
 
-    fun createChannels(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-            // 1. 低优先级保活守护通道（静默、不干扰用户）
-            val serviceChannel = NotificationChannel(
-                CHANNEL_ID_SERVICE,
-                "课堂签到后台守护",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "在上课时段驻留后台检测课堂签到的常驻通知"
-                setShowBadge(false)
-                enableLights(false)
-                enableVibration(false)
-            }
-            nm.createNotificationChannel(serviceChannel)
-
-            // 2. 高优先级签到提醒通道（声音、振动、悬浮横幅）
-            val defaultSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-            val audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-
-            val alertChannel = NotificationChannel(
-                CHANNEL_ID_ALERT,
-                "课堂签到提醒与通知",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "检测到课堂点名时的通知提醒"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 300, 150, 300, 150, 300)
-                setSound(defaultSound, audioAttributes)
-                enableLights(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            nm.createNotificationChannel(alertChannel)
+    /**
+     * 发现课堂签到时尝试直接呼出锁屏/桌面弹窗（若开关开启）
+     * @return 是否成功拉起弹窗
+     */
+    fun launchAlertPopupIfEnabled(context: Context, intent: Intent): Boolean {
+        val prefs = TronClassPreferences.getInstance(context)
+        if (!prefs.isRollcallPopupEnabled()) return false
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            Log.d("RollcallNotifHelper", "Direct background startActivity prevented: ${e.message}")
+            false
         }
+    }
+
+    /**
+     * 取消指定课堂签到关联的全部系统通知（实现处理完毕后即时消隐）
+     */
+    fun cancelRollcallNotification(context: Context, rollcallId: Long) {
+        if (rollcallId <= 0) return
+        val baseId = (rollcallId % 100000L).toInt()
+        val notifManager = NotificationManagerCompat.from(context)
+        val idsToCancel = intArrayOf(
+            baseId + 20000,
+            baseId + 30000,
+            baseId + 35000,
+            baseId + 40000,
+            baseId + 45000,
+            baseId + 50000,
+            baseId + 60000,
+            baseId + 70000
+        )
+        for (id in idsToCancel) {
+            try {
+                notifManager.cancel(id)
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun createChannels(context: Context) {
+        NotificationDiagnosticHelper.initNotificationChannels(context)
     }
 
     /**
@@ -87,7 +95,7 @@ object RollcallNotificationHelper {
             "上课签到守护中 · 正在检测签到"
         }
 
-        val subText = lastActionStatus ?: "驻留后台检测课堂点名 · 发现签到即时提醒"
+        val subText = lastActionStatus ?: "驻留后台检测课堂点名并提醒"
 
         return NotificationCompat.Builder(context, CHANNEL_ID_SERVICE)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -102,13 +110,19 @@ object RollcallNotificationHelper {
     }
 
     /**
-     * 雷达定位签到提醒通知（点击打开雷达签到窗口，使用设备真实 GPS 定位完成签到）
+     * 雷达签到结果通知（自动匹配成功或需要手动介入）
      */
-    fun notifyRadarRollcall(
+    fun notifyRadarResult(
         context: Context,
         rollcallId: Long,
         courseName: String?,
-        classroom: String? = null
+        building: CoordinateUtils.CampusBuilding?,
+        success: Boolean,
+        message: String?,
+        classroom: String? = null,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        scope: Double? = null
     ) {
         createChannels(context)
 
@@ -117,10 +131,15 @@ object RollcallNotificationHelper {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_TAB, 8)
-            putExtra("extra_open_radar_rollcall", true)
-            putExtra("extra_rollcall_id", rollcallId)
-            putExtra("extra_course_name", courseName)
-            putExtra("extra_classroom", classroom)
+            if (!success) {
+                putExtra("extra_open_radar_rollcall", true)
+                putExtra("extra_rollcall_id", rollcallId)
+                putExtra("extra_course_name", courseName)
+                putExtra("extra_classroom", classroom)
+                if (latitude != null) putExtra("extra_latitude", latitude)
+                if (longitude != null) putExtra("extra_longitude", longitude)
+                if (scope != null) putExtra("extra_scope", scope)
+            }
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -132,21 +151,68 @@ object RollcallNotificationHelper {
 
         val defaultSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("📢 收到雷达定位签到通知")
-            .setContentText("【${courseName ?: "课堂"}】教师已发起雷达点名，点击使用设备 GPS 定位签到")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "课程：${courseName ?: "课堂"}\n" +
-                "当前正在进行雷达定位签到！请点击此通知打开签到窗口，获取设备真实 GPS 定位后提交签到。"
-            ))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSound(defaultSound)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
+        val builder = if (success) {
+            val bName = building?.let { "${it.name} (${it.campus})" } ?: "定位"
+            NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("雷达点名签到成功")
+                .setContentText("【${courseName ?: "课堂"}】已完成雷达定位签到！")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "课程：${courseName ?: "未指定课程"}\n" +
+                    "点位：$bName\n" +
+                    "签到状态：$message"
+                ))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSound(defaultSound)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+        } else {
+            NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("收到雷达定位签到通知")
+                .setContentText("【${courseName ?: "课堂"}】$message")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "课程：${courseName ?: "未指定课程"}\n" +
+                    "提示：$message\n" +
+                    "请点击此通知打开雷达签到窗口，使用本机 GPS 定位完成签到。"
+                ))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSound(defaultSound)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+        }
+
+        if (!success) {
+            val alertIntent = RollcallAlertActivity.createIntent(
+                context = context,
+                rollcallId = rollcallId,
+                courseName = courseName,
+                type = RollcallAlertActivity.TYPE_RADAR,
+                classroom = classroom,
+                buildingName = building?.name,
+                latitude = latitude,
+                longitude = longitude
+            )
+            val fullScreenPendingIntent = PendingIntent.getActivity(
+                context,
+                notifId + 500,
+                alertIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+            val popupShown = launchAlertPopupIfEnabled(context, alertIntent)
+            if (popupShown) {
+                builder.setSilent(true)
+                builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            }
+        }
+        applyAlertStyling(context, builder, !success, notifId, pendingIntent, if (!success) "选择点位签到" else "查看详情")
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
@@ -181,7 +247,7 @@ object RollcallNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("📢 收到数字签到通知")
+            .setContentTitle("收到数字签到通知")
             .setContentText("【${courseName ?: "课堂"}】教师已发起数字口令签到，点击输入4位签到码")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
                 "课程：${courseName ?: "课堂"}\n" +
@@ -194,6 +260,27 @@ object RollcallNotificationHelper {
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+
+        val alertIntent = RollcallAlertActivity.createIntent(
+            context = context,
+            rollcallId = rollcallId,
+            courseName = courseName,
+            type = RollcallAlertActivity.TYPE_NUMBER
+        )
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 500,
+            alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        val popupShown = launchAlertPopupIfEnabled(context, alertIntent)
+        if (popupShown) {
+            builder.setSilent(true)
+            builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        }
+
+        applyAlertStyling(context, builder, true, notifId, pendingIntent, "输入签到码")
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
@@ -228,11 +315,11 @@ object RollcallNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("📢 收到扫码签到通知")
+            .setContentTitle("收到扫码签到通知")
             .setContentText("【${courseName ?: "课堂"}】教师已发起二维码签到，点击打开扫码器")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
                 "课程：${courseName ?: "课堂"}\n" +
-                "当前正在进行二维码扫码签到！点击此通知将立即打开扫码相机，对准投影仪二维码扫码即可完成签到。"
+                "当前正在进行二维码扫码签到！点击此通知将立即打开扫码相机，对准投影仪二维码扫码即可完成所有账号签到。"
             ))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -241,6 +328,27 @@ object RollcallNotificationHelper {
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+
+        val alertIntent = RollcallAlertActivity.createIntent(
+            context = context,
+            rollcallId = rollcallId,
+            courseName = courseName,
+            type = RollcallAlertActivity.TYPE_QR
+        )
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 500,
+            alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        val popupShown = launchAlertPopupIfEnabled(context, alertIntent)
+        if (popupShown) {
+            builder.setSilent(true)
+            builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        }
+
+        applyAlertStyling(context, builder, true, notifId, pendingIntent, "打开扫码相机")
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
@@ -272,7 +380,7 @@ object RollcallNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("📢 收到课堂签到通知")
+            .setContentTitle("收到课堂签到通知")
             .setContentText("【${courseName ?: "课堂"}】正在进行 $typeDesc，点击进入处理")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setSound(defaultSound)
@@ -280,9 +388,111 @@ object RollcallNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
+        val alertIntent = RollcallAlertActivity.createIntent(
+            context = context,
+            rollcallId = rollcallId,
+            courseName = courseName,
+            type = RollcallAlertActivity.TYPE_GENERIC
+        )
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            notifId + 500,
+            alertIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        val popupShown = launchAlertPopupIfEnabled(context, alertIntent)
+        if (popupShown) {
+            builder.setSilent(true)
+            builder.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        }
+
+        applyAlertStyling(context, builder, true, notifId, pendingIntent, "前往处理")
+
         try {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
         } catch (_: SecurityException) {
         }
+    }
+
+    /**
+     * 自主签到结果通知
+     */
+    fun notifySelfRegistrationResult(
+        context: Context,
+        rollcallId: Long,
+        courseName: String?,
+        success: Boolean,
+        message: String
+    ) {
+        createChannels(context)
+
+        val notifId = ((rollcallId % 100000L).toInt() + 60000)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_TAB, 8)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (success) "自主签到成功" else "自主签到失败"
+        val content = if (success) {
+            "【${courseName ?: "课堂"}】已全自动完成自主点名确认"
+        } else {
+            "【${courseName ?: "课堂"}】自主签到未能确认: $message"
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+        applyAlertStyling(context, builder, !success, notifId, pendingIntent, if (!success) "手动签到" else "查看详情")
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun applyAlertStyling(
+        context: Context,
+        builder: NotificationCompat.Builder,
+        isWarningOrActionNeeded: Boolean,
+        notifId: Int,
+        actionPendingIntent: PendingIntent? = null,
+        actionLabel: String = "立即处理"
+    ) {
+        NotificationDiagnosticHelper.wakeScreenBriefly(context, 5000L)
+        val alertColor = if (isWarningOrActionNeeded) {
+            Color.parseColor("#E53935") // 鲜艳警示红
+        } else {
+            Color.parseColor("#2E7D32") // 绿色成功
+        }
+        val iconRes = if (isWarningOrActionNeeded) R.drawable.ic_radar else R.drawable.ic_check_circle
+        val largeIcon = NotificationDiagnosticHelper.createCircleIconBitmap(context, iconRes, alertColor)
+
+        builder.setColor(alertColor)
+            .setColorized(true)
+            .setPriority(if (isWarningOrActionNeeded) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setVibrate(if (isWarningOrActionNeeded) longArrayOf(0, 400, 120, 400, 120, 400) else longArrayOf(0, 250, 100, 250))
+            .apply {
+                if (largeIcon != null) setLargeIcon(largeIcon)
+            }
+
+        if (actionPendingIntent != null && isWarningOrActionNeeded) {
+            builder.addAction(iconRes, actionLabel, actionPendingIntent)
+        }
+        val dismissPendingIntent = NotificationUiHelper.createDismissPendingIntent(context, notifId)
+        builder.addAction(R.drawable.ic_check_circle, "我知道了", dismissPendingIntent)
     }
 }

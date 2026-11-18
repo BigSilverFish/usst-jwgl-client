@@ -40,13 +40,12 @@
         android:layout_weight="1">
 
         <!-- 1. Profile Section -->
-        <!-- 1. Profile Section -->
         <FrameLayout
             android:id="@+id/layoutProfile"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@color/background"
-            android:visibility="visible">
+            android:visibility="gone">
 
             <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
                 android:id="@+id/swipeRefreshProfile"
@@ -73,7 +72,7 @@
                         <View
                             android:id="@+id/viewProfileHeaderSpacing"
                             android:layout_width="match_parent"
-                            android:layout_height="64dp" />
+                            android:layout_height="96dp" />
 
                 <LinearLayout
                     android:id="@+id/llProfileBody"
@@ -749,13 +748,55 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="上课时驻留后台检测签到 · 发现签到弹通知提醒"
+                                    android:text="上课时驻留后台检测签到活动 · 发现签到弹通知"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="12.5sp" />
                             </LinearLayout>
 
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchRollcallMonitor"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content" />
+                        </LinearLayout>
+
+                        <!-- Rollcall Alert Popup Switch Row -->
+                        <LinearLayout
+                            android:id="@+id/rowRollcallPopup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingVertical="6dp"
+                            android:background="?attr/selectableItemBackground">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical"
+                                android:paddingEnd="12dp">
+
+                                <TextView
+                                    android:id="@+id/tvRollcallPopupTitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="签到弹窗提醒"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="15sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvRollcallPopupSubtitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="发现签到时点亮屏幕并在桌面居中提示"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="12.5sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchRollcallPopup"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content" />
                         </LinearLayout>
@@ -787,7 +828,7 @@
                                     android:id="@+id/tvPowerfulReminderTitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="强力防漏模式 (系统时钟穿透)"
+                                    android:text="高优先级闹钟模式"
                                     android:textColor="@color/text_primary"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -797,7 +838,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="系统闹钟级别唤醒，穿透国产手机休眠防漏提醒"
+                                    android:text="采用系统级闹钟触发，确保设备休眠时准时送达"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="12.5sp" />
                             </LinearLayout>
@@ -814,9 +855,9 @@
                             android:layout_marginVertical="8dp"
                             android:background="@color/border" />
 
-                        <!-- Battery Optimization & Anti-miss Guide Row -->
+                        <!-- Notification & Diagnostic Settings Row -->
                         <LinearLayout
-                            android:id="@+id/rowBatteryOptimizationGuide"
+                            android:id="@+id/rowNotificationChannelSettings"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
@@ -834,7 +875,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="防漏提醒与保活自检指南"
+                                    android:text="提醒与后台运行自检"
                                     android:textColor="@color/text_primary"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -843,7 +884,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="查看小米、华为、OPPO、vivo自启动与电池设置指引"
+                                    android:text="自检通知横幅、锁屏显示、电池优化白名单与提醒模拟"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="12.5sp" />
                             </LinearLayout>
@@ -1260,25 +1301,27 @@
                         android:layout_height="48dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="12dp">
+                        android:paddingHorizontal="14dp">
 
                         <ImageView
                             android:id="@+id/btnOpenDrawerProfile"
                             android:layout_width="38dp"
                             android:layout_height="38dp"
+                            android:layout_marginEnd="6dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:clickable="true"
                             android:contentDescription="打开侧边栏"
                             android:focusable="true"
                             android:padding="7dp"
                             android:src="@drawable/ic_menu"
+                            android:visibility="gone"
                             app:tint="@color/text_primary" />
 
                         <TextView
                             android:id="@+id/tvProfilePageTitle"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
+                            android:layout_marginStart="0dp"
                             android:layout_weight="1"
                             android:text="个人与设置"
                             android:textColor="@color/text_primary"
@@ -1317,7 +1360,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@color/background"
-            android:visibility="gone">
+            android:visibility="visible">
 
             <!-- WakeUP Multi-Week ViewPager2 (Full Screen behind floating top bar) -->
             <androidx.viewpager2.widget.ViewPager2
@@ -1790,7 +1833,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
                         android:singleLine="true"
-                        android:text="一网畅学"
+                        android:text="课程门户"
                         android:textColor="@color/text_secondary"
                         android:textSize="11.5sp" />
                 </LinearLayout>
