@@ -5,19 +5,27 @@ import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.CourseGrade
 import cn.edu.usst.jwgl.databinding.ItemCourseGradeBinding
 
-class CourseGradeAdapter : RecyclerView.Adapter<CourseGradeAdapter.ViewHolder>() {
+class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolder>(DIFF_CALLBACK) {
 
-    private val items = mutableListOf<CourseGrade>()
+    companion object {
+        private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<CourseGrade>() {
+            override fun areItemsTheSame(oldItem: CourseGrade, newItem: CourseGrade): Boolean {
+                return oldItem.courseId == newItem.courseId &&
+                    oldItem.semesterTitle == newItem.semesterTitle &&
+                    oldItem.courseName == newItem.courseName
+            }
 
-    fun submitList(newItems: List<CourseGrade>) {
-        items.clear()
-        items.addAll(newItems)
-        notifyDataSetChanged()
+            override fun areContentsTheSame(oldItem: CourseGrade, newItem: CourseGrade): Boolean {
+                return oldItem == newItem
+            }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -26,10 +34,8 @@ class CourseGradeAdapter : RecyclerView.Adapter<CourseGradeAdapter.ViewHolder>()
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(items[position])
+        holder.bind(getItem(position))
     }
-
-    override fun getItemCount(): Int = items.size
 
     class ViewHolder(private val binding: ItemCourseGradeBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(item: CourseGrade) {
@@ -37,7 +43,11 @@ class CourseGradeAdapter : RecyclerView.Adapter<CourseGradeAdapter.ViewHolder>()
 
             binding.tvCourseName.text = item.courseName.ifEmpty { "未命名课程" }
             binding.tvCourseCode.text = if (item.courseId.isNotEmpty()) item.courseId else "未知代码"
-            binding.tvExamType.text = if (item.examType.isNotEmpty()) item.examType else "考试"
+            val examTypeText = when {
+                item.ksxz.isNotEmpty() && item.ksxz != "正常考试" -> "${item.ksxz} · ${item.examType.ifEmpty { "考试" }}"
+                else -> item.examType.ifEmpty { "考试" }
+            }
+            binding.tvExamType.text = examTypeText
             binding.tvCourseCredit.text = "${item.credit} 学分"
             binding.tvSemesterTitle.text = item.semesterTitle.ifEmpty { "其他学期" }
 

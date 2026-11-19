@@ -3,7 +3,6 @@ package cn.edu.usst.jwgl.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.data.local.AuthPreferences
@@ -14,6 +13,7 @@ import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
 import cn.edu.usst.jwgl.util.InitialSyncHelper
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import kotlinx.coroutines.Dispatchers
@@ -31,11 +31,28 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
+
+        authPrefs = AuthPreferences(this)
+        cacheManager = cn.edu.usst.jwgl.data.local.DataCacheManager(this)
+
+        val savedId = authPrefs.getStudentId()
+        val isAutoEnabled = authPrefs.isAutoLoginEnabled()
+        val isFromLogout = intent.getBooleanExtra(EXTRA_FROM_LOGOUT, false)
+        val hasAgreed = authPrefs.hasAgreedDisclaimer()
+
+        // 极速冷启动快道：若用户已登录且有本地缓存档案，直接跳转 MainActivity，跳过登录页 XML 解析与视图渲染
+        if (hasAgreed && isAutoEnabled && savedId.isNotEmpty() && !isFromLogout) {
+            val cachedProfile = cacheManager.getProfile()
+            if (cachedProfile != null) {
+                val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_PROFILE, cachedProfile)
+                }
+                startActivity(intent)
+                overridePendingTransition(0, 0)
+                finish()
+                return
+            }
         }
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
 
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -43,18 +60,10 @@ class LoginActivity : AppCompatActivity() {
         // Immediately initialize RemoteConfigManager with cached preferences
         RemoteConfigManager.init(this)
 
-        authPrefs = AuthPreferences(this)
-        cacheManager = cn.edu.usst.jwgl.data.local.DataCacheManager(this)
-
         // Immediately fetch latest cloud configuration and show update dialog if available
         checkRemoteConfigAndUpdate()
 
-        // 异步预热全校课表本地缓存至内存（避免免登录查询全校课表或空教室时等待）
-        lifecycleScope.launch(Dispatchers.IO) {
-            cn.edu.usst.jwgl.data.network.LappClient.getFullSchoolScheduleCached(this@LoginActivity, "2026-2027", "1")
-        }
-
-        if (!authPrefs.hasAgreedDisclaimer()) {
+        if (!hasAgreed) {
             showDisclaimerDialog {
                 setupPrefillAndAutoLogin()
             }
@@ -65,19 +74,15 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun showDisclaimerDialog(onAgreed: () -> Unit) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("作者声明")
-            .setMessage("本app非官方项目，仅供开发学习，不上传任何数据，不泄露任何隐私。")
-            .setCancelable(false)
-            .setPositiveButton("同意") { dialog, _ ->
-                authPrefs.setDisclaimerAgreed(true)
-                dialog.dismiss()
+        val sheet = AuthorDisclaimerBottomSheet.newInstance(allowDismiss = false).apply {
+            onAgreedListener = {
                 onAgreed()
             }
-            .setNegativeButton("不同意并退出") { _, _ ->
+            onDisagreedListener = {
                 finishAffinity()
             }
-            .show()
+        }
+        sheet.show(supportFragmentManager, AuthorDisclaimerBottomSheet.TAG)
     }
 
     private fun setupPrefillAndAutoLogin() {
@@ -139,7 +144,8 @@ class LoginActivity : AppCompatActivity() {
         binding.btnSsoLogin.setOnClickListener {
             val studentId = binding.etStudentId.text?.toString()?.trim() ?: ""
             val password = binding.etPassword.text?.toString()?.trim() ?: ""
-            SsoLoginActivity.start(this@LoginActivity, studentId, password)
+            val autoLogin = binding.cbAutoLogin.isChecked
+            SsoLoginActivity.start(this@LoginActivity, studentId, password, autoLogin)
         }
 
         binding.btnGuestCourseSearch.setOnClickListener {
@@ -173,7 +179,6 @@ class LoginActivity : AppCompatActivity() {
                     }
                 }
                 setLoadingState(false, false)
-                Toast.makeText(this@LoginActivity, "欢迎回来: ${profile.name}", Toast.LENGTH_SHORT).show()
                 val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
                     putExtra(MainActivity.EXTRA_PROFILE, profile)
                 }

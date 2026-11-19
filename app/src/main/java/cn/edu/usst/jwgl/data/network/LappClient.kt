@@ -6,6 +6,9 @@ import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.model.LappCourseItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
@@ -196,6 +199,10 @@ val ALL_KNOWN_BUILDINGS = listOf(
      */
     fun syncCookiesFromJwgl(jwglCookies: List<Cookie>) {
         for (c in jwglCookies) {
+            // 严禁将 jwgl/ids6 等非 lapp 专用的局部 JSESSIONID 覆盖进 LappClient，避免虚假判定 lapp 已登录
+            if (c.name.equals("JSESSIONID", ignoreCase = true) && !c.domain.contains("lapp")) {
+                continue
+            }
             cookieStore.removeAll { it.name == c.name && it.domain == c.domain }
             cookieStore.add(c)
         }
@@ -277,8 +284,15 @@ val ALL_KNOWN_BUILDINGS = listOf(
         }
     }
 
-    private fun hasLappSession(): Boolean {
-        return cookieStore.any { it.name.equals("JSESSIONID", ignoreCase = true) && (it.domain.contains("lapp") || it.domain.endsWith("usst.edu.cn")) }
+    internal fun hasLappSession(): Boolean {
+        return cookieStore.any { 
+            it.name.equals("JSESSIONID", ignoreCase = true) && 
+            (it.domain.contains("lapp") || it.domain.equals("lapp.usst.edu.cn", ignoreCase = true)) 
+        }
+    }
+
+    internal fun clearCookies() {
+        cookieStore.clear()
     }
 
     private const val PREF_LAPP_CACHE = "usst_lapp_schedule_cache"
@@ -292,6 +306,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
     @Volatile
     var lastQueryCacheTime: Long = 0L
         private set
+
+    @Volatile
+    private var lastQueryFullCacheVerified: Boolean? = null
 
     fun buildScheduleCacheKey(
         xn: String = "",
@@ -353,6 +370,7 @@ val ALL_KNOWN_BUILDINGS = listOf(
     fun formatCacheTag(timestamp: Long = lastQueryCacheTime, fromCache: Boolean = lastQueryFromCache): String {
         if (timestamp <= 0L) return ""
         if (!fromCache) return "刚刚同步"
+        if (lastQueryFullCacheVerified == false) return "缓存 · 完整性未核验"
         val diff = System.currentTimeMillis() - timestamp
         if (diff < 60_000L) return "缓存 · 刚刚更新"
         val sdf = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
@@ -412,6 +430,11 @@ val ALL_KNOWN_BUILDINGS = listOf(
 
     // 全校课表全量缓存（内存 + 本地文件持久化）
     private val fullScheduleMemoryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<LappCourseItem>>>()
+    private val fullScheduleReads = SharedRequest<List<LappCourseItem>>(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    private val verifiedFullSchedules = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val failedFullSyncAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun fullScheduleKey(xn: String, xq: String) = "${xn.trim()}_${xq.trim()}"
 
     private fun getFullEncryptedCacheFile(context: Context, xn: String, xq: String): java.io.File {
         val safeXn = xn.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -432,9 +455,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
             val ts = root.optLong("time", fallbackTime)
             val itemsObj = root.opt("items")
             val list: List<LappCourseItem> = when (itemsObj) {
-                is String -> gson.fromJson(itemsObj, type) ?: emptyList()
-                is org.json.JSONArray -> gson.fromJson(itemsObj.toString(), type) ?: emptyList()
-                else -> emptyList()
+                is String -> gson.fromJson<List<LappCourseItem>>(itemsObj, type) ?: return null
+                is org.json.JSONArray -> gson.fromJson<List<LappCourseItem>>(itemsObj.toString(), type) ?: return null
+                else -> return null
             }
             if (list.isNotEmpty()) {
                 return Pair(ts, list)
@@ -452,6 +475,27 @@ val ALL_KNOWN_BUILDINGS = listOf(
         return null
     }
 
+    private val COLLEGE_FILTER_ALIASES: Map<String, Set<String>> = mapOf(
+        "管理学院" to setOf("管理学院", "管理学院专业学位教育中心")
+    )
+
+    /**
+     * 精确匹配开课学院，避免子串包含（如 "理学院" 误匹配 "管理学院"）及空值穿透。
+     * 针对未单独列入下拉筛选项的归属单位（如 "管理学院专业学位教育中心"），按预设映射归并至所属学院。
+     */
+    fun matchesCollege(courseXy: String, selectedXy: String): Boolean {
+        val target = selectedXy.trim()
+        if (target.isEmpty() || target == "全部学院") return true
+        val actual = courseXy.trim()
+        if (actual.isEmpty()) return false
+        val acceptedNames = COLLEGE_FILTER_ALIASES[target]
+        return if (acceptedNames != null) {
+            actual in acceptedNames
+        } else {
+            actual == target
+        }
+    }
+
     fun normalizeKeyword(input: String): String {
         return input.trim()
             .replace("（", "(")
@@ -464,14 +508,10 @@ val ALL_KNOWN_BUILDINGS = listOf(
 
     fun getFullSchoolScheduleCached(context: Context, xn: String, xq: String): Pair<Long, List<LappCourseItem>>? {
         val key = "${xn.trim()}_${xq.trim()}"
-        fullScheduleMemoryCache[key]?.let { cached ->
-            if (cached.second.size >= 5000) return cached
-        }
+        fullScheduleMemoryCache[key]?.let { return it }
 
         synchronized(fullScheduleMemoryCache) {
-            fullScheduleMemoryCache[key]?.let { cached ->
-                if (cached.second.size >= 5000) return cached
-            }
+            fullScheduleMemoryCache[key]?.let { return it }
 
             // 1. 尝试检测并预备内置 APK 镜像包（Assets）
             val safeXnUnderscore = xn.replace(Regex("[^a-zA-Z0-9]"), "_")
@@ -500,11 +540,16 @@ val ALL_KNOWN_BUILDINGS = listOf(
             // 2. 读取 AES-256-GCM 加密缓存文件 (.enc)
             val encFile = getFullEncryptedCacheFile(context, xn, xq)
             var localPair: Pair<Long, List<LappCourseItem>>? = null
+            var locallyVerified = false
             if (encFile.exists() && encFile.length() > 0L) {
                 try {
                     val jsonStr = cn.edu.usst.jwgl.data.local.ScheduleCacheCrypto.readAndDecrypt(context, encFile)
                     if (!jsonStr.isNullOrBlank()) {
                         localPair = tryParseFullScheduleJson(jsonStr, encFile.lastModified())
+                        val metadata = JSONObject(jsonStr)
+                        locallyVerified = metadata.optBoolean("complete", false) &&
+                            metadata.optInt("expectedCount", -1) == localPair?.second?.size
+                        if (locallyVerified) verifiedFullSchedules.add(key)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to read encrypted full schedule cache for $key", e)
@@ -518,7 +563,6 @@ val ALL_KNOWN_BUILDINGS = listOf(
                     try {
                         val jsonStr = legacyFile.readText(Charsets.UTF_8)
                         localPair = tryParseFullScheduleJson(jsonStr, legacyFile.lastModified())
-                        legacyFile.delete()
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to read legacy full schedule file cache for $key", e)
                     }
@@ -526,27 +570,29 @@ val ALL_KNOWN_BUILDINGS = listOf(
             }
 
             // 4. 核心完整性自愈逻辑：
-            // 如果本地缓存数据量异常偏小（例如因分页中断只写了前 1000 条，而全校课表有 9000 多条）：
-            // 判定本地缓存为残缺数据，立刻丢弃残缺缓存并强制回退到内置的完整镜像资产！
+            // 如果本地缓存为空、数据量异常偏小（例如上游返回空结果污染缓存，或因分页中断只写了部分数据）：
+            // 判定本地缓存为无效/残缺数据，立刻丢弃并强制回退到内置的完整镜像资产！
             val presetSize = presetPair?.second?.size ?: 0
-            val localSize = localPair?.second?.size ?: 0
+            val localSize = localPair?.second?.size
 
-            val isSeverelyIncomplete = localPair == null || localSize < 5000 || localSize < (presetSize * 0.8)
-            if (presetPair != null && isSeverelyIncomplete) {
-                Log.w(TAG, "Local cache is incomplete or severely outdated (localSize=$localSize vs presetSize=$presetSize). Self-healing with built-in asset preset...")
-                val savedTime = saveFullSchoolSchedule(context, xn, xq, presetPair.second)
+            if (presetPair != null && shouldSelfHealWithPreset(localSize, locallyVerified, presetSize)) {
+                Log.w(TAG, "Local cache is empty, incomplete or poisoned (localSize=$localSize vs presetSize=$presetSize, verified=$locallyVerified). Self-healing with built-in asset preset...")
+                val savedTime = saveFullSchoolSchedule(context, xn, xq, presetPair.second, verified = true)
                 val finalPair = Pair(savedTime, presetPair.second)
                 fullScheduleMemoryCache[key] = finalPair
                 return finalPair
             }
 
             if (localPair != null && localPair.second.isNotEmpty()) {
+                if (locallyVerified || localPair.second.size >= 5000) {
+                    verifiedFullSchedules.add(key)
+                }
                 fullScheduleMemoryCache[key] = localPair
                 return localPair
             }
 
             if (presetPair != null && presetPair.second.isNotEmpty()) {
-                val savedTime = saveFullSchoolSchedule(context, xn, xq, presetPair.second)
+                val savedTime = saveFullSchoolSchedule(context, xn, xq, presetPair.second, verified = true)
                 val finalPair = Pair(savedTime, presetPair.second)
                 fullScheduleMemoryCache[key] = finalPair
                 return finalPair
@@ -556,14 +602,35 @@ val ALL_KNOWN_BUILDINGS = listOf(
         }
     }
 
-    private fun saveFullSchoolSchedule(context: Context, xn: String, xq: String, list: List<LappCourseItem>): Long {
-        val key = "${xn.trim()}_${xq.trim()}"
+    internal fun shouldSelfHealWithPreset(localSize: Int?, locallyVerified: Boolean, presetSize: Int): Boolean {
+        if (presetSize <= 0) return false
+        if (localSize == null || localSize <= 0) return true
+        if (localSize < (presetSize * 0.5)) return true
+        return !locallyVerified && (localSize < 5000 || localSize < (presetSize * 0.8))
+    }
+
+    internal fun shouldRejectUpstreamScheduleOverwrite(fetchedSize: Int, existingSize: Int): Boolean {
+        if (fetchedSize <= 0) return true
+        if (existingSize >= 5000 && fetchedSize < (existingSize * 0.5)) return true
+        return false
+    }
+
+    private fun saveFullSchoolSchedule(context: Context, xn: String, xq: String, list: List<LappCourseItem>, verified: Boolean = false): Long {
         val now = System.currentTimeMillis()
+        if (list.isEmpty()) {
+            Log.w(TAG, "Refusing to overwrite full schedule cache for ${xn.trim()}_${xq.trim()} with empty list")
+            return now
+        }
+        val key = "${xn.trim()}_${xq.trim()}"
         fullScheduleMemoryCache[key] = Pair(now, list)
+        val isTrulyVerified = verified || list.size >= 5000
+        if (isTrulyVerified) verifiedFullSchedules.add(key) else verifiedFullSchedules.remove(key)
         try {
             val encFile = getFullEncryptedCacheFile(context, xn, xq)
             val root = JSONObject().apply {
                 put("time", now)
+                put("complete", isTrulyVerified)
+                put("expectedCount", list.size)
                 put("items", gson.toJson(list))
             }
             cn.edu.usst.jwgl.data.local.ScheduleCacheCrypto.encryptAndWrite(context, encFile, root.toString())
@@ -586,23 +653,25 @@ val ALL_KNOWN_BUILDINGS = listOf(
         xq: String,
         forceRefresh: Boolean = false
     ): Result<List<LappCourseItem>> = withContext(Dispatchers.IO) {
+        val termKey = fullScheduleKey(xn, xq)
         if (!forceRefresh) {
             getFullSchoolScheduleCached(context, xn, xq)?.let { (ts, list) ->
-                lastQueryFromCache = true
-                lastQueryCacheTime = ts
-                return@withContext Result.success(list)
+                val recentlyFailed = System.currentTimeMillis() - (failedFullSyncAt[termKey] ?: 0L) in 0..30_000L
+                if (termKey in verifiedFullSchedules || recentlyFailed) {
+                    lastQueryFromCache = true
+                    lastQueryCacheTime = ts
+                    lastQueryFullCacheVerified = termKey in verifiedFullSchedules
+                    return@withContext Result.success(list)
+                }
             }
         }
 
         try {
             ensureSession(context)
-            val allCourses = mutableListOf<LappCourseItem>()
-            var page = 0
-            val rows = 1000
-            var total = 0
-
-            do {
-                val pageResult = fetchSchedulePage(
+            val account = AuthPreferences(context).getStudentId()
+            val allCourses = fullScheduleReads.await("${context.applicationContext.filesDir}|$account|$xn|$xq") {
+                val complete = completeSchedulePages<LappCourseItem>(key = { it.id.takeIf(String::isNotBlank) ?: it }) { offset, rows ->
+                    fetchSchedulePage(
                     context = context,
                     xn = xn,
                     xq = xq,
@@ -613,49 +682,32 @@ val ALL_KNOWN_BUILDINGS = listOf(
                     kcmc = "",
                     kcdm = "",
                     lsmc = "",
-                    page = page * rows,
+                    page = offset,
                     rows = rows
-                )
-                if (pageResult.isFailure) {
-                    Log.w(TAG, "fetchSchedulePage failed at page $page (offset ${page * rows}), aborting incomplete sync...")
-                    // 绝不保存残缺分页数据！直接回退到本地/预置完整缓存
-                    getFullSchoolScheduleCached(context, xn, xq)?.let { (ts, list) ->
-                        lastQueryFromCache = true
-                        lastQueryCacheTime = ts
-                        return@withContext Result.success(list)
-                    }
-                    return@withContext Result.failure(pageResult.exceptionOrNull() ?: Exception("全量课表获取失败"))
+                    ).getOrThrow()
                 }
-                val (t, pageItems) = pageResult.getOrThrow()
-                total = t
-                allCourses.addAll(pageItems)
-                page++
-                if (pageItems.isEmpty() || allCourses.size >= total) break
-            } while (page * rows < total && page < 20)
-
-            // 严禁残缺数据覆盖：只有当拉取条数完整（达到后端总数或至少 8000 条）时才允许覆盖保存！
-            if (allCourses.isNotEmpty() && (allCourses.size >= total || allCourses.size >= 8000)) {
-                val savedTs = saveFullSchoolSchedule(context, xn, xq, allCourses)
-                lastQueryFromCache = false
-                lastQueryCacheTime = savedTs
-                Result.success(allCourses)
-            } else {
-                Log.w(TAG, "allCourses incomplete (${allCourses.size} < total $total), preserving existing complete cache...")
-                val fallback = getFullSchoolScheduleCached(context, xn, xq)
-                if (fallback != null) {
-                    lastQueryFromCache = true
-                    lastQueryCacheTime = fallback.first
-                    Result.success(fallback.second)
-                } else {
-                    Result.failure(Exception("未能拉取到完整全校课表数据"))
+                val existingSize = getFullSchoolScheduleCached(context, xn, xq)?.second?.size ?: 0
+                if (shouldRejectUpstreamScheduleOverwrite(complete.size, existingSize)) {
+                    throw IllegalStateException("上游课表接口返回异常（${complete.size} 条），已保留本地缓存")
                 }
+                saveFullSchoolSchedule(context, xn, xq, complete, verified = true)
+                failedFullSyncAt.remove(termKey)
+                complete
             }
+            lastQueryFromCache = false
+            lastQueryFullCacheVerified = true
+            lastQueryCacheTime = fullScheduleMemoryCache["${xn.trim()}_${xq.trim()}"]?.first ?: System.currentTimeMillis()
+            Result.success(allCourses)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            failedFullSyncAt[termKey] = System.currentTimeMillis()
             Log.e(TAG, "getOrFetchFullSchoolSchedule error", e)
             val fallback = getFullSchoolScheduleCached(context, xn, xq)
             if (fallback != null) {
                 lastQueryFromCache = true
                 lastQueryCacheTime = fallback.first
+                lastQueryFullCacheVerified = termKey in verifiedFullSchedules
                 Result.success(fallback.second)
             } else {
                 Result.failure(e)
@@ -716,9 +768,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
                 return@withContext Result.failure(Exception(err))
             }
 
-            val resultObj = json.optJSONObject("result") ?: JSONObject()
-            val total = resultObj.optInt("total", 0)
-            val dataArr = resultObj.optJSONArray("data") ?: org.json.JSONArray()
+            val resultObj = json.optJSONObject("result") ?: error("课表响应缺少 result")
+            val total = resultObj.opt("total")?.toString()?.toIntOrNull() ?: error("课表响应缺少有效总数")
+            val dataArr = resultObj.optJSONArray("data") ?: error("课表响应缺少课程列表")
 
             val list = mutableListOf<LappCourseItem>()
             for (i in 0 until dataArr.length()) {
@@ -777,7 +829,17 @@ val ALL_KNOWN_BUILDINGS = listOf(
         forceRefresh: Boolean = false
     ): Result<Pair<Int, List<LappCourseItem>>> = withContext(Dispatchers.IO) {
         // 1. 优先检查是否存在全校课表全量缓存，若存在直接在内存中秒级检索
-        val cachedFullPair = getFullSchoolScheduleCached(context, xn, xq)
+        lastQueryFullCacheVerified = null
+        var cachedFullPair = getFullSchoolScheduleCached(context, xn, xq)
+        val isCompositeSection = jc != "-1" && jc.contains("-")
+        if (isCompositeSection || (cachedFullPair != null && (forceRefresh || fullScheduleKey(xn, xq) !in verifiedFullSchedules))) {
+            val fullResult = getOrFetchFullSchoolSchedule(context, xn, xq, forceRefresh)
+            cachedFullPair = getFullSchoolScheduleCached(context, xn, xq)
+            if (isCompositeSection && cachedFullPair == null) {
+                return@withContext Result.failure(fullResult.exceptionOrNull()
+                    ?: Exception("节次区间查询需要完整课表，请联网同步后重试"))
+            }
+        }
         val filterFromFullCache = { pair: Pair<Long, List<LappCourseItem>> ->
             val (ts, allList) = pair
             var filtered = allList.asSequence()
@@ -785,7 +847,7 @@ val ALL_KNOWN_BUILDINGS = listOf(
                 filtered = filtered.filter { isCourseActiveInWeek(it, week) }
             }
             if (xy.isNotEmpty()) {
-                filtered = filtered.filter { it.xy.contains(xy) || xy.contains(it.xy) }
+                filtered = filtered.filter { matchesCollege(it.xy, xy) }
             }
             if (zj > 0) {
                 filtered = filtered.filter { it.zj == zj }
@@ -808,19 +870,17 @@ val ALL_KNOWN_BUILDINGS = listOf(
             val list = filtered.toList()
             lastQueryFromCache = true
             lastQueryCacheTime = ts
+            lastQueryFullCacheVerified = fullScheduleKey(xn, xq) in verifiedFullSchedules
             Log.i(TAG, "queryClassSchedule HIT full schedule in-memory filter: ${list.size} results")
             Pair(list.size, list)
         }
 
-        val hasFullCache = cachedFullPair != null && cachedFullPair.second.isNotEmpty()
+        val hasFullCache = cachedFullPair != null
 
         // 如果是多节次区间（如 "6-7"、"1-2" 等），服务端接口无法处理复合字符串，只能由本地全量缓存精确区间过滤
-        val isCompositeSection = jc != "-1" && jc.contains("-")
-        if (hasFullCache && (isCompositeSection || !forceRefresh)) {
+        if (hasFullCache) {
             val result = filterFromFullCache(cachedFullPair!!)
-            if (result.second.isNotEmpty() || !forceRefresh) {
-                return@withContext Result.success(result)
-            }
+            return@withContext Result.success(result)
         }
 
         val cacheKey = buildScheduleCacheKey(xn, xq, week, xy, zj, jc, kcmc, kcdm, lsmc, page, rows)
@@ -958,11 +1018,44 @@ val ALL_KNOWN_BUILDINGS = listOf(
             }
             if (list.isNotEmpty()) {
                 prefs.edit().putString("cached_colleges", gson.toJson(list)).apply()
+                return@withContext Result.success(list)
+            }
+            val fallback = deriveCollegesFromLocalSchedule(context)
+            if (fallback.isNotEmpty()) {
+                return@withContext Result.success(fallback)
             }
             Result.success(list)
         } catch (e: Exception) {
             Log.e(TAG, "queryColleges error", e)
-            Result.failure(e)
+            val fallback = deriveCollegesFromLocalSchedule(context)
+            if (fallback.isNotEmpty()) {
+                Result.success(fallback)
+            } else {
+                Result.failure(e)
+            }
+        }
+    }
+
+    private fun deriveCollegesFromLocalSchedule(context: Context): List<String> {
+        return try {
+            val (curXnm, curXqm) = cn.edu.usst.jwgl.util.SemesterHelper.getCurrentSemester()
+            val curYear = curXnm.toIntOrNull() ?: 2026
+            val xn = "$curYear-${curYear + 1}"
+            val xq = if (curXqm == "3") "1" else "2"
+            val courses = getFullSchoolScheduleCached(context, xn, xq)?.second
+                ?: fullScheduleMemoryCache.values.firstOrNull { it.second.isNotEmpty() }?.second
+                ?: return emptyList()
+            val aliasedChildren = COLLEGE_FILTER_ALIASES.flatMap { (parent, children) ->
+                children.filter { it != parent }
+            }.toSet()
+            courses.asSequence()
+                .map { it.xy.trim() }
+                .filter { it.isNotEmpty() && it !in aliasedChildren }
+                .distinct()
+                .sorted()
+                .toList()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
@@ -991,12 +1084,20 @@ val ALL_KNOWN_BUILDINGS = listOf(
         try {
             val targetWeek = if (week > 0) week else 1
             val occupiedMap = mutableMapOf<String, LappCourseItem>()
+            var coursesSource: List<LappCourseItem> = emptyList()
 
             // 1. 优先拉取或读取全校课表全量缓存进行秒级精确匹配
             val fullResult = getOrFetchFullSchoolSchedule(context, xn, xq, forceRefresh)
             val allCourses = fullResult.getOrNull()
+            if (allCourses != null && fullScheduleKey(xn, xq) !in verifiedFullSchedules && allCourses.size < 5000) {
+                return@withContext Result.failure(Exception("当前全校课表完整性未核验，暂不能准确判断空教室；请联网同步"))
+            }
+            if (allCourses != null && allCourses.size >= 5000) {
+                verifiedFullSchedules.add(fullScheduleKey(xn, xq))
+            }
 
-            if (!allCourses.isNullOrEmpty()) {
+            if (allCourses != null) {
+                coursesSource = allCourses
                 val matchedCourses = allCourses.filter { c ->
                     (zj <= 0 || c.zj == zj) &&
                     matchesSection(c, jc) &&
@@ -1025,7 +1126,11 @@ val ALL_KNOWN_BUILDINGS = listOf(
                     return@withContext Result.failure(schedResult.exceptionOrNull() ?: Exception("查询失败"))
                 }
 
-                val (_, courses) = schedResult.getOrNull() ?: Pair(0, emptyList())
+                val (total, courses) = schedResult.getOrNull() ?: Pair(0, emptyList())
+                if (total != courses.size) {
+                    return@withContext Result.failure(Exception("时段课表尚未完整获取，暂不能准确判断空教室"))
+                }
+                coursesSource = courses
                 for (c in courses) {
                     if (c.jsdd.isNotEmpty() && isCourseActiveInWeek(c, targetWeek) && matchesSection(c, jc)) {
                         occupiedMap[c.jsdd] = c
@@ -1034,16 +1139,46 @@ val ALL_KNOWN_BUILDINGS = listOf(
                 }
             }
 
+            // 动态发现全校排课数据中的教室，补充至对应教学楼集合中（CLS-02）
+            val discoveredClassroomsByBuilding = mutableMapOf<String, MutableSet<String>>()
+            for ((bName, rooms) in KNOWN_CLASSROOMS_BY_BUILDING) {
+                discoveredClassroomsByBuilding[bName] = LinkedHashSet(rooms)
+            }
+
+            for (c in coursesSource) {
+                val room = c.jsdd.trim()
+                if (room.isNotBlank()) {
+                    val targetB = when {
+                        room.startsWith("一教") || room.contains("第一教学楼") -> "第一教学楼"
+                        room.startsWith("二教") || room.contains("第二教学楼") -> "第二教学楼"
+                        room.startsWith("三教") || room.contains("第三教学楼") -> "第三教学楼"
+                        room.startsWith("四教") || room.contains("第四教学楼") -> "第四教学楼"
+                        room.startsWith("五教") || room.contains("第五教学楼") -> "第五教学楼"
+                        room.startsWith("六教") || room.contains("第六教学楼") -> "第六教学楼"
+                        room.startsWith("七教") || room.contains("第七教学楼") -> "第七教学楼"
+                        room.startsWith("八教") || room.contains("第八教学楼") -> "第八教学楼"
+                        room.startsWith("基础") || room.contains("基础学院") -> "基础学院教学楼"
+                        room.contains("先进") || room.contains("制造") -> "先进制造大楼"
+                        room.contains("图文") || room.contains("信息") -> "图文信息中心"
+                        room.contains("体育") || room.contains("活动") -> "学生活动中心与体育馆"
+                        else -> null
+                    }
+                    if (targetB != null) {
+                        discoveredClassroomsByBuilding.getOrPut(targetB) { LinkedHashSet() }.add(room)
+                    }
+                }
+            }
+
             // 过滤教学楼
             val targetBuildings = if (building == "全部教学楼" || building.isEmpty()) {
-                KNOWN_CLASSROOMS_BY_BUILDING.keys
+                discoveredClassroomsByBuilding.keys
             } else {
-                KNOWN_CLASSROOMS_BY_BUILDING.keys.filter { it.contains(building) || building.contains(it) }
+                discoveredClassroomsByBuilding.keys.filter { it.contains(building) || building.contains(it) }
             }
 
             val resultList = mutableListOf<FreeClassroomInfo>()
             for (bName in targetBuildings) {
-                val roomList = KNOWN_CLASSROOMS_BY_BUILDING[bName] ?: continue
+                val roomList = discoveredClassroomsByBuilding[bName] ?: continue
                 for (room in roomList) {
                     val occupied = occupiedMap[room] ?: occupiedMap[normalizeClassroomName(room)]
                     if (occupied != null) {
@@ -1069,7 +1204,7 @@ val ALL_KNOWN_BUILDINGS = listOf(
             }
 
             // 按已知教室编号字典顺序升序排列
-            resultList.sortBy { ALL_KNOWN_CLASSROOMS_ORDER[it.name] ?: 9999 }
+            resultList.sortBy { ALL_KNOWN_CLASSROOMS_ORDER[it.name] ?: (10000 + (it.name.hashCode() and 0x7fff)) }
             Result.success(resultList)
         } catch (e: Exception) {
             Log.e(TAG, "queryFreeClassrooms error", e)

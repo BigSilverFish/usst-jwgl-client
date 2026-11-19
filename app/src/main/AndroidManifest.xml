@@ -19,7 +19,16 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -68,21 +77,24 @@
             android:name=".ui.MainActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.wakeup.AddCourseActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.ExcelCleanActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <activity
             android:name=".ui.JwglWebActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <activity
             android:name=".ui.scanner.MlKitScannerActivity"
@@ -91,43 +103,66 @@
             android:theme="@style/Theme.UsstJwgl" />
 
         <activity
+            android:name=".ui.tronclass.RollcallAlertActivity"
+            android:exported="false"
+            android:theme="@style/Theme.UsstJwgl.TransparentDialog"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:showForAllUsers="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.tronclass.TronClassLoginActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.tronclass.ChaoXingLoginActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
         <activity
             android:name=".ui.tronclass.TronClassCourseDetailActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.tronclass.TronClassHomeworkActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.tronclass.TronClassDiscussionActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.tronclass.TronClassExamActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ui.tronclass.TronClassDownloadActivity"
             android:exported="false"
-            android:screenOrientation="portrait" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <activity
             android:name=".ui.tronclass.TronClassVideoPlayerActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+
+        <activity
+            android:name=".ui.pdf.PdfViewerActivity"
+            android:label="PDF 阅览"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
 
         <!-- 15-min Course Reminder Receiver -->
         <receiver
@@ -138,6 +173,15 @@
         <receiver
             android:name=".receiver.TronClassDdlReceiver"
             android:exported="false" />
+
+        <!-- Notification Action Dismiss Receiver -->
+        <receiver
+            android:name=".receiver.NotificationDismissReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="cn.edu.usst.jwgl.action.NOTIFICATION_DISMISS" />
+            </intent-filter>
+        </receiver>
 
         <!-- TronClass Classroom Rollcall Alarm Receiver -->
         <receiver
@@ -167,6 +211,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Today Schedule AppWidget Configuration Activity -->
+        <activity
+            android:name=".widget.TodayScheduleWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.UsstJwgl">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Today Schedule AppWidget Provider -->
         <receiver
             android:name=".widget.TodayScheduleWidgetProvider"
@@ -175,6 +229,9 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="cn.edu.usst.jwgl.widget.ACTION_REFRESH_WIDGET" />
+                <action android:name="cn.edu.usst.jwgl.widget.ACTION_PREV_DAY" />
+                <action android:name="cn.edu.usst.jwgl.widget.ACTION_NEXT_DAY" />
+                <action android:name="cn.edu.usst.jwgl.widget.ACTION_RESET_TODAY" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
@@ -184,11 +241,27 @@
                 android:resource="@xml/today_schedule_widget_info" />
         </receiver>
 
+        <!-- Next Course AppWidget Provider (Focus Card) -->
+        <receiver
+            android:name=".widget.NextCourseWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_next_course_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="cn.edu.usst.jwgl.widget.ACTION_REFRESH_NEXT_COURSE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_course_widget_info" />
+        </receiver>
+
         <!-- Today Schedule AppWidget Service for ListView RemoteViews -->
         <service
             android:name=".widget.TodayScheduleWidgetService"
-            android:permission="android.permission.BIND_REMOTEVIEWS"
-            android:exported="false" />
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

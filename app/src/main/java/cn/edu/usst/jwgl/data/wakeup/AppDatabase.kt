@@ -7,27 +7,73 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import cn.edu.usst.jwgl.data.model.MergedSchoolCourse
 
-class AppDatabase private constructor(context: Context) {
+class AppDatabase private constructor(context: Context, val dbName: String = DATABASE_NAME) {
 
-    private val dbHelper = DatabaseHelper(context.applicationContext)
+    private val dbHelper = DatabaseHelper(context.applicationContext, dbName)
 
     companion object {
         const val LAB_RESERVATION_PREFIX = "[实验预约] "
         private const val DATABASE_NAME = "wakeup.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 4
 
-        @Volatile
-        private var INSTANCE: AppDatabase? = null
+        private val instances = java.util.concurrent.ConcurrentHashMap<String, AppDatabase>()
 
-        fun getDatabase(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: AppDatabase(context).also { INSTANCE = it }
+        fun getDatabaseName(studentId: String? = null): String {
+            val targetStudentId = studentId?.trim()?.takeIf { it.isNotEmpty() } ?: ""
+            return if (targetStudentId.isNotEmpty()) {
+                val safeSid = targetStudentId.replace(Regex("""[^a-zA-Z0-9_-]"""), "")
+                "wakeup_${safeSid}.db"
+            } else {
+                DATABASE_NAME
             }
+        }
+
+        fun getDatabase(context: Context, studentId: String? = null): AppDatabase {
+            val appCtx = context.applicationContext
+            val targetStudentId = studentId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: try {
+                    cn.edu.usst.jwgl.data.local.AuthPreferences.currentStudentId(appCtx)
+                } catch (_: Exception) {
+                    ""
+                }
+
+            val dbName = getDatabaseName(targetStudentId)
+
+            return instances.computeIfAbsent(dbName) {
+                // 仅当老版本单账号数据库迁移，且目标学号确实为老数据主人时才可单次平滑迁移，严禁无差别复制给其他新账号
+                if (dbName != DATABASE_NAME && targetStudentId.isNotEmpty()) {
+                    try {
+                        val newDbFile = appCtx.getDatabasePath(dbName)
+                        val legacyDbFile = appCtx.getDatabasePath(DATABASE_NAME)
+                        val legacyOwner = try {
+                            val authPrefs = appCtx.getSharedPreferences("usst_jwgl_auth", Context.MODE_PRIVATE)
+                            authPrefs.getString("auth_student_id", null) ?: authPrefs.getString("student_id", null)
+                        } catch (_: Exception) { null }
+                        val migrationPrefs = appCtx.getSharedPreferences("wakeup_migration", Context.MODE_PRIVATE)
+                        val hasMigrated = migrationPrefs.getBoolean("has_migrated_legacy_db", false)
+
+                        if (!hasMigrated && !newDbFile.exists() && legacyDbFile.exists() && legacyDbFile.length() > 0 && legacyOwner == targetStudentId) {
+                            legacyDbFile.copyTo(newDbFile, overwrite = false)
+                            migrationPrefs.edit().putBoolean("has_migrated_legacy_db", true).apply()
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.w("AppDatabase", "Failed to migrate legacy wakeup.db to $dbName", e)
+                    }
+                }
+                AppDatabase(appCtx, dbName)
+            }
+        }
+
+        fun closeAll() {
+            instances.values.forEach {
+                try { it.dbHelper.close() } catch (_: Exception) {}
+            }
+            instances.clear()
         }
     }
 
-    private class DatabaseHelper(context: Context) :
-        SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+    private class DatabaseHelper(context: Context, databaseName: String) :
+        SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION) {
 
         override fun onConfigure(db: SQLiteDatabase) {
             super.onConfigure(db)
@@ -91,6 +137,9 @@ class AppDatabase private constructor(context: Context) {
                     courseName TEXT NOT NULL,
                     color TEXT NOT NULL,
                     tableId INTEGER NOT NULL,
+                    isLocked INTEGER NOT NULL DEFAULT 0,
+                    classCode TEXT NOT NULL DEFAULT '',
+                    examType TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (id, tableId),
                     FOREIGN KEY (tableId) REFERENCES TableBean (id) ON DELETE CASCADE ON UPDATE CASCADE
                 )
@@ -205,6 +254,36 @@ class AppDatabase private constructor(context: Context) {
                     db.insert("TimeDetailBean", null, cv)
                 }
                 db.execSQL("UPDATE TableBean SET maxWeek = 20 WHERE maxWeek = 25;")
+            }
+            if (oldVersion < 3) {
+                try {
+                    db.execSQL("ALTER TABLE CourseBaseBean ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0;")
+                } catch (_: Exception) {
+                    // Column might already exist
+                }
+            }
+            if (oldVersion < 4) {
+                try {
+                    db.execSQL("ALTER TABLE CourseBaseBean ADD COLUMN classCode TEXT NOT NULL DEFAULT '';")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE CourseBaseBean ADD COLUMN examType TEXT NOT NULL DEFAULT '';")
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun clearAllScheduleData() {
+        synchronized(this) {
+            val db = dbHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete("CourseDetailBean", null, null)
+                db.delete("CourseBaseBean", null, null)
+                db.delete("TableBean", null, null)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
         }
     }
@@ -393,11 +472,13 @@ class AppDatabase private constructor(context: Context) {
         val table = tableDao.getTableById(tableId) ?: tableDao.getDefaultTable()
         val nextId = courseBaseDao.getLastIdOfTable(table.id) + 1
         val color = CourseUtils.getColorHex(nextId - 1)
+        val classCode = mergedCourse.bjmc.ifBlank { mergedCourse.bjdm }.ifBlank { mergedCourse.kcdm }
         val baseBean = CourseBaseBean(
             id = nextId,
             courseName = mergedCourse.kcmc.ifBlank { "未命名课程" },
             color = color,
-            tableId = table.id
+            tableId = table.id,
+            classCode = classCode
         )
         courseBaseDao.insertCourseBase(baseBean)
 
@@ -768,6 +849,9 @@ class AppDatabase private constructor(context: Context) {
                 put("courseName", course.courseName)
                 put("color", course.color)
                 put("tableId", course.tableId)
+                put("isLocked", if (course.isLocked) 1 else 0)
+                put("classCode", course.classCode)
+                put("examType", course.examType)
             }
             db.insertWithOnConflict(
                 "CourseBaseBean",
@@ -783,12 +867,29 @@ class AppDatabase private constructor(context: Context) {
             val cv = ContentValues().apply {
                 put("courseName", course.courseName)
                 put("color", course.color)
+                put("isLocked", if (course.isLocked) 1 else 0)
+                put("classCode", course.classCode)
+                put("examType", course.examType)
             }
             db.update(
                 "CourseBaseBean",
                 cv,
                 "id = ? AND tableId = ?",
                 arrayOf(course.id.toString(), course.tableId.toString())
+            )
+        }
+
+        @Synchronized
+        fun setCourseLocked(id: Int, tableId: Int, isLocked: Boolean) {
+            val db = dbHelper.writableDatabase
+            val cv = ContentValues().apply {
+                put("isLocked", if (isLocked) 1 else 0)
+            }
+            db.update(
+                "CourseBaseBean",
+                cv,
+                "id = ? AND tableId = ?",
+                arrayOf(id.toString(), tableId.toString())
             )
         }
 
@@ -821,14 +922,45 @@ class AppDatabase private constructor(context: Context) {
             )
             return cursor.use {
                 if (it.moveToFirst()) {
-                    CourseBaseBean(
-                        id = it.getInt(it.getColumnIndexOrThrow("id")),
-                        courseName = it.getString(it.getColumnIndexOrThrow("courseName")),
-                        color = it.getString(it.getColumnIndexOrThrow("color")),
-                        tableId = it.getInt(it.getColumnIndexOrThrow("tableId"))
-                    )
+                    cursorToCourseBaseBean(it)
                 } else null
             }
+        }
+
+        private fun cursorToCourseBaseBean(c: Cursor): CourseBaseBean {
+            val lockedIdx = c.getColumnIndex("isLocked")
+            val classIdx = c.getColumnIndex("classCode")
+            val examIdx = c.getColumnIndex("examType")
+            return CourseBaseBean(
+                id = c.getInt(c.getColumnIndexOrThrow("id")),
+                courseName = c.getString(c.getColumnIndexOrThrow("courseName")),
+                color = c.getString(c.getColumnIndexOrThrow("color")),
+                tableId = c.getInt(c.getColumnIndexOrThrow("tableId")),
+                isLocked = if (lockedIdx >= 0) c.getInt(lockedIdx) == 1 else false,
+                classCode = if (classIdx >= 0) c.getString(classIdx).orEmpty() else "",
+                examType = if (examIdx >= 0) c.getString(examIdx).orEmpty() else ""
+            )
+        }
+
+        @Synchronized
+        fun getCourseBasesOfTable(tableId: Int): List<CourseBaseBean> {
+            val list = mutableListOf<CourseBaseBean>()
+            val db = dbHelper.readableDatabase
+            val cursor = db.query(
+                "CourseBaseBean",
+                null,
+                "tableId = ?",
+                arrayOf(tableId.toString()),
+                null,
+                null,
+                "id ASC"
+            )
+            cursor.use {
+                while (it.moveToNext()) {
+                    list.add(cursorToCourseBaseBean(it))
+                }
+            }
+            return list
         }
 
         @Synchronized
@@ -850,7 +982,8 @@ class AppDatabase private constructor(context: Context) {
             val cursor = db.rawQuery(
                 """
                 SELECT b.id, b.courseName, d.day, d.room, d.teacher, d.startNode, d.step,
-                       d.startWeek, d.endWeek, d.type, b.color, b.tableId
+                       d.startWeek, d.endWeek, d.type, b.color, b.tableId, b.isLocked,
+                       b.classCode, b.examType
                 FROM CourseBaseBean b
                 INNER JOIN CourseDetailBean d ON b.id = d.id AND b.tableId = d.tableId
                 WHERE b.tableId = ?
@@ -873,7 +1006,8 @@ class AppDatabase private constructor(context: Context) {
             val cursor = db.rawQuery(
                 """
                 SELECT b.id, b.courseName, d.day, d.room, d.teacher, d.startNode, d.step,
-                       d.startWeek, d.endWeek, d.type, b.color, b.tableId
+                       d.startWeek, d.endWeek, d.type, b.color, b.tableId, b.isLocked,
+                       b.classCode, b.examType
                 FROM CourseBaseBean b
                 INNER JOIN CourseDetailBean d ON b.id = d.id AND b.tableId = d.tableId
                 WHERE d.day = ? AND b.tableId = ?
@@ -896,7 +1030,8 @@ class AppDatabase private constructor(context: Context) {
             val cursor = db.rawQuery(
                 """
                 SELECT b.id, b.courseName, d.day, d.room, d.teacher, d.startNode, d.step,
-                       d.startWeek, d.endWeek, d.type, b.color, b.tableId
+                       d.startWeek, d.endWeek, d.type, b.color, b.tableId, b.isLocked,
+                       b.classCode, b.examType
                 FROM CourseBaseBean b
                 INNER JOIN CourseDetailBean d ON b.id = d.id AND b.tableId = d.tableId
                 WHERE d.day = ? AND b.tableId = ? AND d.startWeek <= ? AND d.endWeek >= ?
@@ -914,6 +1049,9 @@ class AppDatabase private constructor(context: Context) {
         }
 
         private fun cursorToCourseBean(c: Cursor): CourseBean {
+            val isLocked = if (c.columnCount > 12) (c.getInt(12) == 1) else false
+            val classCode = if (c.columnCount > 13) c.getString(13).orEmpty() else ""
+            val examType = if (c.columnCount > 14) c.getString(14).orEmpty() else ""
             return CourseBean(
                 id = c.getInt(0),
                 courseName = c.getString(1),
@@ -926,7 +1064,10 @@ class AppDatabase private constructor(context: Context) {
                 endWeek = c.getInt(8),
                 type = c.getInt(9),
                 color = c.getString(10),
-                tableId = c.getInt(11)
+                tableId = c.getInt(11),
+                isLocked = isLocked,
+                classCode = classCode,
+                examType = examType
             )
         }
     }

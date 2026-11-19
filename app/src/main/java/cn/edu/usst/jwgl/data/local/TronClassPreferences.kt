@@ -24,7 +24,7 @@ class TronClassPreferences(private val context: Context) {
     private fun getAccountPrefix(studentId: String? = null): String {
         val sid = if (!studentId.isNullOrBlank()) studentId else {
             try {
-                AuthPreferences(context).getStudentId()
+                AuthPreferences.currentStudentId(context)
             } catch (_: Exception) {
                 ""
             }
@@ -33,33 +33,48 @@ class TronClassPreferences(private val context: Context) {
     }
 
     private fun migratePlaintextTokensIfNeeded() {
-        if (prefs.contains(KEY_SESSION_ID) || prefs.contains(KEY_REFRESH_TOKEN)) {
-            val oldSessionId = prefs.getString(KEY_SESSION_ID, null)
-            val oldRefreshToken = prefs.getString(KEY_REFRESH_TOKEN, null)
-            val oldUserId = prefs.getLong(KEY_USER_ID, 0L)
-            val oldUserName = prefs.getString(KEY_USER_NAME, null)
-            val oldUserNo = prefs.getString(KEY_USER_NO, null)
-            val oldUserEmail = prefs.getString(KEY_USER_EMAIL, null)
+        val legacyUserNo = prefs.getString(KEY_USER_NO, null) ?: securePrefs.getString(KEY_USER_NO, null)
+        val legacySessionId = prefs.getString(KEY_SESSION_ID, null) ?: securePrefs.getString(KEY_SESSION_ID, null)
 
-            val prefix = getAccountPrefix(oldUserNo)
+        if (!legacySessionId.isNullOrBlank()) {
+            val targetStudentId = legacyUserNo?.takeIf { it.isNotBlank() }
+                ?: try { AuthPreferences.currentStudentId(context) } catch (_: Exception) { "" }
 
+            if (targetStudentId.isNotBlank()) {
+                val prefix = getAccountPrefix(targetStudentId)
+                val oldRefreshToken = prefs.getString(KEY_REFRESH_TOKEN, null) ?: securePrefs.getString(KEY_REFRESH_TOKEN, null)
+                val oldUserId = prefs.getLong(KEY_USER_ID, 0L).let { if (it > 0) it else securePrefs.getLong(KEY_USER_ID, 0L) }
+                val oldUserName = prefs.getString(KEY_USER_NAME, null) ?: securePrefs.getString(KEY_USER_NAME, null)
+                val oldUserEmail = prefs.getString(KEY_USER_EMAIL, null) ?: securePrefs.getString(KEY_USER_EMAIL, null)
+
+                securePrefs.edit().apply {
+                    putString(prefix + KEY_SESSION_ID, legacySessionId)
+                    if (!oldRefreshToken.isNullOrBlank()) putString(prefix + KEY_REFRESH_TOKEN, oldRefreshToken)
+                    if (oldUserId > 0) putLong(prefix + KEY_USER_ID, oldUserId)
+                    if (!oldUserName.isNullOrBlank()) putString(prefix + KEY_USER_NAME, oldUserName)
+                    if (!legacyUserNo.isNullOrBlank()) putString(prefix + KEY_USER_NO, legacyUserNo)
+                    if (!oldUserEmail.isNullOrBlank()) putString(prefix + KEY_USER_EMAIL, oldUserEmail)
+                }.apply()
+            }
+
+            // 彻底抹除全局无前缀遗留，防止跨账号读取污染
             securePrefs.edit().apply {
-                if (!oldSessionId.isNullOrBlank()) putString(prefix + KEY_SESSION_ID, oldSessionId)
-                if (!oldRefreshToken.isNullOrBlank()) putString(prefix + KEY_REFRESH_TOKEN, oldRefreshToken)
-                if (oldUserId > 0) putLong(prefix + KEY_USER_ID, oldUserId)
-                if (!oldUserName.isNullOrBlank()) putString(prefix + KEY_USER_NAME, oldUserName)
-                if (!oldUserNo.isNullOrBlank()) putString(prefix + KEY_USER_NO, oldUserNo)
-                if (!oldUserEmail.isNullOrBlank()) putString(prefix + KEY_USER_EMAIL, oldUserEmail)
+                remove(KEY_SESSION_ID)
+                remove(KEY_REFRESH_TOKEN)
+                remove(KEY_USER_ID)
+                remove(KEY_USER_NAME)
+                remove(KEY_USER_NO)
+                remove(KEY_USER_EMAIL)
             }.apply()
 
-            prefs.edit()
-                .remove(KEY_SESSION_ID)
-                .remove(KEY_REFRESH_TOKEN)
-                .remove(KEY_USER_ID)
-                .remove(KEY_USER_NAME)
-                .remove(KEY_USER_NO)
-                .remove(KEY_USER_EMAIL)
-                .apply()
+            prefs.edit().apply {
+                remove(KEY_SESSION_ID)
+                remove(KEY_REFRESH_TOKEN)
+                remove(KEY_USER_ID)
+                remove(KEY_USER_NAME)
+                remove(KEY_USER_NO)
+                remove(KEY_USER_EMAIL)
+            }.apply()
         }
     }
 
@@ -81,7 +96,11 @@ class TronClassPreferences(private val context: Context) {
         private const val KEY_DDL_URGENT_ENABLED = "tc_ddl_urgent_enabled"
         private const val KEY_DDL_URGENT_HOURS = "tc_ddl_urgent_hours"
         private const val KEY_ROLLCALL_MONITOR_ENABLED = "tc_rollcall_monitor_enabled"
+        private const val KEY_ROLLCALL_POPUP_ENABLED = "tc_rollcall_popup_enabled"
         private const val KEY_ROLLCALL_HANDLED_IDS = "tc_rollcall_handled_ids"
+        private const val KEY_CUSTOM_SEMESTERS = "tc_custom_semesters"
+        private const val KEY_MANUAL_COURSE_BINDINGS = "tc_manual_course_bindings"
+        private const val KEY_UNBOUND_COURSE_PAIRS = "tc_unbound_course_pairs"
 
         private val volatileMemoryFallback = InMemorySharedPreferences()
 
@@ -90,6 +109,7 @@ class TronClassPreferences(private val context: Context) {
 
         @Volatile
         private var defaultInstance: TronClassPreferences? = null
+        private val learningSnapshots = mutableMapOf<String, Pair<List<*>, String>>()
 
         fun getInstance(context: Context): TronClassPreferences {
             return defaultInstance ?: synchronized(this) {
@@ -175,16 +195,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getSessionId(studentId: String? = null): String? {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_SESSION_ID
-        var sid = securePrefs.getString(key, null)
-        if (sid.isNullOrBlank() && prefix.isNotEmpty()) {
-            // 兼容老版本未分桶的 Key
-            sid = securePrefs.getString(KEY_SESSION_ID, null)
-            if (!sid.isNullOrBlank()) {
-                securePrefs.edit().putString(key, sid).apply()
-            }
-        }
-        return sid
+        return securePrefs.getString(prefix + KEY_SESSION_ID, null)
     }
 
     fun setSessionId(sessionId: String?, studentId: String? = null) {
@@ -194,15 +205,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getRefreshToken(studentId: String? = null): String? {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_REFRESH_TOKEN
-        var token = securePrefs.getString(key, null)
-        if (token.isNullOrBlank() && prefix.isNotEmpty()) {
-            token = securePrefs.getString(KEY_REFRESH_TOKEN, null)
-            if (!token.isNullOrBlank()) {
-                securePrefs.edit().putString(key, token).apply()
-            }
-        }
-        return token
+        return securePrefs.getString(prefix + KEY_REFRESH_TOKEN, null)
     }
 
     fun setRefreshToken(token: String?, studentId: String? = null) {
@@ -212,16 +215,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getUserId(studentId: String? = null): Long {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_USER_ID
-        val uid = securePrefs.getLong(key, 0L)
-        if (uid <= 0L && prefix.isNotEmpty()) {
-            val legacy = securePrefs.getLong(KEY_USER_ID, 0L)
-            if (legacy > 0L) {
-                securePrefs.edit().putLong(key, legacy).apply()
-                return legacy
-            }
-        }
-        return uid
+        return securePrefs.getLong(prefix + KEY_USER_ID, 0L)
     }
 
     fun setUserId(userId: Long, studentId: String? = null) {
@@ -231,15 +225,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getUserName(studentId: String? = null): String? {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_USER_NAME
-        var name = securePrefs.getString(key, null)
-        if (name.isNullOrBlank() && prefix.isNotEmpty()) {
-            name = securePrefs.getString(KEY_USER_NAME, null)
-            if (!name.isNullOrBlank()) {
-                securePrefs.edit().putString(key, name).apply()
-            }
-        }
-        return name
+        return securePrefs.getString(prefix + KEY_USER_NAME, null)
     }
 
     fun setUserName(name: String?, studentId: String? = null) {
@@ -249,15 +235,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getUserNo(studentId: String? = null): String? {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_USER_NO
-        var userNo = securePrefs.getString(key, null)
-        if (userNo.isNullOrBlank() && prefix.isNotEmpty()) {
-            userNo = securePrefs.getString(KEY_USER_NO, null)
-            if (!userNo.isNullOrBlank()) {
-                securePrefs.edit().putString(key, userNo).apply()
-            }
-        }
-        return userNo
+        return securePrefs.getString(prefix + KEY_USER_NO, null)
     }
 
     fun setUserNo(userNo: String?, studentId: String? = null) {
@@ -267,15 +245,7 @@ class TronClassPreferences(private val context: Context) {
 
     fun getUserEmail(studentId: String? = null): String? {
         val prefix = getAccountPrefix(studentId)
-        val key = prefix + KEY_USER_EMAIL
-        var email = securePrefs.getString(key, null)
-        if (email.isNullOrBlank() && prefix.isNotEmpty()) {
-            email = securePrefs.getString(KEY_USER_EMAIL, null)
-            if (!email.isNullOrBlank()) {
-                securePrefs.edit().putString(key, email).apply()
-            }
-        }
-        return email
+        return securePrefs.getString(prefix + KEY_USER_EMAIL, null)
     }
 
     fun setUserEmail(email: String?, studentId: String? = null) {
@@ -284,7 +254,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     /**
-     * 获取或生成本地客户端设备标识 (deviceId)。
+     * 获取或生成本机设备标识 (deviceId)。
      */
     fun getDeviceId(studentId: String? = null): String {
         val prefix = getAccountPrefix(studentId)
@@ -328,6 +298,8 @@ class TronClassPreferences(private val context: Context) {
 
     fun clearSession(studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
+        val curId = try { AuthPreferences.currentStudentId(context) } catch (_: Exception) { "" }
+        val isCurrentOrEmpty = prefix.isEmpty() || (studentId == null || studentId == curId)
         securePrefs.edit().apply {
             remove(prefix + KEY_SESSION_ID)
             remove(prefix + KEY_REFRESH_TOKEN)
@@ -335,7 +307,7 @@ class TronClassPreferences(private val context: Context) {
             remove(prefix + KEY_USER_NAME)
             remove(prefix + KEY_USER_NO)
             remove(prefix + KEY_USER_EMAIL)
-            if (prefix.isEmpty()) {
+            if (isCurrentOrEmpty) {
                 remove(KEY_SESSION_ID)
                 remove(KEY_REFRESH_TOKEN)
                 remove(KEY_USER_ID)
@@ -354,7 +326,7 @@ class TronClassPreferences(private val context: Context) {
             remove(prefix + KEY_USER_EMAIL)
             remove(prefix + KEY_CACHED_TODOS)
             remove(prefix + KEY_CACHED_COURSES)
-            if (prefix.isEmpty()) {
+            if (isCurrentOrEmpty) {
                 remove(KEY_SESSION_ID)
                 remove(KEY_REFRESH_TOKEN)
                 remove(KEY_USER_ID)
@@ -374,37 +346,65 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun saveCachedTodos(todos: List<TronClassTodo>, studentId: String? = null) {
-        val prefix = getAccountPrefix(studentId)
-        val json = gson.toJson(todos)
-        prefs.edit().putString(prefix + KEY_CACHED_TODOS, json).apply()
+        saveLearningCache(KEY_CACHED_TODOS, todos.toList(), studentId)
     }
 
     fun getCachedTodos(studentId: String? = null): List<TronClassTodo> {
-        val prefix = getAccountPrefix(studentId)
-        val json = prefs.getString(prefix + KEY_CACHED_TODOS, null) ?: prefs.getString(KEY_CACHED_TODOS, null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<TronClassTodo>>() {}.type
-            gson.fromJson(json, type) ?: emptyList()
-        } catch (e: Exception) {
-            emptyList()
-        }
+        return getLearningCache(KEY_CACHED_TODOS, studentId, object : TypeToken<List<TronClassTodo>>() {})
     }
 
     fun saveCachedCourses(courses: List<TronClassCourse>, studentId: String? = null) {
-        val prefix = getAccountPrefix(studentId)
-        val json = gson.toJson(courses)
-        prefs.edit().putString(prefix + KEY_CACHED_COURSES, json).apply()
+        saveLearningCache(KEY_CACHED_COURSES, courses.map { it.copy(instructors = it.instructors?.toList().orEmpty()) }, studentId)
     }
 
     fun getCachedCourses(studentId: String? = null): List<TronClassCourse> {
-        val prefix = getAccountPrefix(studentId)
-        val json = prefs.getString(prefix + KEY_CACHED_COURSES, null) ?: prefs.getString(KEY_CACHED_COURSES, null) ?: return emptyList()
-        return try {
-            val type = object : TypeToken<List<TronClassCourse>>() {}.type
-            gson.fromJson(json, type) ?: emptyList()
-        } catch (e: Exception) {
+        return getLearningCache(KEY_CACHED_COURSES, studentId, object : TypeToken<List<TronClassCourse>>() {})
+    }
+
+    private fun <T> getLearningCache(resource: String, studentId: String?, type: TypeToken<List<T>>): List<T> = synchronized(learningSnapshots) {
+        val key = getAccountPrefix(studentId) + resource
+        val json = prefs.getString(key, null) ?: return@synchronized emptyList()
+        learningSnapshots[key]?.takeIf { it.second == json }?.let {
+            @Suppress("UNCHECKED_CAST")
+            return@synchronized it.first as List<T>
+        }
+        try {
+            val value: List<T> = gson.fromJson(json, type.type) ?: emptyList()
+            learningSnapshots[key] = value to json
+            value
+        } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun saveLearningCache(resource: String, value: List<*>, studentId: String?) = synchronized(learningSnapshots) {
+        val key = getAccountPrefix(studentId) + resource
+        val previous = learningSnapshots[key]
+        val stored = prefs.getString(key, null)
+        val json = if (previous != null && previous.first == value && previous.second == stored) previous.second else gson.toJson(value)
+        val editor = prefs.edit().putLong(key + "_time", System.currentTimeMillis())
+        if (stored != json) editor.putString(key, json)
+        editor.apply()
+        learningSnapshots[key] = value to json
+    }
+
+    fun getTodosCacheTime(): Long = prefs.getLong(getAccountPrefix() + KEY_CACHED_TODOS + "_time", 0L)
+    fun getCoursesCacheTime(): Long = prefs.getLong(getAccountPrefix() + KEY_CACHED_COURSES + "_time", 0L)
+
+    private fun isLearningCacheKey(key: String): Boolean = listOf(KEY_CACHED_TODOS, KEY_CACHED_COURSES)
+        .any { key.endsWith(it) || key.endsWith(it + "_time") }
+
+    fun getLearningCacheSize(): Long = prefs.all.filterKeys(::isLearningCacheKey).values.sumOf {
+        (it as? String)?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 8L
+    }
+
+    fun getLearningCacheCount(): Int = prefs.all.keys.count { isLearningCacheKey(it) && !it.endsWith("_time") }
+
+    fun clearLearningCache() = synchronized(learningSnapshots) {
+        val editor = prefs.edit()
+        prefs.all.keys.filter(::isLearningCacheKey).forEach(editor::remove)
+        editor.apply()
+        learningSnapshots.clear()
     }
 
     fun isDdlReminder24hEnabled(): Boolean = prefs.getBoolean(KEY_DDL_24H_ENABLED, true)
@@ -435,6 +435,15 @@ class TronClassPreferences(private val context: Context) {
 
     fun setRollcallMonitorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ROLLCALL_MONITOR_ENABLED, enabled).apply()
+    }
+
+    /**
+     * 发现课堂签到时直接全屏/桌面弹窗强提醒（配合系统 Full-Screen Intent 及悬浮弹窗）
+     */
+    fun isRollcallPopupEnabled(): Boolean = prefs.getBoolean(KEY_ROLLCALL_POPUP_ENABLED, true)
+
+    fun setRollcallPopupEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ROLLCALL_POPUP_ENABLED, enabled).apply()
     }
 
     /**
@@ -472,5 +481,138 @@ class TronClassPreferences(private val context: Context) {
         }
         newSet.add("$rollcallId:$now")
         prefs.edit().putStringSet(KEY_ROLLCALL_HANDLED_IDS, newSet).apply()
+    }
+
+    /**
+     * 双平台融合模式开关（默认为 true）
+     */
+    fun isDualPlatformModeEnabled(): Boolean {
+        return prefs.getBoolean("tc_dual_platform_mode_enabled", true)
+    }
+
+    fun setDualPlatformModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("tc_dual_platform_mode_enabled", enabled).apply()
+    }
+
+    /**
+     * 获取指定畅课课程的手动设置学期
+     */
+    fun getCustomSemester(courseId: String, studentId: String? = null): String? {
+        return getAllCustomSemesters(studentId)[courseId]
+    }
+
+    /**
+     * 手动为畅课课程设置归属学期 (传 null 或空表示恢复默认)
+     */
+    fun setCustomSemester(courseId: String, semesterCode: String?, studentId: String? = null) {
+        val prefix = getAccountPrefix(studentId)
+        val all = getAllCustomSemesters(studentId).toMutableMap()
+        if (semesterCode.isNullOrBlank()) {
+            all.remove(courseId)
+        } else {
+            all[courseId] = semesterCode.trim()
+        }
+        try {
+            val json = gson.toJson(all)
+            prefs.edit().putString(prefix + KEY_CUSTOM_SEMESTERS, json).apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "setCustomSemester error", e)
+        }
+    }
+
+    /**
+     * 获取所有手动设置学期的畅课课程字典 (courseId -> semesterCode)
+     */
+    fun getAllCustomSemesters(studentId: String? = null): Map<String, String> {
+        val prefix = getAccountPrefix(studentId)
+        val json = prefs.getString(prefix + KEY_CUSTOM_SEMESTERS, null)
+            ?: return emptyMap()
+        return try {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            gson.fromJson(json, type) ?: emptyMap()
+        } catch (e: Exception) {
+            Log.e(TAG, "getAllCustomSemesters error", e)
+            emptyMap()
+        }
+    }
+
+    /**
+     * 手动绑定畅课与超星课程 (tcCourseId -> cxCourseId/key)
+     */
+    fun bindCourses(tcCourseId: String, cxCourseId: String, studentId: String? = null) {
+        val prefix = getAccountPrefix(studentId)
+        val bindings = getAllManualBindings(studentId).toMutableMap()
+        bindings[tcCourseId] = cxCourseId
+
+        // 同时解除可能的黑名单屏蔽
+        val unbounds = getUnboundPairs(studentId).toMutableSet()
+        unbounds.remove("${tcCourseId}_${cxCourseId}")
+        unbounds.remove(tcCourseId)
+        unbounds.removeAll { it.startsWith("${tcCourseId}_") }
+
+        try {
+            val json = gson.toJson(bindings)
+            prefs.edit()
+                .putString(prefix + KEY_MANUAL_COURSE_BINDINGS, json)
+                .putStringSet(prefix + KEY_UNBOUND_COURSE_PAIRS, unbounds)
+                .apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "bindCourses error", e)
+        }
+    }
+
+    /**
+     * 手动解除两门课程的融合关联 (并记录黑名单，防止再次被算法自动融合)
+     */
+    fun unbindCourses(tcCourseId: String, cxCourseId: String? = null, cxClassId: String? = null, studentId: String? = null) {
+        val prefix = getAccountPrefix(studentId)
+        val bindings = getAllManualBindings(studentId).toMutableMap()
+        val targetCx = cxCourseId?.ifBlank { null } ?: bindings[tcCourseId]
+        bindings.remove(tcCourseId)
+
+        val unbounds = getUnboundPairs(studentId).toMutableSet()
+        if (!targetCx.isNullOrBlank()) {
+            unbounds.add("${tcCourseId}_${targetCx}")
+            if (!cxClassId.isNullOrBlank()) {
+                unbounds.add("${tcCourseId}_${targetCx}_${cxClassId}")
+            }
+        } else {
+            unbounds.add(tcCourseId)
+        }
+
+        try {
+            val json = gson.toJson(bindings)
+            prefs.edit()
+                .putString(prefix + KEY_MANUAL_COURSE_BINDINGS, json)
+                .putStringSet(prefix + KEY_UNBOUND_COURSE_PAIRS, unbounds)
+                .apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "unbindCourses error", e)
+        }
+    }
+
+    /**
+     * 获取所有手动配对字典 (tcCourseId -> cxCourseId/key)
+     */
+    fun getAllManualBindings(studentId: String? = null): Map<String, String> {
+        val prefix = getAccountPrefix(studentId)
+        val json = prefs.getString(prefix + KEY_MANUAL_COURSE_BINDINGS, null)
+            ?: return emptyMap()
+        return try {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            gson.fromJson(json, type) ?: emptyMap()
+        } catch (e: Exception) {
+            Log.e(TAG, "getAllManualBindings error", e)
+            emptyMap()
+        }
+    }
+
+    /**
+     * 获取用户手动拆散的黑名单集合 ("${tcCourseId}_${cxCourseId}")
+     */
+    fun getUnboundPairs(studentId: String? = null): Set<String> {
+        val prefix = getAccountPrefix(studentId)
+        return prefs.getStringSet(prefix + KEY_UNBOUND_COURSE_PAIRS, emptySet())
+            ?: emptySet()
     }
 }

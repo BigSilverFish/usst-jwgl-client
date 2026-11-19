@@ -10,6 +10,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import com.google.gson.Gson
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -21,9 +22,12 @@ object JwglClient {
     private const val PROFILE_URL = "https://jwgl.usst.edu.cn/jwglxt/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801"
     private const val QUICK_INFO_URL = "https://jwgl.usst.edu.cn/jwglxt/xtgl/index_cxYhxxIndex.html?xt=jw&localeKey=zh_CN&gnmkdm=index"
     private const val GRADE_URL = "https://jwgl.usst.edu.cn/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query"
-    private const val TIMETABLE_URL = "https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151"
+    private const val TIMETABLE_URL = "https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html"
+    private const val FAST_TIMETABLE_URL = "https://jwgl.usst.edu.cn/jwglxt/design/funcData_cxFuncDataList.html?func_widget_guid=9E9DD19148A270AFE0550113465EF1CF"
+    private const val FAST_TIMETABLE_REFERER = "https://jwgl.usst.edu.cn/jwglxt/design/viewFunc_cxDesignFuncPageIndex.html?gnmkdm=N255077&layout=default"
     private const val EXAM_URL = "https://jwgl.usst.edu.cn/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105"
 
+    private val gson = Gson()
     private val cookieJar = MemoryCookieJar()
 
     // Deterministic redirect handler for CAS SSO multi-domain chains
@@ -356,7 +360,8 @@ object JwglClient {
         val studentCategory = extractFieldValue("学生类别")
         val phone = extractFieldValue("手机号码")
 
-        Log.d(TAG, "Extracted from PROFILE_URL: name=$name, id=$studentId, college=$college, major=$major, class=$className, grade=$grade")
+        val maskedId = if (studentId.length > 4) studentId.take(3) + "****" + studentId.takeLast(2) else studentId
+        Log.d(TAG, "Extracted profile from PROFILE_URL: id=$maskedId, college=$college, major=$major")
 
         // If primary profile is incomplete, complement with quick dashboard info
         if (name.isEmpty() || college.isEmpty()) {
@@ -452,11 +457,6 @@ object JwglClient {
             val itemsArray = json.optJSONArray("items") ?: org.json.JSONArray()
 
             val allCourses = mutableListOf<cn.edu.usst.jwgl.data.model.CourseGrade>()
-            var totalCredit = 0.0
-            var totalScoreWeighted = 0.0
-            var totalGpaWeighted = 0.0
-            var validScoreCredits = 0.0
-
             val semesterGroups = linkedMapOf<String, MutableList<cn.edu.usst.jwgl.data.model.CourseGrade>>()
 
             for (i in 0 until itemsArray.length()) {
@@ -464,6 +464,7 @@ object JwglClient {
                 val courseName = item.optString("kcmc", "")
                 val courseId = item.optString("kch", "")
                 val examType = item.optString("khfsmc", "").trim()
+                val ksxz = item.optString("ksxz", item.optString("ksxzmc", "")).trim()
                 val credit = item.optString("xf", "0").toDoubleOrNull() ?: 0.0
                 val regularScore = item.optString("pscj", "")
                 val regularRatio = item.optString("psbl", "")
@@ -479,14 +480,6 @@ object JwglClient {
                     "其他学期"
                 }
 
-                val scoreVal = overallScore.toDoubleOrNull() ?: 0.0
-                totalCredit += credit
-                if (credit > 0.0) {
-                    totalScoreWeighted += scoreVal * credit
-                    totalGpaWeighted += gpa * credit
-                    validScoreCredits += credit
-                }
-
                 val courseGrade = cn.edu.usst.jwgl.data.model.CourseGrade(
                     courseId = courseId,
                     courseName = courseName,
@@ -500,7 +493,8 @@ object JwglClient {
                     yearName = yearName,
                     semesterName = semesterName,
                     semesterTitle = semTitle,
-                    examType = examType
+                    examType = examType,
+                    ksxz = ksxz
                 )
                 allCourses.add(courseGrade)
 
@@ -508,8 +502,7 @@ object JwglClient {
                 semList.add(courseGrade)
             }
 
-            val cumulativeWeightedScore = if (validScoreCredits > 0) totalScoreWeighted / validScoreCredits else 0.0
-            val cumulativeGpa = if (validScoreCredits > 0) totalGpaWeighted / validScoreCredits else 0.0
+            val (totalCredit, cumulativeWeightedScore, cumulativeGpa) = calculateCumulativeGrades(allCourses)
 
             val semesterSummaries = semesterGroups.map { (semTitle, courses) ->
                 var semCredits = 0.0
@@ -531,7 +524,24 @@ object JwglClient {
                     weightedGpa = semAvgGpa,
                     courses = courses
                 )
-            }.sortedByDescending { it.semesterTitle }
+            }.sortedWith { a, b ->
+                // 按学年数值与学期序号数值精确降序排序，杜绝纯中文字符串字典序导致的跨年或短学期排序错乱（AC-GRD-04-1）
+                val semA = cn.edu.usst.jwgl.util.SemesterHelper.parseSemesterFromTableName(a.semesterTitle)
+                val semB = cn.edu.usst.jwgl.util.SemesterHelper.parseSemesterFromTableName(b.semesterTitle)
+                if (semA != null && semB != null) {
+                    val yearA = semA.first.toIntOrNull() ?: 0
+                    val yearB = semB.first.toIntOrNull() ?: 0
+                    if (yearA != yearB) {
+                        yearB.compareTo(yearA)
+                    } else {
+                        val termA = when (semA.second) { "3" -> 1; "12" -> 2; "16" -> 3; else -> 1 }
+                        val termB = when (semB.second) { "3" -> 1; "12" -> 2; "16" -> 3; else -> 1 }
+                        termB.compareTo(termA)
+                    }
+                } else {
+                    b.semesterTitle.compareTo(a.semesterTitle)
+                }
+            }
 
             val report = cn.edu.usst.jwgl.data.model.GradeReport(
                 totalCredits = totalCredit,
@@ -548,16 +558,539 @@ object JwglClient {
         }
     }
 
+    /**
+     * 计算累计修读学分、加权平均分与累计平均学分绩点（GPA）。
+     * 针对同一门课程可能存在首修挂科、补考、重修等多次记录的情况：
+     * 1. 同一门课程（以 courseId 或 courseName 标识）仅计入一次，避免学分重复累加与挂科拖拽。
+     * 2. 优先选取重修通过/最高成绩的有效记录作为计算依据。
+     */
+    internal fun calculateCumulativeGrades(
+        allCourses: List<cn.edu.usst.jwgl.data.model.CourseGrade>
+    ): Triple<Double, Double, Double> {
+        val coursesByKey = linkedMapOf<String, MutableList<cn.edu.usst.jwgl.data.model.CourseGrade>>()
+        for (c in allCourses) {
+            val key = c.courseId.ifBlank { c.courseName }
+            if (key.isNotBlank()) {
+                coursesByKey.getOrPut(key) { mutableListOf() }.add(c)
+            }
+        }
+
+        var totalCredit = 0.0
+        var totalScoreWeighted = 0.0
+        var totalGpaWeighted = 0.0
+        var validScoreCredits = 0.0
+
+        for ((_, records) in coursesByKey) {
+            val passedRecords = records.filter { it.gpa > 0.0 || (it.overallScore.toDoubleOrNull() ?: 0.0) >= 60.0 }
+            val effective = if (passedRecords.isNotEmpty()) {
+                passedRecords.maxWithOrNull(
+                    compareBy<cn.edu.usst.jwgl.data.model.CourseGrade> { it.ksxz.contains("重修") }
+                        .thenBy { it.gpa }
+                        .thenBy { it.overallScore.toDoubleOrNull() ?: 0.0 }
+                ) ?: passedRecords.last()
+            } else {
+                records.maxByOrNull { it.overallScore.toDoubleOrNull() ?: 0.0 } ?: records.last()
+            }
+
+            val scoreVal = effective.overallScore.toDoubleOrNull() ?: 0.0
+            val isEffectivePassed = effective.gpa > 0.0 || scoreVal >= 60.0
+
+            if (isEffectivePassed) {
+                totalCredit += effective.credit
+            }
+
+            if (effective.credit > 0.0) {
+                totalScoreWeighted += scoreVal * effective.credit
+                totalGpaWeighted += effective.gpa * effective.credit
+                validScoreCredits += effective.credit
+            }
+        }
+
+        val cumulativeWeightedScore = if (validScoreCredits > 0) totalScoreWeighted / validScoreCredits else 0.0
+        val cumulativeGpa = if (validScoreCredits > 0) totalGpaWeighted / validScoreCredits else 0.0
+
+        return Triple(totalCredit, cumulativeWeightedScore, cumulativeGpa)
+    }
+
+    /**
+     * 拉取「学业情况 / 学分节点培养方案进展」
+     * 对应正方教务系统功能 N105515: xsxyqk_cxXsxyqkIndex.html
+     */
+    suspend fun fetchAcademicProgress(context: android.content.Context? = null): Result<cn.edu.usst.jwgl.data.model.AcademicProgress> = withContext(Dispatchers.IO) {
+        try {
+            val url = "https://jwgl.usst.edu.cn/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default"
+            Log.d(TAG, "Fetching academic progress from $url...")
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "https://jwgl.usst.edu.cn/jwglxt/xtgl/index_initMenu.html")
+                .get()
+                .build()
+
+            val resp = client.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+            Log.d(TAG, "Academic progress response code: ${resp.code}, len: ${body.length}")
+
+            if (body.contains("authserver") || !body.contains("xsxyqk_cxXsxyqkIndex")) {
+                if (context != null && ensureSession(context)) {
+                    return@withContext fetchAcademicProgress(null)
+                }
+                return@withContext Result.failure(IOException("未获取到有效的学业情况数据，会话可能已失效"))
+            }
+
+            val progress = parseAcademicProgress(body)
+            Result.success(progress)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching academic progress", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 解析培养方案树形节点
+     */
+    internal fun parseAcademicProgress(html: String): cn.edu.usst.jwgl.data.model.AcademicProgress {
+        val pattern = java.util.regex.Pattern.compile(
+            "<p class='title1' id='p([0-9A-Za-z_-]+)' yxxf='([0-9.]*)' yqzdxf='([0-9.]*)' sftg='(\\d*)'>\"\\s*\\+\\s*\"([^\"&]+)&nbsp;"
+        )
+        val matcher = pattern.matcher(html)
+        val nodes = linkedMapOf<String, cn.edu.usst.jwgl.data.model.CreditCategory>()
+
+        while (matcher.find()) {
+            val id = matcher.group(1) ?: continue
+            val name = (matcher.group(5) ?: "").trim()
+            if (name.isEmpty() || nodes.containsKey(id)) continue
+
+            val earned = matcher.group(2)?.toDoubleOrNull() ?: 0.0
+            val required = matcher.group(3)?.toDoubleOrNull() ?: 0.0
+            val passed = matcher.group(4) == "1"
+            val parentId = findParentCategoryId(html, matcher.start())
+
+            nodes[id] = cn.edu.usst.jwgl.data.model.CreditCategory(
+                id = id,
+                parentId = parentId,
+                name = name,
+                earned = earned,
+                required = required,
+                passed = passed
+            )
+        }
+
+        if (nodes.isEmpty()) {
+            return cn.edu.usst.jwgl.data.model.AcademicProgress()
+        }
+
+        val ordered = nodes.values.toList()
+        // 根节点即培养方案要求总学分最大的节点
+        val root = ordered.maxByOrNull { it.required } ?: ordered.first()
+
+        val childMap = mutableMapOf<String, MutableList<cn.edu.usst.jwgl.data.model.CreditCategory>>()
+        for (node in ordered) {
+            if (node.id == root.id) continue
+            val parentId = if (nodes.containsKey(node.parentId)) node.parentId else root.id
+            childMap.getOrPut(parentId) { mutableListOf() }.add(node)
+        }
+
+        fun attach(node: cn.edu.usst.jwgl.data.model.CreditCategory): cn.edu.usst.jwgl.data.model.CreditCategory {
+            val children = (childMap[node.id] ?: emptyList()).map { attach(it) }
+            return node.copy(children = children)
+        }
+
+        val rootNode = attach(root)
+        return cn.edu.usst.jwgl.data.model.AcademicProgress(
+            majorName = root.name,
+            earned = root.earned,
+            required = root.required,
+            categories = rootNode.children,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private fun findParentCategoryId(html: String, nodeStart: Int): String {
+        val start = if (nodeStart > 3000) nodeStart - 3000 else 0
+        val window = html.substring(start, nodeStart)
+        val p = java.util.regex.Pattern.compile("fxfyqjd_id='([0-9A-Za-z_-]*)'")
+        val m = p.matcher(window)
+        var lastParent = ""
+        while (m.find()) {
+            lastParent = m.group(1) ?: ""
+        }
+        return lastParent
+    }
+
+    /**
+     * 拉取指定学分节点下的课程明细（双接口自动回退：优先 Kcxx，为空时回退至 FKcxx）
+     */
+    suspend fun fetchCreditCategoryCourses(
+        categoryId: String,
+        studentId: String,
+        context: android.content.Context? = null
+    ): Result<List<cn.edu.usst.jwgl.data.model.AcademicCourse>> = withContext(Dispatchers.IO) {
+        try {
+            if (categoryId.isBlank()) return@withContext Result.success(emptyList())
+            var courses = fetchCategoryCourseList("/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqKcxx.html?gnmkdm=N105515", categoryId, studentId, context)
+            if (courses.isEmpty()) {
+                courses = fetchCategoryCourseList("/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqFKcxx.html?gnmkdm=N105515", categoryId, studentId, context)
+            }
+            Result.success(courses)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching category courses for $categoryId", e)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun fetchCategoryCourseList(
+        path: String,
+        categoryId: String,
+        studentId: String,
+        context: android.content.Context?
+    ): List<cn.edu.usst.jwgl.data.model.AcademicCourse> {
+        val formBody = FormBody.Builder()
+            .add("fromXh_id", "")
+            .add("xfyqjd_id", categoryId)
+            .add("xh_id", studentId)
+            .build()
+
+        val req = Request.Builder()
+            .url("https://jwgl.usst.edu.cn$path")
+            .header("User-Agent", USER_AGENT)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept", "application/json, text/javascript, */*; q=0.01")
+            .header("Referer", "https://jwgl.usst.edu.cn/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515&layout=default")
+            .post(formBody)
+            .build()
+
+        val resp = client.newCall(req).execute()
+        val raw = resp.body?.string() ?: ""
+        val trimmed = raw.trim()
+        Log.d(TAG, "Category $categoryId courses from $path: HTTP ${resp.code}, length ${raw.length}, preview: ${trimmed.take(120)}")
+
+        val isSessionExpired = resp.code == 901 ||
+                trimmed.contains("authserver") ||
+                trimmed.contains("统一身份认证") ||
+                trimmed.contains("login_slogin.html")
+
+        if (isSessionExpired || (resp.code != 200 && trimmed.isEmpty())) {
+            if (context != null && ensureSession(context)) {
+                return fetchCategoryCourseList(path, categoryId, studentId, null)
+            }
+            throw IOException("登录会话已失效")
+        }
+
+        if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
+            return emptyList()
+        }
+
+        if (trimmed.startsWith("{") && (trimmed.contains("\"error\"") || trimmed.contains("\"status\":false"))) {
+            return emptyList()
+        }
+
+        return parseAcademicCourses(raw)
+    }
+
+    internal fun parseAcademicCourses(raw: String): List<cn.edu.usst.jwgl.data.model.AcademicCourse> {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("[")) return emptyList()
+        val listType = object : com.google.gson.reflect.TypeToken<List<Map<String, Any?>>>() {}.type
+        val rawList: List<Map<String, Any?>> = try {
+            gson.fromJson(trimmed, listType) ?: emptyList()
+        } catch (e: Exception) {
+            return emptyList()
+        }
+
+        fun Map<String, Any?>.getVal(vararg keys: String): String {
+            for (key in keys) {
+                val v = this[key] ?: this[key.lowercase()] ?: this[key.uppercase()]
+                if (v != null) {
+                    val s = v.toString().trim()
+                    if (s.isNotEmpty()) return s
+                }
+            }
+            return ""
+        }
+
+        val out = mutableListOf<cn.edu.usst.jwgl.data.model.AcademicCourse>()
+        for (item in rawList) {
+            val name = item.getVal("KCMC", "kcmc")
+            if (name.isEmpty()) continue
+            val code = item.getVal("KCH", "kch", "KCH_ID", "kch_id")
+            val creditsStr = item.getVal("XF", "xf", "JHXF", "jhxf")
+            val credits = creditsStr.toDoubleOrNull() ?: 0.0
+            val xnm = item.getVal("XNMC", "xnmmc", "JYXDXNMC", "jyxdxnmmc", "CJXNMC", "cjxnmc")
+            val xqm = item.getVal("XQMMC", "xqmmc", "JYXDXQMC", "jyxdxqmc", "CJXQMC", "cjxqmc")
+            val term = "$xnm $xqm".trim()
+            val score = item.getVal("CJ", "cj", "MAXCJ", "maxcj", "BFZCJ", "bfzcj")
+            val xdzt = item.getVal("XDZT", "xdzt")
+            out.add(
+                cn.edu.usst.jwgl.data.model.AcademicCourse(
+                    name = name,
+                    code = code,
+                    credits = credits,
+                    term = term,
+                    score = score,
+                    status = cn.edu.usst.jwgl.data.model.AcademicCourse.statusOf(xdzt)
+                )
+            )
+        }
+        return out
+    }
+
     suspend fun fetchTimetable(
         xnm: String = "2025",
         xqm: String = "3",
         context: android.content.Context? = null
     ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
+        Log.d(TAG, "Fetching timetable for xnm=$xnm, xqm=$xqm. Attempting fast timetable API first...")
+        val fastResult = fetchTimetableFast(xnm, xqm, context)
+        if (fastResult.isSuccess) {
+            val data = fastResult.getOrNull()
+            if (data != null && data.courses.isNotEmpty()) {
+                Log.d(TAG, "Fast timetable succeeded with ${data.courses.size} courses.")
+                return@withContext fastResult
+            }
+        }
+        val err = fastResult.exceptionOrNull()?.message
+        Log.w(TAG, "Fast timetable returned empty or failed: $err. Falling back to standard timetable API...")
+        fetchTimetableStandard(xnm, xqm, context)
+    }
+
+    suspend fun fetchTimetableFast(
+        xnm: String = "2025",
+        xqm: String = "3",
+        context: android.content.Context? = null
+    ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Fetching timetable for xnm=$xnm, xqm=$xqm from $TIMETABLE_URL...")
+            Log.d(TAG, "Fetching fast timetable for xnm=$xnm, xqm=$xqm from $FAST_TIMETABLE_URL...")
+            val formBody = FormBody.Builder()
+                .add("_search", "false")
+                .add("nd", System.currentTimeMillis().toString())
+                .add("queryModel.showCount", "500")
+                .add("queryModel.currentPage", "1")
+                .add("time", "0")
+                .add("xnm", xnm)
+                .add("xqm", xqm)
+                .build()
+
+            val req = Request.Builder()
+                .url(FAST_TIMETABLE_URL)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", FAST_TIMETABLE_REFERER)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .post(formBody)
+                .build()
+
+            val resp = client.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+            Log.d(TAG, "Fast timetable response status: ${resp.code}, len: ${body.length}")
+
+            if (!body.trimStart().startsWith("{")) {
+                if (context != null && ensureSession(context)) {
+                    return@withContext fetchTimetableFast(xnm, xqm, null)
+                }
+                return@withContext Result.failure(IOException("未获取到有效的课表数据，会话可能已失效"))
+            }
+
+            val cachedProfile = context?.let {
+                try { cn.edu.usst.jwgl.data.local.DataCacheManager(it).getProfile() } catch (e: Exception) { null }
+            }
+            val studentName = cachedProfile?.name.orEmpty()
+            val className = cachedProfile?.className.orEmpty()
+            val currentWeek = cn.edu.usst.jwgl.data.remote.RemoteConfigManager.getCurrentWeek()
+
+            try {
+                val rootObj = com.google.gson.JsonParser.parseString(body).asJsonObject
+                val firstItem = rootObj.getAsJsonArray("items")?.firstOrNull()?.asJsonObject
+                if (firstItem != null) {
+                    Log.d(TAG, "Fast timetable sample keys: ${firstItem.keySet()}, jxbmc=${firstItem.optStr("jxbmc")}, jxb=${firstItem.optStr("jxb")}, khfs=${firstItem.optStr("khfs")}")
+                }
+            } catch (_: Exception) {}
+
+            val timetableData = parseFastTimetableJson(body, xnm, xqm, studentName, className, currentWeek)
+            Log.d(TAG, "Successfully parsed ${timetableData.courses.size} fast timetable courses for ${timetableData.semesterTitle}")
+            Result.success(timetableData)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching fast timetable", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun com.google.gson.JsonObject.optStr(key: String): String {
+        val el = this.get(key) ?: return ""
+        return if (el.isJsonNull) "" else el.asString.trim()
+    }
+
+    fun parseFastTimetableJson(
+        body: String,
+        xnm: String,
+        xqm: String,
+        studentName: String = "",
+        className: String = "",
+        currentWeek: Int = 1
+    ): cn.edu.usst.jwgl.data.model.TimetableData {
+        val root = com.google.gson.JsonParser.parseString(body).asJsonObject
+        val items = if (root.has("items") && root.get("items").isJsonArray) {
+            root.getAsJsonArray("items")
+        } else {
+            com.google.gson.JsonArray()
+        }
+
+        val yearName = "$xnm-${(xnm.toIntOrNull() ?: 2025) + 1}"
+        val semName = if (xqm == "3") "1" else if (xqm == "12") "2" else xqm
+        val semTitle = "${yearName}学年 第${semName}学期"
+
+        val courses = mutableListOf<cn.edu.usst.jwgl.data.model.CourseItem>()
+        val unscheduledCourses = mutableListOf<cn.edu.usst.jwgl.data.model.UnscheduledCourseItem>()
+        val seenUnscheduledKeys = mutableSetOf<String>()
+        val courseColorMap = mutableMapOf<String, Int>()
+        var nextColor = 0
+
+        val sectionRegex = Regex("""(?:第)?([0-9]+)(?:-([0-9]+))?节""")
+        val weekRegex = Regex("""\{([^}]+)\}""")
+
+        for (el in items) {
+            if (!el.isJsonObject) continue
+            val item = el.asJsonObject
+            val courseName = item.optStr("kcmc")
+            if (courseName.isEmpty()) continue
+
+            val sksj = item.optStr("sksj")
+            val jxdd = item.optStr("jxdd")
+            val jsxx = item.optStr("jsxx")
+            val teacher = if (jsxx.contains("/")) {
+                val p = jsxx.split("/")
+                if (p.size >= 2) p[1].trim() else jsxx
+            } else jsxx
+
+            val credit = item.optStr("xf").toDoubleOrNull() ?: 0.0
+            val courseType = item.optStr("kcxz")
+            val courseCode = item.optStr("kch")
+            val classCode = item.optStr("jxbmc")
+                .ifEmpty { item.optStr("jxb") }
+                .ifEmpty { item.optStr("jxb_id") }
+
+            var examType = item.optStr("khfsmc").ifEmpty { item.optStr("khfs") }
+            if (examType.isEmpty()) {
+                examType = if (courseType.contains("考查") || courseType.contains("设计") || courseType.contains("实践") || courseName.contains("设计") || courseName.contains("实验")) "考查" else "考试"
+            }
+
+            fun recordUnscheduled() {
+                val key = "${courseName}_${classCode.ifBlank { courseCode }}_$teacher"
+                if (seenUnscheduledKeys.add(key)) {
+                    unscheduledCourses.add(
+                        cn.edu.usst.jwgl.data.model.UnscheduledCourseItem(
+                            name = courseName,
+                            teacher = teacher,
+                            classCode = classCode,
+                            courseCode = courseCode,
+                            examType = examType,
+                            credit = credit,
+                            courseType = courseType
+                        )
+                    )
+                }
+            }
+
+            if (sksj.isEmpty() || sksj == "null") {
+                recordUnscheduled()
+                continue
+            }
+
+            val sksjParts = sksj.split(";", "；", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+            if (sksjParts.isEmpty()) {
+                recordUnscheduled()
+                continue
+            }
+            val jxddParts = if (jxdd.isNotEmpty() && jxdd != "null") {
+                jxdd.split(";", "；", "\n").map { it.trim() }
+            } else emptyList()
+
+            for ((idx, sp) in sksjParts.withIndex()) {
+                val dayOfWeek = when {
+                    sp.contains("星期一") || sp.contains("周一") -> 1
+                    sp.contains("星期二") || sp.contains("周二") -> 2
+                    sp.contains("星期三") || sp.contains("周三") -> 3
+                    sp.contains("星期四") || sp.contains("周四") -> 4
+                    sp.contains("星期五") || sp.contains("周五") -> 5
+                    sp.contains("星期六") || sp.contains("周六") -> 6
+                    sp.contains("星期日") || sp.contains("星期天") || sp.contains("周日") -> 7
+                    else -> 1
+                }
+
+                val secMatch = sectionRegex.find(sp)
+                val startSection = secMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                val endSection = secMatch?.groupValues?.get(2)?.toIntOrNull() ?: startSection
+                val step = (endSection - startSection + 1).coerceIn(1, 6)
+                val rawSections = "$startSection-$endSection"
+
+                val weekMatch = weekRegex.find(sp)
+                val rawWeeks = weekMatch?.groupValues?.get(1)?.trim() ?: ""
+                val weeks = parseWeeks(rawWeeks)
+
+                val classroom = if (jxddParts.isNotEmpty()) {
+                    if (idx < jxddParts.size) jxddParts[idx] else jxddParts[0]
+                } else ""
+
+                val slotId = if (courseCode.isNotEmpty()) {
+                    "${courseCode}_${dayOfWeek}_${startSection}_${step}"
+                } else {
+                    "slot_${courseName.hashCode().let { kotlin.math.abs(it) }}_${dayOfWeek}_${startSection}_${step}"
+                }
+
+                val colorIdx = courseColorMap.getOrPut(courseName) {
+                    val c = nextColor
+                    nextColor++
+                    c
+                }
+
+                courses.add(
+                    cn.edu.usst.jwgl.data.model.CourseItem(
+                        id = slotId,
+                        name = courseName,
+                        teacher = teacher,
+                        classroom = classroom,
+                        dayOfWeek = dayOfWeek,
+                        startSection = startSection,
+                        step = step,
+                        rawSections = rawSections,
+                        weeks = weeks,
+                        rawWeeks = rawWeeks,
+                        credit = credit,
+                        courseType = courseType,
+                        colorIndex = colorIdx,
+                        courseCode = courseCode,
+                        examType = examType,
+                        classCode = classCode
+                    )
+                )
+            }
+        }
+
+        val scheduledNames = courses.map { it.name.trim() }.toSet()
+        val filteredUnscheduled = unscheduledCourses.filter { it.name.trim() !in scheduledNames }
+
+        return cn.edu.usst.jwgl.data.model.TimetableData(
+            academicYear = xnm,
+            semester = xqm,
+            semesterTitle = semTitle,
+            studentName = studentName,
+            className = className,
+            courses = courses.distinct(),
+            currentWeek = currentWeek,
+            unscheduledCourses = filteredUnscheduled
+        )
+    }
+
+    suspend fun fetchTimetableStandard(
+        xnm: String = "2025",
+        xqm: String = "3",
+        context: android.content.Context? = null
+    ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
+        try {
+            Log.d(TAG, "Fetching standard timetable for xnm=$xnm, xqm=$xqm from $TIMETABLE_URL...")
             val formBody = FormBody.Builder()
                 .add("xnm", xnm)
                 .add("xqm", xqm)
+                .add("kzlx", "ck")
                 .build()
 
             val req = Request.Builder()
@@ -567,19 +1100,25 @@ object JwglClient {
                 .post(formBody)
                 .build()
 
-            val resp = client.newCall(req).execute()
+            // Extended readTimeout to 180 seconds for slow backend queries
+            val timetableClient = client.newBuilder()
+                .readTimeout(180, TimeUnit.SECONDS)
+                .build()
+
+            val resp = timetableClient.newCall(req).execute()
             val body = resp.body?.string() ?: ""
             Log.d(TAG, "Timetable response status: ${resp.code}, len: ${body.length}")
 
             if (!body.trimStart().startsWith("{")) {
                 if (context != null && ensureSession(context)) {
-                    return@withContext fetchTimetable(xnm, xqm, null)
+                    return@withContext fetchTimetableStandard(xnm, xqm, null)
                 }
                 return@withContext Result.failure(IOException("未获取到有效的课表数据，会话可能已失效"))
             }
 
             val json = org.json.JSONObject(body)
             val kbList = json.optJSONArray("kbList") ?: org.json.JSONArray()
+            val sjkList = json.optJSONArray("sjkList") ?: org.json.JSONArray()
             val xsxx = json.optJSONObject("xsxx")
 
             val studentName = xsxx?.optString("XM", "") ?: ""
@@ -589,6 +1128,8 @@ object JwglClient {
             val semTitle = "${yearName}学年 第${semName}学期"
 
             val courses = mutableListOf<cn.edu.usst.jwgl.data.model.CourseItem>()
+            val unscheduledCourses = mutableListOf<cn.edu.usst.jwgl.data.model.UnscheduledCourseItem>()
+            val seenUnscheduledKeys = mutableSetOf<String>()
             val courseColorMap = mutableMapOf<String, Int>()
             var nextColor = 0
 
@@ -599,16 +1140,36 @@ object JwglClient {
 
                 val teacher = item.optString("xm", "").trim()
                 val classroom = item.optString("cdmc", "").trim()
-                val dayOfWeek = item.optString("xqj", "1").toIntOrNull() ?: 1
-                val jcs = item.optString("jcs", "1-2").trim()
+                val dayRaw = item.optString("xqj", "").trim()
+                val dayOfWeek = dayRaw.toIntOrNull() ?: 1
+                val jcs = item.optString("jcs", "").trim()
                 val zcd = item.optString("zcd", "").trim()
                 val credit = item.optString("xf", "0").toDoubleOrNull() ?: 0.0
                 val courseType = item.optString("kcxz", "").trim()
                 val courseCode = item.optString("kch", item.optString("kch_id", "")).trim()
+                val classCode = item.optString("jxbmc", item.optString("jxb", "")).trim()
 
                 var examType = item.optString("khfsmc", item.optString("khfs", "")).trim()
                 if (examType.isEmpty()) {
                     examType = if (courseType.contains("考查") || courseType.contains("设计") || courseType.contains("实践") || courseName.contains("设计") || courseName.contains("实验")) "考查" else "考试"
+                }
+
+                if (jcs.isEmpty() || dayRaw.isEmpty()) {
+                    val key = "${courseName}_${classCode.ifBlank { courseCode }}_$teacher"
+                    if (seenUnscheduledKeys.add(key)) {
+                        unscheduledCourses.add(
+                            cn.edu.usst.jwgl.data.model.UnscheduledCourseItem(
+                                name = courseName,
+                                teacher = teacher,
+                                classCode = classCode,
+                                courseCode = courseCode,
+                                examType = examType,
+                                credit = credit,
+                                courseType = courseType
+                            )
+                        )
+                    }
+                    continue
                 }
 
                 // Parse sections (e.g. "6-7" -> start=6, step=2; "6-8" -> start=6, step=3)
@@ -648,10 +1209,46 @@ object JwglClient {
                         courseType = courseType,
                         colorIndex = colorIdx,
                         courseCode = courseCode,
-                        examType = examType
+                        examType = examType,
+                        classCode = classCode
                     )
                 )
             }
+
+            for (i in 0 until sjkList.length()) {
+                val item = sjkList.optJSONObject(i) ?: continue
+                val courseName = item.optString("kcmc", "").trim()
+                if (courseName.isEmpty()) continue
+
+                val teacher = item.optString("xm", item.optString("jsmc", "")).trim()
+                val credit = item.optString("xf", "0").toDoubleOrNull() ?: 0.0
+                val courseType = item.optString("kcxz", "").trim()
+                val courseCode = item.optString("kch", item.optString("kch_id", "")).trim()
+                val classCode = item.optString("jxbmc", item.optString("jxb", "")).trim()
+
+                var examType = item.optString("khfsmc", item.optString("khfs", "")).trim()
+                if (examType.isEmpty()) {
+                    examType = if (courseType.contains("考查") || courseType.contains("设计") || courseType.contains("实践") || courseName.contains("设计") || courseName.contains("实验")) "考查" else "考试"
+                }
+
+                val key = "${courseName}_${classCode.ifBlank { courseCode }}_$teacher"
+                if (seenUnscheduledKeys.add(key)) {
+                    unscheduledCourses.add(
+                        cn.edu.usst.jwgl.data.model.UnscheduledCourseItem(
+                            name = courseName,
+                            teacher = teacher,
+                            classCode = classCode,
+                            courseCode = courseCode,
+                            examType = examType,
+                            credit = credit,
+                            courseType = courseType
+                        )
+                    )
+                }
+            }
+
+            val scheduledNames = courses.map { it.name.trim() }.toSet()
+            val filteredUnscheduled = unscheduledCourses.filter { it.name.trim() !in scheduledNames }
 
             val timetableData = cn.edu.usst.jwgl.data.model.TimetableData(
                 academicYear = xnm,
@@ -660,7 +1257,8 @@ object JwglClient {
                 studentName = studentName,
                 className = className,
                 courses = courses,
-                currentWeek = cn.edu.usst.jwgl.data.remote.RemoteConfigManager.getCurrentWeek()
+                currentWeek = cn.edu.usst.jwgl.data.remote.RemoteConfigManager.getCurrentWeek(),
+                unscheduledCourses = filteredUnscheduled
             )
             Log.d(TAG, "Successfully parsed ${courses.size} timetable courses for $semTitle")
             Result.success(timetableData)
@@ -979,21 +1577,13 @@ object JwglClient {
                 }
             }
 
-            // Fallback: If server did not directly output raw PDF binary (e.g. outside campus network or print window closed),
-            // generate standard PDF document using Android's native PdfDocument
-            val cacheManager = cn.edu.usst.jwgl.data.local.DataCacheManager(context)
-            val profile = cacheManager.getProfile() ?: cn.edu.usst.jwgl.data.model.StudentProfile(studentId = effectiveStudentId)
-            val grades = cacheManager.getGrades() ?: fetchGrades(context).getOrNull()
-
-            val generatedFile = cn.edu.usst.jwgl.util.DocumentPdfGenerator.generate(
-                context = context,
-                docType = docType,
-                profile = profile,
-                grades = grades,
-                destinationFile = destinationFile
-            )
-
-            Result.success(generatedFile)
+            // 官方证明类文档必须由学校教务系统权威生成并返回；未成功获取时严禁在客户端本地伪造生成
+            val errorMsg = when (docType) {
+                cn.edu.usst.jwgl.data.model.GradeDocumentType.RANKING_CERTIFICATE -> "教务系统暂未生成您的专业排名证明或当前不在开放期"
+                cn.edu.usst.jwgl.data.model.GradeDocumentType.ENGLISH_TRANSCRIPT -> "教务系统暂未生成官方盖章版英文成绩单或当前不在开放期"
+                else -> "教务系统暂未生成官方证明文件或当前不在开放期，请确保在校园网环境下重试"
+            }
+            Result.failure(java.io.IOException(errorMsg))
         } catch (e: Exception) {
             Log.e(TAG, "Error downloading grade document", e)
             Result.failure(e)

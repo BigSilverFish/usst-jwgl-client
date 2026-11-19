@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.CourseBasicInfo
 import cn.edu.usst.jwgl.data.network.CourseCatalogService
+import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
@@ -230,7 +231,9 @@ class CourseSyllabusBottomSheet : BottomSheetDialogFragment() {
                     Toast.makeText(ctx, "大纲已成功保存至:\n${file.name}", Toast.LENGTH_LONG).show()
 
                     if (openAfterDownload) {
-                        try {
+                        if (file.name.endsWith(".pdf", ignoreCase = true)) {
+                            cn.edu.usst.jwgl.ui.pdf.PdfViewerActivity.start(ctx, file.absolutePath, file.name)
+                        } else try {
                             val uri: Uri = FileProvider.getUriForFile(
                                 ctx,
                                 "${ctx.packageName}.fileprovider",
@@ -252,15 +255,16 @@ class CourseSyllabusBottomSheet : BottomSheetDialogFragment() {
                         }
                     }
                 } else {
-                    Toast.makeText(ctx, "下载大纲失败: ${result.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                    val errMsg = result.exceptionOrNull()?.getFriendlyErrorMessage("下载大纲失败，请重试") ?: "下载大纲失败"
+                    Toast.makeText(ctx, errMsg, Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(ctx, "保存异常: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "保存失败，请检查存储权限后重试", Toast.LENGTH_SHORT).show()
             } finally {
                 btnDownload?.isEnabled = true
                 btnQuickOpen?.isEnabled = true
                 btnDownload?.text = originalText
-                btnQuickOpen?.text = "📖 立即下载并在手机中打开"
+                btnQuickOpen?.text = "立即下载并在手机中打开"
             }
         }
     }

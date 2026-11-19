@@ -43,3 +43,21 @@ recovered_snippet.txt
 usst_hosts.sh
 *.apk
 peruse.md
+
+# Third-party reference repository
+usst-jwgl-client-improved/
+
+# Binary documents & presentation files
+*.pdf
+*.docx
+*.pptx
+*.zip
+
+# Local workspace docs, debug data & archives (keep locally, do not upload)
+/GEMINI.md
+/LAB-IMPORT.md
+/MEMORY.md
+/menu_list.json
+/usst_buildings.csv
+/walkthrough.md
+/docs/

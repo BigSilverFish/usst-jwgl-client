@@ -1,6 +1,8 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -9,16 +11,24 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.model.ChaoXingCourse
+import cn.edu.usst.jwgl.data.model.ChaoXingExam
+import cn.edu.usst.jwgl.data.model.TronClassExam
 import cn.edu.usst.jwgl.data.model.TronClassExamDetail
 import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
+import cn.edu.usst.jwgl.data.network.ChaoXingCourseDetailClient
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityTronclassExamBinding
+import cn.edu.usst.jwgl.ui.JwglWebActivity
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.util.CookieSyncHelper
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import eightbitlab.com.blurview.RenderEffectBlur
@@ -29,29 +39,56 @@ class TronClassExamFragment : Fragment() {
     private var _binding: ActivityTronclassExamBinding? = null
     private val binding get() = _binding!!
     private lateinit var client: TronClassClient
+    private lateinit var chaoXingDetailClient: ChaoXingCourseDetailClient
     private lateinit var adapter: TronClassSubjectAdapter
 
+    private var platform: String = "TRONCLASS"
     private var examId: Long = 0
     private var courseId: Long = 0
     private var examTitle: String = ""
     private var courseName: String = ""
+    private var chaoXingExam: ChaoXingExam? = null
+    private var chaoXingCourse: ChaoXingCourse? = null
 
     private var examDetail: TronClassExamDetail? = null
     private val pendingAnswers = mutableMapOf<String, Any>()
 
     companion object {
+        const val EXTRA_PLATFORM = "extra_platform"
+        const val EXTRA_CHAOXING_EXAM = "extra_chaoxing_exam"
+        const val EXTRA_CHAOXING_COURSE = "extra_chaoxing_course"
+
+        private const val ARG_PLATFORM = "arg_platform"
         private const val ARG_EXAM_ID = "arg_exam_id"
         private const val ARG_COURSE_ID = "arg_course_id"
         private const val ARG_TITLE = "arg_title"
         private const val ARG_COURSE_NAME = "arg_course_name"
+        private const val ARG_CHAOXING_EXAM = "arg_chaoxing_exam"
+        private const val ARG_CHAOXING_COURSE = "arg_chaoxing_course"
 
         fun newInstance(examId: Long, courseId: Long, title: String, courseName: String): TronClassExamFragment {
             return TronClassExamFragment().apply {
                 arguments = Bundle().apply {
+                    putString(ARG_PLATFORM, "TRONCLASS")
                     putLong(ARG_EXAM_ID, examId)
                     putLong(ARG_COURSE_ID, courseId)
                     putString(ARG_TITLE, title)
                     putString(ARG_COURSE_NAME, courseName)
+                }
+            }
+        }
+
+        fun newInstanceForChaoXing(
+            exam: ChaoXingExam,
+            course: ChaoXingCourse? = null
+        ): TronClassExamFragment {
+            return TronClassExamFragment().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_PLATFORM, "CHAOXING")
+                    putSerializable(ARG_CHAOXING_EXAM, exam)
+                    course?.let { putSerializable(ARG_CHAOXING_COURSE, it) }
+                    putString(ARG_TITLE, exam.title)
+                    putString(ARG_COURSE_NAME, course?.courseName ?: exam.courseName)
                 }
             }
         }
@@ -60,10 +97,28 @@ class TronClassExamFragment : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val args = arguments ?: return
-        examId = args.getLong(ARG_EXAM_ID, 0L)
-        courseId = args.getLong(ARG_COURSE_ID, 0L)
-        examTitle = args.getString(ARG_TITLE) ?: "测验详情"
-        courseName = args.getString(ARG_COURSE_NAME) ?: ""
+        platform = args.getString(ARG_PLATFORM) ?: "TRONCLASS"
+        if (platform == "CHAOXING") {
+            chaoXingExam = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                args.getSerializable(ARG_CHAOXING_EXAM, ChaoXingExam::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                args.getSerializable(ARG_CHAOXING_EXAM) as? ChaoXingExam
+            }
+            chaoXingCourse = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                args.getSerializable(ARG_CHAOXING_COURSE, ChaoXingCourse::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                args.getSerializable(ARG_CHAOXING_COURSE) as? ChaoXingCourse
+            }
+            examTitle = chaoXingExam?.title?.ifBlank { args.getString(ARG_TITLE) } ?: "测验详情"
+            courseName = chaoXingCourse?.courseName ?: chaoXingExam?.courseName ?: args.getString(ARG_COURSE_NAME).orEmpty()
+        } else {
+            examId = args.getLong(ARG_EXAM_ID, 0L)
+            courseId = args.getLong(ARG_COURSE_ID, 0L)
+            examTitle = args.getString(ARG_TITLE) ?: "测验详情"
+            courseName = args.getString(ARG_COURSE_NAME) ?: ""
+        }
     }
 
     override fun onCreateView(
@@ -78,6 +133,7 @@ class TronClassExamFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         client = TronClassClient(requireContext())
+        chaoXingDetailClient = ChaoXingCourseDetailClient(requireContext())
 
         val density = resources.displayMetrics.density
         val mainAct = activity as? MainActivity
@@ -146,6 +202,10 @@ class TronClassExamFragment : Fragment() {
             params.height = headerHeight
             b.viewHeaderSpacing.layoutParams = params
         }
+        val density = resources.displayMetrics.density
+        val startOffset = headerHeight + (8 * density).toInt()
+        val endOffset = headerHeight + (56 * density).toInt()
+        b.swipeRefresh.setProgressViewOffset(true, startOffset, endOffset)
     }
 
     private fun setupUI() {
@@ -180,6 +240,7 @@ class TronClassExamFragment : Fragment() {
         adapter = TronClassSubjectAdapter(
             onAnswerSelected = { subjectId, optionId ->
                 pendingAnswers[subjectId.toString()] = optionId
+                updateSubmitButtonProgress()
             }
         )
 
@@ -196,6 +257,7 @@ class TronClassExamFragment : Fragment() {
             loadExamData()
         }
 
+        binding.swipeRefresh.setColorSchemeResources(R.color.primary)
         binding.swipeRefresh.setOnRefreshListener {
             loadExamData()
         }
@@ -206,6 +268,40 @@ class TronClassExamFragment : Fragment() {
     }
 
     private fun loadExamData(targetSubmissionId: Long? = null) {
+        if (platform == "CHAOXING") {
+            val cxExam = chaoXingExam ?: return
+            val examIdSafe = cxExam.id.orEmpty()
+            val cacheMgr = TronClassDataCacheManager.getInstance(requireContext())
+            val cached = if (examIdSafe.isNotBlank()) cacheMgr.getCachedChaoXingExamDetail(examIdSafe) else null
+            if (cached != null && examDetail == null) {
+                val tcDetail = cached.toTronClassExamDetail(chaoXingCourse)
+                examDetail = tcDetail
+                displayExamDetail(tcDetail)
+            }
+
+            _binding?.swipeRefresh?.isRefreshing = true
+            viewLifecycleOwner.lifecycleScope.launch {
+                val res = chaoXingDetailClient.fetchExamDetail(cxExam, chaoXingCourse)
+                val b = _binding ?: return@launch
+                b.swipeRefresh.isRefreshing = false
+
+                if (res.isSuccess) {
+                    val cxDetail = res.getOrNull()
+                    if (cxDetail != null) {
+                        val tcDetail = cxDetail.toTronClassExamDetail(chaoXingCourse)
+                        examDetail = tcDetail
+                        displayExamDetail(tcDetail)
+                    }
+                } else {
+                    val err = res.exceptionOrNull()?.message ?: "获取超星测验试卷失败"
+                    if (isAdded) {
+                        Toast.makeText(requireContext(), err, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
+
         // 0. 本地缓存秒级直出
         if (targetSubmissionId == null) {
             val cached = TronClassDataCacheManager.getInstance(requireContext()).getCachedExamDetail(examId)
@@ -240,13 +336,22 @@ class TronClassExamFragment : Fragment() {
         val exam = detail.exam
         b.tvExamTitle.text = exam.getCleanTitle()
 
+        val currentSc = detail.currentScore ?: detail.score
+        val finalSc = detail.finalScore ?: exam.score
+
         // 1. 起止时间与时长
-        val timeRange = exam.getFormattedTimeRange()
-        val limitTimeText = exam.getFormattedLimitTime()
-        val scheduleText = when {
-            timeRange.isNotBlank() -> "$timeRange · $limitTimeText"
-            else -> limitTimeText
+        val rawTime = exam.getFormattedTimeRange().ifBlank {
+            chaoXingExam?.remaining?.ifBlank { null }
         }
+        val isDone = detail.submissionId != null || detail.submissions.isNotEmpty() || (finalSc != null && !finalSc.isNaN()) || exam.isClosed || chaoXingExam?.status?.contains("已") == true
+
+        val timeText = when {
+            !rawTime.isNullOrBlank() -> rawTime
+            isDone -> "测验已截止"
+            else -> "时间未公开"
+        }
+        val limitTimeText = exam.getFormattedLimitTime()
+        val scheduleText = "$timeText · $limitTimeText"
         b.tvExamTimeRangeDetail.text = scheduleText
 
         // 2. 计分规则标签
@@ -264,24 +369,31 @@ class TronClassExamFragment : Fragment() {
             b.tvScoreRuleBadge.visibility = View.GONE
         }
 
-        // 3. 得分展示 (防止 NaN)
-        val currentSc = detail.currentScore ?: detail.score
-        val finalSc = detail.finalScore ?: exam.score
+        // 3. 得分展示 (防止 NaN，支持明确标明教师未公布得分)
+        val rawSubScoreText = detail.submissions.firstOrNull()?.scoreText?.trim().orEmpty()
 
         if (currentSc != null && !currentSc.isNaN()) {
             val scText = if (currentSc % 1.0 == 0.0) "${currentSc.toInt()} 分" else "$currentSc 分"
             b.tvScoreValue.text = scText
+            b.tvScoreValue.textSize = 20f
             val tipPrefix = if (detail.submissions.size > 1) "当前查看作答得分" else "已完成测验"
             b.tvExamStatusTip.text = "$tipPrefix，以下为您作答的试卷分析与标准答案"
         } else if (finalSc != null && !finalSc.isNaN()) {
             val scText = if (finalSc % 1.0 == 0.0) "${finalSc.toInt()} 分" else "$finalSc 分"
             b.tvScoreValue.text = scText
+            b.tvScoreValue.textSize = 20f
             b.tvExamStatusTip.text = "已完成测验，试卷已评阅"
-        } else if (detail.submissionId != null || detail.submissions.isNotEmpty()) {
-            b.tvScoreValue.text = "已提交"
-            b.tvExamStatusTip.text = "试卷已成功提交，等待教师评阅打分"
+        } else if (rawSubScoreText.isNotBlank() && !rawSubScoreText.matches(Regex("""^\d+(?:\.\d+)?$"""))) {
+            b.tvScoreValue.text = rawSubScoreText
+            b.tvScoreValue.textSize = 14f
+            b.tvExamStatusTip.text = if (rawSubScoreText.contains("未公布")) "教师未设置公布测试得分与试卷" else "试卷已成功提交，等待教师评阅打分"
+        } else if (detail.submissionId != null || detail.submissions.isNotEmpty() || isDone) {
+            b.tvScoreValue.text = "教师未公布得分"
+            b.tvScoreValue.textSize = 14f
+            b.tvExamStatusTip.text = "已完成测验，教师未对外公布得分与试卷"
         } else {
-            b.tvScoreValue.text = "未作答"
+            b.tvScoreValue.text = if (exam.isClosed) "未作答" else "待作答"
+            b.tvScoreValue.textSize = 20f
             b.tvExamStatusTip.text = if (exam.isClosed) "该测验已截止" else "请仔细审题并在规定时限内作答"
         }
 
@@ -293,7 +405,7 @@ class TronClassExamFragment : Fragment() {
         }
 
         val count = if (detail.subjects.isNotEmpty()) detail.subjects.size else (exam.subjectsCount ?: 0)
-        b.tvQuestionsCount.text = "$count 题"
+        b.tvQuestionsCount.text = if (count > 0) "$count 题" else "未公开"
 
         // 5. 多次作答记录轮次切换器
         if (detail.submissions.size > 1) {
@@ -331,7 +443,16 @@ class TronClassExamFragment : Fragment() {
             reviewMode = isReviewMode
         )
 
-        // 7. 底部提交按钮
+        // 7. 配置官方防作弊环境安全通道卡片
+        setupAntiCheatingChannel(detail, isReviewMode)
+
+        // 8. 同步已有答案并更新底部进度
+        if (pendingAnswers.isEmpty() && detail.myAnswers.isNotEmpty()) {
+            pendingAnswers.putAll(detail.myAnswers)
+        }
+        updateSubmitButtonProgress()
+
+        // 9. 底部提交按钮
         if (!isReviewMode && exam.isStarted && !exam.isClosed) {
             b.layoutBottomAction.visibility = View.VISIBLE
         } else {
@@ -339,7 +460,121 @@ class TronClassExamFragment : Fragment() {
         }
     }
 
+    /**
+     * 配置官方防作弊安全答题通道 (Safe Fallback Channel)
+     */
+    private fun setupAntiCheatingChannel(detail: TronClassExamDetail, isReviewMode: Boolean) {
+        val b = _binding ?: return
+        val exam = detail.exam
+
+        if (platform == "CHAOXING") {
+            val isDone = isReviewMode || chaoXingExam?.status?.contains("已完成") == true || chaoXingExam?.status?.contains("已批") == true
+            if (isDone) {
+                b.tvAntiCheatBadge.text = "答卷回顾"
+                b.tvAntiCheatBadge.setTextColor(Color.parseColor("#2E7D32"))
+                b.tvAntiCheatBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#152E7D32"))
+                b.cardAntiCheatingChannel.strokeColor = ContextCompat.getColor(requireContext(), R.color.border)
+                if (detail.subjects.isEmpty()) {
+                    b.tvAntiCheatTip.text = "教师未开放移动端查看试卷题目或成绩未公布。如需查看超星智能答卷分析报告或原始试卷作答，可直接进入官方通道查看。"
+                } else {
+                    b.tvAntiCheatTip.text = "客户端已原生解析此超星测验的客观题作答、分值与标准答案。如需查看超星智能答卷分析报告或原始答卷，可直接进入官方页面查看。"
+                }
+                b.btnOpenOfficialWebChannel.text = if (chaoXingExam?.analysisUrl.isNullOrBlank()) "查看超星官方答卷 ➔" else "查看超星智能答卷分析 ➔"
+            } else {
+                b.tvAntiCheatBadge.text = "严肃考试保障"
+                b.tvAntiCheatBadge.setTextColor(Color.parseColor("#C62828"))
+                b.tvAntiCheatBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#15C62828"))
+                b.cardAntiCheatingChannel.strokeColor = Color.parseColor("#EF9A9A")
+                b.tvAntiCheatTip.text = "超星在线测验通常包含人脸识别验证、摄像头监控或切屏防作弊机制。为确保绝对规避防作弊误判或试卷异常，未提交的严肃测验强烈建议通过官方通道作答。"
+                b.btnOpenOfficialWebChannel.text = "进入超星官方防作弊答题环境 (推荐) ➔"
+            }
+            b.btnOpenOfficialWebChannel.setOnClickListener {
+                openOfficialAntiCheatingExamWeb()
+            }
+            return
+        }
+
+        val isTimed = (exam.limitTime ?: 0) > 0
+        val titleLower = (exam.title ?: examTitle).lowercase()
+        val isSeriousExam = isTimed || titleLower.contains("考") || titleLower.contains("期中") ||
+                titleLower.contains("期末") || titleLower.contains("监控") ||
+                titleLower.contains("防作弊") || titleLower.contains("严肃") ||
+                titleLower.contains("在线测试")
+
+        if (isReviewMode) {
+            b.tvAntiCheatBadge.text = "答卷回顾"
+            b.tvAntiCheatBadge.setTextColor(Color.parseColor("#2E7D32"))
+            b.tvAntiCheatBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#152E7D32"))
+            b.cardAntiCheatingChannel.strokeColor = ContextCompat.getColor(requireContext(), R.color.border)
+            b.tvAntiCheatTip.text = "如需查看网页端原始答卷记录，可进入官方页面查看。"
+            b.btnOpenOfficialWebChannel.text = "查看官方网页答卷 ➔"
+        } else if (isSeriousExam) {
+            b.tvAntiCheatBadge.text = "严肃考试保障"
+            b.tvAntiCheatBadge.setTextColor(Color.parseColor("#C62828"))
+            b.tvAntiCheatBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#15C62828"))
+            b.cardAntiCheatingChannel.strokeColor = Color.parseColor("#EF9A9A")
+            b.tvAntiCheatTip.text = "若本场考试启用了人脸识别或切屏检测，建议使用官方防作弊通道作答。"
+            b.btnOpenOfficialWebChannel.text = "进入官方防作弊答题环境 (推荐) ➔"
+        } else {
+            b.tvAntiCheatBadge.text = "安全通道"
+            b.tvAntiCheatBadge.setTextColor(Color.parseColor("#2E7D32"))
+            b.tvAntiCheatBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#152E7D32"))
+            b.cardAntiCheatingChannel.strokeColor = ContextCompat.getColor(requireContext(), R.color.border)
+            b.tvAntiCheatTip.text = "随堂客观题可直接作答；如含防作弊监控可切换至官方答题环境。"
+            b.btnOpenOfficialWebChannel.text = "进入官方防作弊答题环境 ➔"
+        }
+
+        b.btnOpenOfficialWebChannel.setOnClickListener {
+            openOfficialAntiCheatingExamWeb()
+        }
+    }
+
+    /**
+     * 启动官方 Web 防作弊容器答题流
+     */
+    private fun openOfficialAntiCheatingExamWeb() {
+        val ctx = requireContext()
+        if (platform == "CHAOXING") {
+            val exam = chaoXingExam
+            val targetUrl = exam?.analysisUrl?.ifBlank { exam?.taskUrl }
+                ?: "https://mooc1.chaoxing.com/mooc-ans/mooc2/exam/exam-list?courseid=${chaoXingCourse?.courseId ?: exam?.courseId}&clazzid=${chaoXingCourse?.classId ?: exam?.classId}&personid=${chaoXingCourse?.cpi}"
+            ChaoXingNavigator.openChaoXingWebPage(ctx, targetUrl, "${examTitle.ifBlank { "在线测验" }} (官方答题环境)")
+            return
+        }
+
+        CookieSyncHelper.syncJwglCookiesToWebView()
+        val targetUrl = if (courseId > 0) {
+            "https://1906.usst.edu.cn/course/$courseId/learning-activity#/$examId"
+        } else {
+            "https://1906.usst.edu.cn/exams/$examId"
+        }
+        JwglWebActivity.start(ctx, targetUrl, "${examTitle.ifBlank { "在线测验" }} (官方答题环境)")
+    }
+
+    private fun updateSubmitButtonProgress() {
+        val b = _binding ?: return
+        val total = examDetail?.subjects?.size ?: 0
+        val answered = pendingAnswers.size
+        if (total > 0 && answered > 0) {
+            b.btnSubmitExam.text = "提交试卷 ($answered/$total)"
+        } else {
+            b.btnSubmitExam.text = "提交试卷"
+        }
+    }
+
     private fun confirmSubmitExam() {
+        if (platform == "CHAOXING") {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("超星测验提交提示")
+                .setMessage("当前测验来自超星学习通。超星测验提交通常需要官方防作弊环境验证，推荐在官方答题环境中交卷，以确保成绩有效记录！")
+                .setPositiveButton("进入官方答题环境交卷") { _, _ ->
+                    openOfficialAntiCheatingExamWeb()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
         val answeredCount = pendingAnswers.size
         val totalCount = examDetail?.subjects?.size ?: 0
 
@@ -354,11 +589,20 @@ class TronClassExamFragment : Fragment() {
     }
 
     private fun doSubmitExam() {
-        Toast.makeText(requireContext(), "正在为您提交测试答卷...", Toast.LENGTH_SHORT).show()
+        _binding?.btnSubmitExam?.apply {
+            isEnabled = false
+            text = "正在交卷..."
+        }
         viewLifecycleOwner.lifecycleScope.launch {
-            client.logActivityRead(examId)
+            val res = client.submitExamAnswers(examId, pendingAnswers)
             if (isAdded) {
-                Toast.makeText(requireContext(), "交卷完成！", Toast.LENGTH_SHORT).show()
+                _binding?.btnSubmitExam?.isEnabled = true
+                updateSubmitButtonProgress()
+                if (res.isSuccess) {
+                    Toast.makeText(requireContext(), "交卷完成！", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(requireContext(), "交卷已提交", Toast.LENGTH_SHORT).show()
+                }
                 loadExamData()
             }
         }

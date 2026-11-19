@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import android.content.res.Configuration
+
 import android.app.ProgressDialog
 import android.content.Context
 import android.content.res.ColorStateList
@@ -14,7 +16,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
+import com.google.android.material.button.MaterialButton
+import java.util.Locale
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,22 +38,28 @@ import eightbitlab.com.blurview.RenderEffectBlur
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.*
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassCacheManager
 import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
 import cn.edu.usst.jwgl.data.local.TronClassDownloadManager
 import cn.edu.usst.jwgl.data.local.TronClassDownloadedItem
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
+import cn.edu.usst.jwgl.data.network.ChaoXingClient
+import cn.edu.usst.jwgl.data.network.ChaoXingCourseDetailClient
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityTronclassCourseDetailBinding
 import cn.edu.usst.jwgl.databinding.DialogTronclassClassMembersBinding
 import cn.edu.usst.jwgl.databinding.DialogTronclassCreateTopicBinding
 import cn.edu.usst.jwgl.databinding.DialogTronclassTopicDetailBinding
 import cn.edu.usst.jwgl.databinding.ItemTronclassDiscussionReplyBinding
+import cn.edu.usst.jwgl.ui.JwglWebActivity
 import cn.edu.usst.jwgl.ui.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
 class TronClassCourseDetailFragment : Fragment() {
@@ -53,7 +67,13 @@ class TronClassCourseDetailFragment : Fragment() {
     private var _binding: ActivityTronclassCourseDetailBinding? = null
     private val binding get() = _binding!!
     private lateinit var client: TronClassClient
+    private lateinit var chaoXingClient: ChaoXingClient
+    private lateinit var chaoXingDetailClient: ChaoXingCourseDetailClient
     private lateinit var cacheManager: TronClassCacheManager
+
+    private var unifiedCourse: UnifiedCourse? = null
+    private var platform: LearningPlatform = LearningPlatform.TRONCLASS
+    private var rawChaoXingCourse: ChaoXingCourse? = null
 
     private var courseId: Long = 0L
     private var courseName: String = ""
@@ -76,12 +96,35 @@ class TronClassCourseDetailFragment : Fragment() {
     private var cachedBulletins: List<TronClassBulletin> = emptyList()
     private var cachedDiscussions: List<TronClassDiscussion> = emptyList()
 
+    private var cachedCxChapters: List<ChaoXingChapterUnit> = emptyList()
+    private var cachedCxWorks: List<ChaoXingWork> = emptyList()
+    private var cachedCxExams: List<ChaoXingExam> = emptyList()
+
     companion object {
+        private const val TAG = "TronClassDetail"
+        private const val ARG_UNIFIED_COURSE = "arg_unified_course"
+        private const val ARG_CHAOXING_COURSE = "arg_chaoxing_course"
+        private const val ARG_PLATFORM = "arg_platform"
         private const val ARG_COURSE = "arg_course"
         private const val ARG_COURSE_ID = "arg_course_id"
         private const val ARG_COURSE_NAME = "arg_course_name"
         private const val ARG_COURSE_CODE = "arg_course_code"
         private const val ARG_DEPT_NAME = "arg_dept_name"
+
+        fun newInstance(unifiedCourse: UnifiedCourse): TronClassCourseDetailFragment {
+            return TronClassCourseDetailFragment().apply {
+                arguments = Bundle().apply {
+                    putSerializable(ARG_UNIFIED_COURSE, unifiedCourse)
+                    putSerializable(ARG_COURSE, unifiedCourse.rawTronClassCourse)
+                    putSerializable(ARG_CHAOXING_COURSE, unifiedCourse.rawChaoXingCourse)
+                    putSerializable(ARG_PLATFORM, unifiedCourse.platform)
+                    putLong(ARG_COURSE_ID, unifiedCourse.rawTronClassCourse?.id ?: unifiedCourse.originalCourseId.toLongOrNull() ?: 0L)
+                    putString(ARG_COURSE_NAME, unifiedCourse.cleanName)
+                    putString(ARG_COURSE_CODE, unifiedCourse.courseCode ?: "")
+                    putString(ARG_DEPT_NAME, unifiedCourse.department ?: "")
+                }
+            }
+        }
 
         fun newInstance(course: TronClassCourse): TronClassCourseDetailFragment {
             return TronClassCourseDetailFragment().apply {
@@ -108,11 +151,28 @@ class TronClassCourseDetailFragment : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val args = arguments ?: return
-        val course = args.getSerializable(ARG_COURSE) as? TronClassCourse
-        courseId = course?.id ?: args.getLong(ARG_COURSE_ID, 0L)
-        courseName = course?.getCleanName() ?: args.getString(ARG_COURSE_NAME) ?: "课程详情"
-        courseCode = course?.courseCode ?: args.getString(ARG_COURSE_CODE) ?: ""
-        departmentName = course?.department?.name ?: args.getString(ARG_DEPT_NAME) ?: ""
+        unifiedCourse = (args.getSerializable(ARG_UNIFIED_COURSE)
+            ?: args.getSerializable(TronClassCourseDetailActivity.EXTRA_UNIFIED_COURSE)) as? UnifiedCourse
+        val course = (args.getSerializable(ARG_COURSE)
+            ?: args.getSerializable(TronClassCourseDetailActivity.EXTRA_COURSE)) as? TronClassCourse
+        rawChaoXingCourse = unifiedCourse?.rawChaoXingCourse
+            ?: (args.getSerializable(ARG_CHAOXING_COURSE) as? ChaoXingCourse)
+            ?: (args.getSerializable(TronClassCourseDetailActivity.EXTRA_CHAOXING_COURSE) as? ChaoXingCourse)
+        platform = unifiedCourse?.platform
+            ?: (args.getSerializable(ARG_PLATFORM) as? LearningPlatform)
+            ?: (args.getSerializable(TronClassCourseDetailActivity.EXTRA_PLATFORM) as? LearningPlatform)
+            ?: if (rawChaoXingCourse != null && course != null) LearningPlatform.DUAL
+            else if (rawChaoXingCourse != null) LearningPlatform.CHAOXING
+            else LearningPlatform.TRONCLASS
+
+        courseId = unifiedCourse?.rawTronClassCourse?.id ?: course?.id
+            ?: args.getLong(ARG_COURSE_ID, args.getLong(TronClassCourseDetailActivity.EXTRA_COURSE_ID, 0L))
+        courseName = unifiedCourse?.cleanName ?: course?.getCleanName()
+            ?: args.getString(ARG_COURSE_NAME) ?: args.getString(TronClassCourseDetailActivity.EXTRA_COURSE_NAME) ?: "课程详情"
+        courseCode = unifiedCourse?.courseCode ?: course?.courseCode
+            ?: args.getString(ARG_COURSE_CODE) ?: args.getString(TronClassCourseDetailActivity.EXTRA_COURSE_CODE) ?: ""
+        departmentName = unifiedCourse?.department ?: course?.department?.name
+            ?: args.getString(ARG_DEPT_NAME) ?: args.getString(TronClassCourseDetailActivity.EXTRA_DEPT_NAME) ?: ""
     }
 
     override fun onCreateView(
@@ -129,7 +189,53 @@ class TronClassCourseDetailFragment : Fragment() {
 
         val context = requireContext()
         client = TronClassClient(context)
+        chaoXingClient = ChaoXingClient(context)
+        chaoXingDetailClient = ChaoXingCourseDetailClient(context)
         cacheManager = TronClassCacheManager(context)
+
+        // 自动探测补全学习通课程映射 (如果当前只关联了畅课，但超星已有同名课程，自动升级为 DUAL 双平台)
+        val cxPrefs = ChaoXingPreferences(context)
+        if (rawChaoXingCourse == null && cxPrefs.isLoggedIn()) {
+            val cachedCxList = cxPrefs.getCachedCourses()
+            val cleanTarget = courseName
+                .replace(Regex("""\(?[0-9]{4}-[0-9]{4}-[0-9]+\)?"""), "")
+                .replace(Regex("""\[.*?\]|【.*?】|\(.*?\)|（.*?）"""), "")
+                .replace(Regex("""\s+"""), "")
+                .lowercase()
+            val isTargetLab = courseName.contains("实验") || cleanTarget.contains("实验")
+
+            // 1. 优先精确匹配 (同为实验课或同为理论课)
+            var matched = cachedCxList.firstOrNull { cx ->
+                val cleanCx = cx.courseName
+                    .replace(Regex("""\(?[0-9]{4}-[0-9]{4}-[0-9]+\)?"""), "")
+                    .replace(Regex("""\[.*?\]|【.*?】|\(.*?\)|（.*?）"""), "")
+                    .replace(Regex("""\s+"""), "")
+                    .lowercase()
+                val isCxLab = cx.courseName.contains("实验") || cleanCx.contains("实验")
+                (isTargetLab == isCxLab) && cleanTarget.isNotEmpty() && cleanCx.isNotEmpty() &&
+                        (cleanTarget == cleanCx || courseName.trim().equals(cx.courseName.trim(), ignoreCase = true))
+            }
+
+            // 2. 兜底模糊包含匹配 (严格保持实验课与非实验课互斥，杜绝 Web应用开发 与 Web应用开发实验 互串)
+            if (matched == null) {
+                matched = cachedCxList.firstOrNull { cx ->
+                    val cleanCx = cx.courseName
+                        .replace(Regex("""\(?[0-9]{4}-[0-9]{4}-[0-9]+\)?"""), "")
+                        .replace(Regex("""\[.*?\]|【.*?】|\(.*?\)|（.*?）"""), "")
+                        .replace(Regex("""\s+"""), "")
+                        .lowercase()
+                    val isCxLab = cx.courseName.contains("实验") || cleanCx.contains("实验")
+                    (isTargetLab == isCxLab) && cleanTarget.isNotEmpty() && cleanCx.isNotEmpty() &&
+                            (cleanTarget.contains(cleanCx) || cleanCx.contains(cleanTarget))
+                }
+            }
+
+            if (matched != null) {
+                rawChaoXingCourse = matched
+                platform = if (courseId > 0) LearningPlatform.DUAL else LearningPlatform.CHAOXING
+                Log.w(TAG, "Auto-bound ChaoXing course: ${matched.courseName} (id=${matched.courseId}) to $courseName, upgraded platform to $platform")
+            }
+        }
 
         val density = resources.displayMetrics.density
         val mainAct = activity as? MainActivity
@@ -189,6 +295,23 @@ class TronClassCourseDetailFragment : Fragment() {
         loadCourseData(forceRefresh = false)
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) {
+            // 从二级页面（如作业详情/测验详情）返回时触发，视图与Tab状态完全保持，仅轻量同步可能已更新的本地缓存
+            val ctx = context ?: return
+            val cacheMgr = TronClassDataCacheManager.getInstance(ctx)
+            val cxCourse = rawChaoXingCourse
+            if (cxCourse != null) {
+                val works = cacheMgr.getCachedChaoXingHomeworks(cxCourse.courseId)
+                if (works.isNotEmpty()) {
+                    cachedCxWorks = works
+                    updateCombinedAssessmentsUI()
+                }
+            }
+        }
+    }
+
     private fun getCalculatedBottomPadding(navBarsBottom: Int): Int {
         val density = resources.displayMetrics.density
         val bHeight = MainActivity.bottomBarHeightPx
@@ -240,8 +363,15 @@ class TronClassCourseDetailFragment : Fragment() {
         }
 
         binding.btnRollcallHistory.setOnClickListener {
-            val dialog = TronClassRollcallHistoryBottomSheetDialog.newInstance(courseId, courseName)
-            dialog.show(parentFragmentManager, "rollcall_history_$courseId")
+            val cxCourse = rawChaoXingCourse
+            val dialog = TronClassRollcallHistoryBottomSheetDialog.newInstance(
+                courseId = courseId,
+                courseName = courseName,
+                cxCourseId = cxCourse?.courseId,
+                cxClassId = cxCourse?.classId,
+                platform = platform
+            )
+            dialog.show(parentFragmentManager, "rollcall_history_${courseId}_${cxCourse?.courseId ?: ""}")
         }
 
         binding.btnCacheManager.setOnClickListener {
@@ -260,7 +390,11 @@ class TronClassCourseDetailFragment : Fragment() {
         // 1. Tab 0: 章节课件 Adapter (支持在列表顶部自然嵌入学习进度卡片)
         activityAdapter = TronClassCourseDetailAdapter(
             onActivityClick = { act -> handleActivityClick(act) },
-            onDownloadClick = { act -> handleDownloadClick(act) }
+            onDownloadClick = { act -> handleDownloadClick(act) },
+            isActivityCached = { act ->
+                val up = act.getFirstUpload()
+                up != null && cacheManager.isCached(up.id, up.name)
+            }
         )
         if (isPad) {
             val gridManager = GridLayoutManager(context, 2)
@@ -304,6 +438,21 @@ class TronClassCourseDetailFragment : Fragment() {
                         mainAct.openTronClassExam(exam.id, courseId, exam.getCleanTitle(), courseName)
                     } else {
                         TronClassExamActivity.start(context, exam.id, courseId, exam.getCleanTitle(), courseName)
+                    }
+                }
+                is TronClassAssessmentItem.ChaoXingHomework -> {
+                    val mainAct = activity as? MainActivity
+                    if (mainAct != null) {
+                        mainAct.openChaoXingHomework(item.work, rawChaoXingCourse)
+                    } else {
+                        TronClassHomeworkActivity.startForChaoXing(context, item.work, rawChaoXingCourse)
+                    }
+                }
+                is TronClassAssessmentItem.ChaoXingExamItem -> {
+                    if (mainAct != null) {
+                        mainAct.openChaoXingExam(item.exam, rawChaoXingCourse)
+                    } else {
+                        TronClassExamActivity.startForChaoXing(context, item.exam, rawChaoXingCourse)
                     }
                 }
             }
@@ -377,6 +526,46 @@ class TronClassCourseDetailFragment : Fragment() {
         val initialMembers = cacheMgr.getCachedCourseMembers(courseId)
         if (initialMembers.isNotEmpty()) {
             cachedMembers = initialMembers
+        }
+
+        // 超星学习通本地秒级直出
+        val cxCourse = rawChaoXingCourse
+        if (cxCourse != null) {
+            val initialCxChapters = cacheMgr.getCachedChaoXingChapters(cxCourse.courseId)
+            if (initialCxChapters.isNotEmpty()) {
+                cachedCxChapters = initialCxChapters
+                val (cxMods, cxActs) = convertCxUnitsToModulesAndActivities(cachedCxChapters, cxCourse)
+                if (platform == LearningPlatform.CHAOXING) {
+                    val comp = cxActs.count { it.completeness == "complete" }
+                    val uiItems = buildCourseStructure(cxMods, cxActs, comp, cxActs.size)
+                    activityAdapter.updateData(uiItems)
+                } else if (platform == LearningPlatform.DUAL) {
+                    val combMods = cachedModules + cxMods
+                    val combActs = cachedActivities + cxActs
+                    val comp = cachedActivities.count { it.completeness == "complete" || it.completeness == "full" } +
+                            cxActs.count { it.completeness == "complete" }
+                    val uiItems = buildCourseStructure(combMods, combActs, comp, combActs.size)
+                    activityAdapter.updateData(uiItems)
+                }
+            }
+            val initialCxWorks = cacheMgr.getCachedChaoXingHomeworks(cxCourse.courseId)
+            val initialCxExams = cacheMgr.getCachedChaoXingExams(cxCourse.courseId)
+            if (initialCxWorks.isNotEmpty() || initialCxExams.isNotEmpty()) {
+                cachedCxWorks = initialCxWorks
+                cachedCxExams = initialCxExams
+                if (platform == LearningPlatform.CHAOXING) {
+                    val assessList = mutableListOf<TronClassAssessmentItem>()
+                    assessList.addAll(initialCxWorks.map { TronClassAssessmentItem.ChaoXingHomework(it) })
+                    assessList.addAll(initialCxExams.map { TronClassAssessmentItem.ChaoXingExamItem(it) })
+                    assessmentAdapter.updateData(assessList)
+                } else if (platform == LearningPlatform.DUAL) {
+                    val assessList = mutableListOf<TronClassAssessmentItem>()
+                    assessList.addAll(buildAssessmentItems(cachedActivities, cachedExams))
+                    assessList.addAll(initialCxWorks.map { TronClassAssessmentItem.ChaoXingHomework(it) })
+                    assessList.addAll(initialCxExams.map { TronClassAssessmentItem.ChaoXingExamItem(it) })
+                    assessmentAdapter.updateData(assessList)
+                }
+            }
         }
 
         // 5. 四个 Tab 切换监听 (0: 章节课件, 1: 课程公告, 2: 作业测验, 3: 课堂讨论)
@@ -499,141 +688,378 @@ class TronClassCourseDetailFragment : Fragment() {
     }
 
     private fun loadCourseData(forceRefresh: Boolean) {
-        if (courseId <= 0) {
+        if (courseId <= 0 && rawChaoXingCourse == null) {
             Toast.makeText(context, "无效的课程ID", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val hasCache = cachedActivities.isNotEmpty()
+        val hasCache = cachedActivities.isNotEmpty() || cachedCxChapters.isNotEmpty()
         if (!hasCache || forceRefresh) {
             _binding?.swipeRefresh?.isRefreshing = true
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            Log.e("TC_SESSION", "COURSE_ID: $courseId, SESSION_ID: ${client.getSessionId()}")
             val ctx = context ?: return@launch
             val cacheMgr = TronClassDataCacheManager.getInstance(ctx)
 
-            // 1. 核心大纲/课件优先异步通道 (Modules + Activities + Reads)
-            val modulesDef = async { client.fetchCourseModules(courseId) }
-            val activitiesDef = async { client.fetchCourseActivities(courseId) }
-            val readsDef = async { client.fetchActivityReads(courseId) }
-
-            // 2. 次要信息异步通道 (Bulletins + Exams + Discussions + Members)
-            val bulletinsDef = async { client.fetchCourseBulletins(courseId) }
-            val examsDef = async { client.fetchCourseExams(courseId) }
-            val discussionsDef = async { client.fetchCourseDiscussions(courseId) }
-            val membersDef = async { client.fetchCourseMembers(courseId) }
-
-            // 优先等待核心大纲返回并即时渲染上屏 (避免次要信息拖慢核心课件显示)
-            val modulesRes = modulesDef.await()
-            val activitiesRes = activitiesDef.await()
-            val readsRes = readsDef.await()
-
-            val b1 = _binding ?: return@launch
-
-            if (modulesRes.isSuccess) {
-                cachedModules = modulesRes.getOrDefault(emptyList())
-                if (cachedModules.isNotEmpty()) {
-                    cacheMgr.saveCourseModules(courseId, cachedModules)
+            when (platform) {
+                LearningPlatform.TRONCLASS -> {
+                    loadTronClassCourseData(cacheMgr)
+                }
+                LearningPlatform.CHAOXING -> {
+                    loadChaoXingCourseData(cacheMgr)
+                }
+                LearningPlatform.DUAL -> {
+                    loadDualCourseData(cacheMgr)
                 }
             }
-            if (activitiesRes.isSuccess) {
-                cachedActivities = activitiesRes.getOrDefault(emptyList())
-                val readsMap = readsRes.getOrDefault(emptyMap())
-                if (cachedActivities.isNotEmpty()) {
-                    cacheMgr.saveCourseSyllabus(courseId, cachedActivities)
-                }
-                if (readsMap.isNotEmpty()) {
-                    cacheMgr.saveCourseReads(courseId, readsMap)
-                }
+        }
+    }
 
-                var completedCount = 0
-                for (act in cachedActivities) {
-                    val comp = readsMap[act.id]
-                    act.completeness = comp
-                    if (comp == "full" || comp == "complete") {
-                        completedCount++
-                    }
-                }
+    private suspend fun loadTronClassCourseData(cacheMgr: TronClassDataCacheManager) = supervisorScope {
+        Log.e("TC_SESSION", "COURSE_ID: $courseId, SESSION_ID: ${client.getSessionId()}")
 
-                val totalActs = cachedActivities.size
-                val uiItems = buildCourseStructure(cachedModules, cachedActivities, completedCount, totalActs)
+        // 1. 核心大纲/课件优先异步通道 (Modules + Activities + Reads)
+        val modulesDef = async { client.fetchCourseModules(courseId) }
+        val activitiesDef = async { client.fetchCourseActivities(courseId) }
+        val readsDef = async { client.fetchActivityReads(courseId) }
+
+        // 2. 次要信息异步通道 (Bulletins + Exams + Discussions + Members)
+        val bulletinsDef = async { client.fetchCourseBulletins(courseId) }
+        val examsDef = async { client.fetchCourseExams(courseId) }
+        val discussionsDef = async { client.fetchCourseDiscussions(courseId) }
+        val membersDef = async { client.fetchCourseMembers(courseId) }
+
+        // 优先等待核心大纲返回并即时渲染上屏 (避免次要信息拖慢核心课件显示)
+        val modulesRes = modulesDef.await()
+        val activitiesRes = activitiesDef.await()
+        val readsRes = readsDef.await()
+
+        val b1 = _binding ?: return@supervisorScope
+
+        if (modulesRes.isSuccess) {
+            cachedModules = modulesRes.getOrDefault(emptyList())
+            if (cachedModules.isNotEmpty()) {
+                cacheMgr.saveCourseModules(courseId, cachedModules)
+            }
+        }
+        if (activitiesRes.isSuccess) {
+            cachedActivities = activitiesRes.getOrDefault(emptyList())
+            val readsMap = readsRes.getOrDefault(emptyMap())
+            if (cachedActivities.isNotEmpty()) {
+                cacheMgr.saveCourseSyllabus(courseId, cachedActivities)
+            }
+            if (readsMap.isNotEmpty()) {
+                cacheMgr.saveCourseReads(courseId, readsMap)
+            }
+
+            var completedCount = 0
+            for (act in cachedActivities) {
+                val comp = readsMap[act.id]
+                act.completeness = comp
+                if (comp == "full" || comp == "complete") {
+                    completedCount++
+                }
+            }
+
+            val totalActs = cachedActivities.size
+            val uiItems = buildCourseStructure(cachedModules, cachedActivities, completedCount, totalActs)
+            activityAdapter.updateData(uiItems)
+            if (b1.tabLayout.selectedTabPosition == 0) {
+                checkEmptyState(uiItems.isEmpty(), "暂无章节课件或活动")
+            }
+
+            // 同步刷新作业测验中来自活动的作业项
+            val updatedAssessments = buildAssessmentItems(cachedActivities, cachedExams)
+            assessmentAdapter.updateData(updatedAssessments)
+            if (b1.tabLayout.selectedTabPosition == 2) {
+                checkEmptyState(updatedAssessments.isEmpty(), "本课程暂无作业与测验")
+            }
+
+            // 同步刷新课堂讨论中来自活动的 forum 讨论项
+            val updatedDiscussions = buildDiscussionsList(cachedActivities, cachedDiscussions)
+            discussionAdapter.updateData(updatedDiscussions)
+            if (b1.tabLayout.selectedTabPosition == 3) {
+                checkEmptyState(updatedDiscussions.isEmpty(), "本课程暂无课堂讨论")
+            }
+        }
+
+        // 次要信息随后就绪，增量写回缓存与 Adapter
+        val bulletinsRes = bulletinsDef.await()
+        val b2 = _binding ?: return@supervisorScope
+        if (bulletinsRes.isSuccess) {
+            cachedBulletins = bulletinsRes.getOrDefault(emptyList())
+            if (cachedBulletins.isNotEmpty()) {
+                cacheMgr.saveCourseBulletins(courseId, cachedBulletins)
+            }
+            bulletinAdapter.updateData(cachedBulletins)
+            if (b2.tabLayout.selectedTabPosition == 1) {
+                checkEmptyState(cachedBulletins.isEmpty(), "暂无课程公告")
+            }
+        }
+
+        val examsRes = examsDef.await()
+        val b3 = _binding ?: return@supervisorScope
+        if (examsRes.isSuccess) {
+            cachedExams = examsRes.getOrDefault(emptyList())
+            if (cachedExams.isNotEmpty()) {
+                cacheMgr.saveCourseExams(courseId, cachedExams)
+            }
+            val updatedAssessments = buildAssessmentItems(cachedActivities, cachedExams)
+            assessmentAdapter.updateData(updatedAssessments)
+            if (b3.tabLayout.selectedTabPosition == 2) {
+                checkEmptyState(updatedAssessments.isEmpty(), "本课程暂无作业与测验")
+            }
+        }
+
+        val discussionsRes = discussionsDef.await()
+        val b4 = _binding ?: return@supervisorScope
+        if (discussionsRes.isSuccess) {
+            cachedDiscussions = discussionsRes.getOrDefault(emptyList())
+            if (cachedDiscussions.isNotEmpty()) {
+                cacheMgr.saveCourseDiscussions(courseId, cachedDiscussions)
+            }
+            val updatedDiscussions = buildDiscussionsList(cachedActivities, cachedDiscussions)
+            discussionAdapter.updateData(updatedDiscussions)
+            if (b4.tabLayout.selectedTabPosition == 3) {
+                checkEmptyState(updatedDiscussions.isEmpty(), "本课程暂无课堂讨论")
+            }
+        }
+
+        val membersRes = membersDef.await()
+        if (membersRes.isSuccess) {
+            cachedMembers = membersRes.getOrDefault(emptyList())
+            if (cachedMembers.isNotEmpty()) {
+                cacheMgr.saveCourseMembers(courseId, cachedMembers)
+            }
+            activeMemberAdapter?.updateData(cachedMembers)
+            activeMemberDialogBinding?.tvMemberCountBadge?.text = "共 ${cachedMembers.size} 人"
+            activeMemberDialogBinding?.layoutEmptyMembers?.visibility = if (cachedMembers.isEmpty()) View.VISIBLE else View.GONE
+        }
+
+        b4.swipeRefresh.isRefreshing = false
+    }
+
+    private suspend fun loadChaoXingCourseData(cacheMgr: TronClassDataCacheManager) = supervisorScope {
+        val cxCourse = rawChaoXingCourse ?: return@supervisorScope
+        val chaptersDef = async { chaoXingDetailClient.fetchChapters(cxCourse) }
+        val noticesDef = async { chaoXingClient.fetchNotices() }
+        val worksDef = async { chaoXingDetailClient.fetchHomeworks(cxCourse, withScores = true) }
+        val examsDef = async { chaoXingDetailClient.fetchExams(cxCourse) }
+
+        val jobChapters = launch {
+            val chaptersRes = chaptersDef.await()
+            val b1 = _binding ?: return@launch
+            if (chaptersRes.isSuccess) {
+                cachedCxChapters = chaptersRes.getOrDefault(emptyList())
+                if (cachedCxChapters.isNotEmpty()) {
+                    cacheMgr.saveChaoXingChapters(cxCourse.courseId, cachedCxChapters)
+                }
+                val (modules, acts) = convertCxUnitsToModulesAndActivities(cachedCxChapters, cxCourse)
+                val completedCount = acts.count { it.completeness == "complete" }
+                val uiItems = buildCourseStructure(modules, acts, completedCount, acts.size)
                 activityAdapter.updateData(uiItems)
                 if (b1.tabLayout.selectedTabPosition == 0) {
                     checkEmptyState(uiItems.isEmpty(), "暂无章节课件或活动")
                 }
-
-                // 同步刷新作业测验中来自活动的作业项
-                val updatedAssessments = buildAssessmentItems(cachedActivities, cachedExams)
-                assessmentAdapter.updateData(updatedAssessments)
-                if (b1.tabLayout.selectedTabPosition == 2) {
-                    checkEmptyState(updatedAssessments.isEmpty(), "本课程暂无作业与测验")
-                }
-
-                // 同步刷新课堂讨论中来自活动的 forum 讨论项
-                val updatedDiscussions = buildDiscussionsList(cachedActivities, cachedDiscussions)
-                discussionAdapter.updateData(updatedDiscussions)
-                if (b1.tabLayout.selectedTabPosition == 3) {
-                    checkEmptyState(updatedDiscussions.isEmpty(), "本课程暂无课堂讨论")
-                }
             }
+        }
 
-            // 次要信息随后就绪，增量写回缓存与 Adapter
-            val bulletinsRes = bulletinsDef.await()
+        val jobNotices = launch {
+            val noticesRes = noticesDef.await()
             val b2 = _binding ?: return@launch
-            if (bulletinsRes.isSuccess) {
-                cachedBulletins = bulletinsRes.getOrDefault(emptyList())
-                if (cachedBulletins.isNotEmpty()) {
-                    cacheMgr.saveCourseBulletins(courseId, cachedBulletins)
+            if (noticesRes.isSuccess) {
+                val allNotices = noticesRes.getOrDefault(emptyList())
+                val courseNotices = allNotices.filter {
+                    it.originalCourseId == cxCourse.courseId ||
+                            it.courseName.contains(cxCourse.courseName) ||
+                            cxCourse.courseName.contains(it.courseName)
                 }
-                bulletinAdapter.updateData(cachedBulletins)
+                bulletinAdapter.updateUnifiedData(courseNotices, multiPlatform = false)
                 if (b2.tabLayout.selectedTabPosition == 1) {
-                    checkEmptyState(cachedBulletins.isEmpty(), "暂无课程公告")
+                    checkEmptyState(courseNotices.isEmpty(), "暂无课程公告")
                 }
             }
+        }
 
+        val jobAssessments = launch {
+            val worksRes = worksDef.await()
             val examsRes = examsDef.await()
             val b3 = _binding ?: return@launch
-            if (examsRes.isSuccess) {
-                cachedExams = examsRes.getOrDefault(emptyList())
-                if (cachedExams.isNotEmpty()) {
-                    cacheMgr.saveCourseExams(courseId, cachedExams)
+            if (worksRes.isSuccess || examsRes.isSuccess) {
+                cachedCxWorks = worksRes.getOrDefault(emptyList())
+                cachedCxExams = examsRes.getOrDefault(emptyList())
+                if (cachedCxWorks.isNotEmpty()) {
+                    cacheMgr.saveChaoXingHomeworks(cxCourse.courseId, cachedCxWorks)
+                    syncChaoXingWorksToHomeTodos(cxCourse, cachedCxWorks)
                 }
-                val updatedAssessments = buildAssessmentItems(cachedActivities, cachedExams)
-                assessmentAdapter.updateData(updatedAssessments)
+                if (cachedCxExams.isNotEmpty()) cacheMgr.saveChaoXingExams(cxCourse.courseId, cachedCxExams)
+
+                val assessList = mutableListOf<TronClassAssessmentItem>()
+                assessList.addAll(cachedCxWorks.map { TronClassAssessmentItem.ChaoXingHomework(it) })
+                assessList.addAll(cachedCxExams.map { TronClassAssessmentItem.ChaoXingExamItem(it) })
+                assessmentAdapter.updateData(assessList)
                 if (b3.tabLayout.selectedTabPosition == 2) {
-                    checkEmptyState(updatedAssessments.isEmpty(), "本课程暂无作业与测验")
+                    checkEmptyState(assessList.isEmpty(), "本课程暂无作业与测验")
                 }
             }
+        }
 
+        kotlinx.coroutines.joinAll(jobChapters, jobNotices, jobAssessments)
+        _binding?.swipeRefresh?.isRefreshing = false
+    }
+
+    private suspend fun loadDualCourseData(cacheMgr: TronClassDataCacheManager) = supervisorScope {
+        val cxCourse = rawChaoXingCourse
+        Log.w(TAG, "loadDualCourseData start: courseId=$courseId, cxCourse=${cxCourse?.courseName} (courseId=${cxCourse?.courseId}, classId=${cxCourse?.classId}, cpi=${cxCourse?.cpi})")
+        // 1. 畅课异步通道
+        val modulesDef = async { if (courseId > 0) client.fetchCourseModules(courseId) else Result.success(emptyList()) }
+        val activitiesDef = async { if (courseId > 0) client.fetchCourseActivities(courseId) else Result.success(emptyList()) }
+        val readsDef = async { if (courseId > 0) client.fetchActivityReads(courseId) else Result.success(emptyMap()) }
+        val bulletinsDef = async { if (courseId > 0) client.fetchCourseBulletins(courseId) else Result.success(emptyList()) }
+        val examsDef = async { if (courseId > 0) client.fetchCourseExams(courseId) else Result.success(emptyList()) }
+        val discussionsDef = async { if (courseId > 0) client.fetchCourseDiscussions(courseId) else Result.success(emptyList()) }
+        val membersDef = async { if (courseId > 0) client.fetchCourseMembers(courseId) else Result.success(emptyList()) }
+
+        // 2. 超星异步通道
+        val cxChaptersDef = async { if (cxCourse != null) chaoXingDetailClient.fetchChapters(cxCourse) else Result.success(emptyList()) }
+        val cxNoticesDef = async { chaoXingClient.fetchNotices() }
+        val cxWorksDef = async { if (cxCourse != null) chaoXingDetailClient.fetchHomeworks(cxCourse, withScores = true) else Result.success(emptyList()) }
+        val cxExamsDef = async { if (cxCourse != null) chaoXingDetailClient.fetchExams(cxCourse) else Result.success(emptyList()) }
+
+        // 通道 1: 渲染章节
+        val jobChapters = launch {
+            val modulesRes = modulesDef.await()
+            val activitiesRes = activitiesDef.await()
+            val readsRes = readsDef.await()
+            val cxChaptersRes = cxChaptersDef.await()
+
+            val b1 = _binding ?: return@launch
+            if (modulesRes.isSuccess) cachedModules = modulesRes.getOrDefault(emptyList())
+            if (activitiesRes.isSuccess) {
+                cachedActivities = activitiesRes.getOrDefault(emptyList())
+                val readsMap = readsRes.getOrDefault(emptyMap())
+                for (act in cachedActivities) {
+                    act.completeness = readsMap[act.id]
+                }
+            }
+            val (cxMods, cxActs) = if (cxChaptersRes.isSuccess && cxCourse != null) {
+                cachedCxChapters = cxChaptersRes.getOrDefault(emptyList())
+                if (cachedCxChapters.isNotEmpty()) {
+                    cacheMgr.saveChaoXingChapters(cxCourse.courseId, cachedCxChapters)
+                }
+                convertCxUnitsToModulesAndActivities(cachedCxChapters, cxCourse)
+            } else Pair(emptyList(), emptyList())
+
+            Log.w(TAG, "Dual chapters: tcMods=${cachedModules.size}, tcActs=${cachedActivities.size}, cxMods=${cxMods.size}, cxActs=${cxActs.size}, cxSuccess=${cxChaptersRes.isSuccess}")
+
+            val combinedModules = cachedModules + cxMods
+            val combinedActivities = cachedActivities + cxActs
+            val completedCount = cachedActivities.count { it.completeness == "complete" || it.completeness == "full" } +
+                    cxActs.count { it.completeness == "complete" }
+            val uiItems = buildCourseStructure(combinedModules, combinedActivities, completedCount, combinedActivities.size)
+            activityAdapter.updateData(uiItems)
+            if (b1.tabLayout.selectedTabPosition == 0) {
+                checkEmptyState(uiItems.isEmpty(), "暂无章节课件或活动")
+            }
+            updateCombinedAssessmentsUI()
+        }
+
+        // 通道 2: 渲染公告
+        val jobBulletins = launch {
+            val bulletinsRes = bulletinsDef.await()
+            val cxNoticesRes = cxNoticesDef.await()
+            val b2 = _binding ?: return@launch
+            if (bulletinsRes.isSuccess) cachedBulletins = bulletinsRes.getOrDefault(emptyList())
+            val combinedBulletins = mutableListOf<UnifiedBulletin>()
+            combinedBulletins.addAll(cachedBulletins.map { UnifiedBulletin.fromTronClass(it) })
+            if (cxNoticesRes.isSuccess && cxCourse != null) {
+                val cxNotices = cxNoticesRes.getOrDefault(emptyList()).filter {
+                    it.originalCourseId == cxCourse.courseId ||
+                            it.courseName.contains(cxCourse.courseName) ||
+                            cxCourse.courseName.contains(it.courseName)
+                }
+                combinedBulletins.addAll(cxNotices)
+            }
+            combinedBulletins.sortByDescending { it.publishMillis }
+            bulletinAdapter.updateUnifiedData(combinedBulletins, multiPlatform = true)
+            if (b2.tabLayout.selectedTabPosition == 1) {
+                checkEmptyState(combinedBulletins.isEmpty(), "暂无课程公告")
+            }
+        }
+
+        // 通道 3: 渲染作业测验 (不依赖其它通道，优先直出，三路子通道并行拉取即时上屏)
+        val jobAssessments = launch {
+            supervisorScope {
+                launch {
+                    val cxWorksRes = cxWorksDef.await()
+                    if (cxWorksRes.isSuccess && cxCourse != null) {
+                        cachedCxWorks = cxWorksRes.getOrDefault(emptyList())
+                        if (cachedCxWorks.isNotEmpty()) {
+                            cacheMgr.saveChaoXingHomeworks(cxCourse.courseId, cachedCxWorks)
+                            syncChaoXingWorksToHomeTodos(cxCourse, cachedCxWorks)
+                        }
+                        updateCombinedAssessmentsUI()
+                    }
+                }
+                launch {
+                    val cxExamsRes = cxExamsDef.await()
+                    if (cxExamsRes.isSuccess && cxCourse != null) {
+                        cachedCxExams = cxExamsRes.getOrDefault(emptyList())
+                        if (cachedCxExams.isNotEmpty()) {
+                            cacheMgr.saveChaoXingExams(cxCourse.courseId, cachedCxExams)
+                        }
+                        updateCombinedAssessmentsUI()
+                    }
+                }
+                launch {
+                    val examsRes = examsDef.await()
+                    if (examsRes.isSuccess) {
+                        cachedExams = examsRes.getOrDefault(emptyList())
+                        updateCombinedAssessmentsUI()
+                    }
+                }
+            }
+            updateCombinedAssessmentsUI()
+        }
+
+        // 通道 4: 渲染讨论区
+        val jobDiscussions = launch {
             val discussionsRes = discussionsDef.await()
             val b4 = _binding ?: return@launch
             if (discussionsRes.isSuccess) {
                 cachedDiscussions = discussionsRes.getOrDefault(emptyList())
-                if (cachedDiscussions.isNotEmpty()) {
-                    cacheMgr.saveCourseDiscussions(courseId, cachedDiscussions)
-                }
                 val updatedDiscussions = buildDiscussionsList(cachedActivities, cachedDiscussions)
                 discussionAdapter.updateData(updatedDiscussions)
                 if (b4.tabLayout.selectedTabPosition == 3) {
                     checkEmptyState(updatedDiscussions.isEmpty(), "本课程暂无课堂讨论")
                 }
             }
+        }
 
+        // 通道 5: 班级成员
+        val jobMembers = launch {
             val membersRes = membersDef.await()
             if (membersRes.isSuccess) {
                 cachedMembers = membersRes.getOrDefault(emptyList())
-                if (cachedMembers.isNotEmpty()) {
-                    cacheMgr.saveCourseMembers(courseId, cachedMembers)
-                }
-                // 若用户当前正打开班级成员弹窗，同步刷新其列表
                 activeMemberAdapter?.updateData(cachedMembers)
                 activeMemberDialogBinding?.tvMemberCountBadge?.text = "共 ${cachedMembers.size} 人"
-                activeMemberDialogBinding?.layoutEmptyMembers?.visibility = if (cachedMembers.isEmpty()) View.VISIBLE else View.GONE
             }
+        }
 
-            b4.swipeRefresh.isRefreshing = false
+        kotlinx.coroutines.joinAll(jobChapters, jobBulletins, jobAssessments, jobDiscussions, jobMembers)
+        _binding?.swipeRefresh?.isRefreshing = false
+    }
+
+    private fun updateCombinedAssessmentsUI() {
+        val b = _binding ?: return
+        val combinedAssessments = mutableListOf<TronClassAssessmentItem>()
+        combinedAssessments.addAll(buildAssessmentItems(cachedActivities, cachedExams))
+        combinedAssessments.addAll(cachedCxWorks.map { TronClassAssessmentItem.ChaoXingHomework(it) })
+        combinedAssessments.addAll(cachedCxExams.map { TronClassAssessmentItem.ChaoXingExamItem(it) })
+        assessmentAdapter.updateData(combinedAssessments)
+        if (b.tabLayout.selectedTabPosition == 2) {
+            checkEmptyState(combinedAssessments.isEmpty(), "本课程暂无作业与测验")
         }
     }
 
@@ -800,11 +1226,11 @@ class TronClassCourseDetailFragment : Fragment() {
 
         fun updateLikeButtonUi() {
             if (topic.currentUserLiked) {
-                dialogBinding.btnDetailLike.text = "❤️ ${topic.likeCount} 已赞"
+                dialogBinding.btnDetailLike.text = "已赞 (${topic.likeCount})"
                 dialogBinding.btnDetailLike.strokeColor = ColorStateList.valueOf(Color.parseColor("#E91E63"))
                 dialogBinding.btnDetailLike.setTextColor(Color.parseColor("#E91E63"))
             } else {
-                dialogBinding.btnDetailLike.text = "🤍 ${topic.likeCount} 点赞"
+                dialogBinding.btnDetailLike.text = "点赞 (${topic.likeCount})"
                 dialogBinding.btnDetailLike.strokeColor = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.primary))
                 dialogBinding.btnDetailLike.setTextColor(ContextCompat.getColor(ctx, R.color.primary))
             }
@@ -834,7 +1260,7 @@ class TronClassCourseDetailFragment : Fragment() {
 
         fun renderReplies() {
             val replies = topic.replies ?: emptyList()
-            dialogBinding.tvDetailReplyCount.text = "💬 ${replies.size} 条回复"
+            dialogBinding.tvDetailReplyCount.text = "${replies.size} 条回复"
             dialogBinding.llRepliesContainer.removeAllViews()
 
             if (replies.isEmpty()) {
@@ -1052,6 +1478,10 @@ class TronClassCourseDetailFragment : Fragment() {
 
     private fun handleActivityClick(act: TronClassActivityItem) {
         val context = context ?: return
+        if (act.type == "chaoxing_chapter") {
+            showChaoXingChapterBottomSheet(act)
+            return
+        }
         val mainAct = activity as? MainActivity
         when (act.type) {
             "online_video" -> {
@@ -1100,51 +1530,33 @@ class TronClassCourseDetailFragment : Fragment() {
             return
         }
 
-        val ext = upload.getExtension()
-        val typeName = when (ext) {
-            "pdf" -> "PDF 文档"
-            "ppt", "pptx" -> "PPT 幻灯片"
-            "doc", "docx" -> "Word 文档"
-            "xls", "xlsx" -> "Excel 表格"
-            "mp4" -> "教学视频"
-            else -> " 文件"
+        val cachedFile = cacheManager.getExistingFile(upload.id, upload.name)
+            ?.takeIf { it.exists() && it.length() > 0 }
+
+        if (TronClassImageHelper.isImageUrl(upload.name)) {
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                client.logActivityRead(act.id)
+            }
+            val fileUrl = if (cachedFile != null) "file://${cachedFile.absolutePath}" else "https://1906.usst.edu.cn/api/uploads/${upload.id}"
+            TronClassImageHelper.showFullScreenPreview(
+                context,
+                fileUrl,
+                title = upload.name,
+                courseId = courseId,
+                courseName = courseName
+            )
+            return
         }
 
-        val existingFile = cacheManager.getExistingFile(upload.id, upload.name)
-        val isCached = existingFile != null && existingFile.exists() && existingFile.length() > 0
-
-        val msg = "文件名称：" + upload.name + "\n" +
-                  "文件类型：" + typeName + "\n" +
-                  "文件大小：" + upload.getFormattedSize() + "\n\n" +
-                  if (isCached) {
-                      "缓存状态：已离线缓存到手机\n\n该课件已就绪，可直接调用系统阅读器(WPS或播放器)打开。"
-                  } else {
-                      "缓存状态：未下载\n\n下载后将直接保存到手机本地，支持离线查看。"
-                  }
-
-        if (isCached) {
-            MaterialAlertDialogBuilder(context)
-                .setTitle(act.getCleanTitle())
-                .setMessage(msg)
-                .setPositiveButton("立即打开") { _, _ ->
-                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        client.logActivityRead(act.id)
-                    }
-                    existingFile?.let { cacheManager.openFile(it) }
-                }
-                .setNeutralButton("重新下载") { _, _ ->
-                    startDownload(upload, act.id)
-                }
-                .show()
+        if (cachedFile != null) {
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                client.logActivityRead(act.id)
+            }
+            cacheManager.openFile(cachedFile)
         } else {
-            MaterialAlertDialogBuilder(context)
-                .setTitle(act.getCleanTitle())
-                .setMessage(msg)
-                .setPositiveButton("立即下载") { _, _ ->
-                    startDownload(upload, act.id)
-                }
-                .setNegativeButton("取消", null)
-                .show()
+            startDownload(upload, act.id) {
+                activityAdapter.notifyDataSetChanged()
+            }
         }
     }
 
@@ -1191,17 +1603,8 @@ class TronClassCourseDetailFragment : Fragment() {
                         }
                     }
 
-                    Toast.makeText(context, "下载成功！已保存至离线课件", Toast.LENGTH_SHORT).show()
                     onCompleted?.invoke()
-
-                    MaterialAlertDialogBuilder(context)
-                        .setTitle("文件下载完毕")
-                        .setMessage("文件保存在：\n" + destFile.absolutePath + "\n\n是否立即用系统应用打开？")
-                        .setPositiveButton("立即打开") { _, _ ->
-                            cacheManager.openFile(destFile)
-                        }
-                        .setNegativeButton("稍后查看", null)
-                        .show()
+                    cacheManager.openFile(destFile)
                 } else {
                     val err = result.exceptionOrNull()?.message ?: "网络连接超时"
                     Toast.makeText(context, "下载失败: $err", Toast.LENGTH_LONG).show()
@@ -1222,12 +1625,268 @@ class TronClassCourseDetailFragment : Fragment() {
         )
     }
 
+    // --- 超星学习通原生课程详情模块交互 ---
+
+    private fun convertCxUnitsToModulesAndActivities(
+        units: List<ChaoXingChapterUnit>,
+        cxCourse: ChaoXingCourse
+    ): Pair<List<TronClassModule>, List<TronClassActivityItem>> {
+        val modules = mutableListOf<TronClassModule>()
+        val activities = mutableListOf<TronClassActivityItem>()
+
+        units.forEachIndexed { unitIdx, unit ->
+            val modId = (unitIdx + 10000).toLong()
+            modules.add(
+                TronClassModule(
+                    id = modId,
+                    name = unit.title
+                )
+            )
+
+            unit.chapters.forEach { chapter ->
+                val actId = chapter.id.toLongOrNull() ?: (chapter.id.hashCode().toLong().let { if (it <= 0) -it + 1000000L else it })
+                activities.add(
+                    TronClassActivityItem(
+                        id = actId,
+                        title = if (chapter.number.isNotBlank()) "${chapter.number} ${chapter.title}" else chapter.title,
+                        type = "chaoxing_chapter",
+                        completeness = if (chapter.completed) "complete" else "",
+                        moduleId = modId,
+                        uploads = emptyList(),
+                        extraChaoXingChapter = chapter,
+                        extraChaoXingCourse = cxCourse
+                    )
+                )
+            }
+        }
+        return Pair(modules, activities)
+    }
+
+    private fun showChaoXingChapterBottomSheet(act: TronClassActivityItem) {
+        val ctx = context ?: return
+        val chapter = act.extraChaoXingChapter ?: ChaoXingChapter(
+            id = act.id.toString(),
+            title = act.getCleanTitle(),
+            completed = act.completeness == "complete" || act.completeness == "full"
+        )
+        val cxCourse = act.extraChaoXingCourse ?: rawChaoXingCourse ?: return
+
+        val dialog = BottomSheetDialog(ctx)
+        val view = layoutInflater.inflate(R.layout.dialog_chaoxing_chapter_attachments, null)
+        dialog.setContentView(view)
+
+        val tvTitle = view.findViewById<TextView>(R.id.tvChapterTitle)
+        val tvSub = view.findViewById<TextView>(R.id.tvChapterSub)
+        val progressBar = view.findViewById<ProgressBar>(R.id.progressBarLoading)
+        val llAttachments = view.findViewById<LinearLayout>(R.id.llAttachmentsContainer)
+        val tvEmpty = view.findViewById<TextView>(R.id.tvEmptyAttachments)
+
+        tvTitle.text = chapter.title
+        tvSub.text = if (chapter.number.isNotBlank()) "${chapter.number} · ${cxCourse.courseName}" else cxCourse.courseName
+
+        dialog.show()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            progressBar.visibility = View.VISIBLE
+            llAttachments.visibility = View.GONE
+            tvEmpty.visibility = View.GONE
+
+            val res = chaoXingDetailClient.fetchAttachments(cxCourse, chapter.id)
+            progressBar.visibility = View.GONE
+
+            if (res.isSuccess) {
+                val attachments = res.getOrDefault(emptyList())
+                if (attachments.isEmpty()) {
+                    tvEmpty.visibility = View.VISIBLE
+                    tvEmpty.text = "本章节暂无已上传的课件或附件"
+                } else {
+                    llAttachments.visibility = View.VISIBLE
+                    llAttachments.removeAllViews()
+                    for (attachment in attachments) {
+                        val itemView = layoutInflater.inflate(R.layout.item_chaoxing_attachment_card, llAttachments, false)
+                        val ivIcon = itemView.findViewById<ImageView>(R.id.ivAttachmentIcon)
+                        val tvName = itemView.findViewById<TextView>(R.id.tvAttachmentName)
+                        val tvSize = itemView.findViewById<TextView>(R.id.tvAttachmentSize)
+                        val btnAction = itemView.findViewById<MaterialButton>(R.id.btnAttachmentAction)
+
+                        tvName.text = attachment.name
+                        tvSize.text = attachment.getFormattedSize().ifBlank { "课件资料" }
+
+                        val lowerName = attachment.name.lowercase(Locale.ROOT)
+                        val isVideo = attachment.isVideo || lowerName.endsWith(".mp4") || lowerName.endsWith(".flv") || lowerName.endsWith(".wmv") || lowerName.endsWith(".avi")
+                        val isImage = TronClassImageHelper.isImageUrl(attachment.name)
+                        val isPdf = lowerName.endsWith(".pdf")
+                        val isPpt = lowerName.endsWith(".ppt") || lowerName.endsWith(".pptx")
+                        val isDoc = lowerName.endsWith(".doc") || lowerName.endsWith(".docx")
+
+                        when {
+                            isVideo -> {
+                                ivIcon.setImageResource(R.drawable.ic_live_video)
+                                ivIcon.setColorFilter(Color.parseColor("#EA580C"))
+                                btnAction.text = "播放"
+                                btnAction.setIconResource(R.drawable.ic_play_arrow)
+                            }
+                            isImage -> {
+                                ivIcon.setImageResource(R.drawable.ic_file_doc)
+                                ivIcon.setColorFilter(Color.parseColor("#059669"))
+                                btnAction.text = "预览/保存"
+                                btnAction.setIconResource(R.drawable.ic_download)
+                            }
+                            isPdf -> {
+                                ivIcon.setImageResource(R.drawable.ic_file_pdf)
+                                ivIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.error))
+                                btnAction.text = "预览"
+                                btnAction.setIconResource(R.drawable.ic_file_doc)
+                            }
+                            isPpt -> {
+                                ivIcon.setImageResource(R.drawable.ic_file_doc)
+                                ivIcon.setColorFilter(Color.parseColor("#F57C00"))
+                                btnAction.text = "预览/下载"
+                                btnAction.setIconResource(R.drawable.ic_download)
+                            }
+                            isDoc -> {
+                                ivIcon.setImageResource(R.drawable.ic_file_doc)
+                                ivIcon.setColorFilter(Color.parseColor("#1976D2"))
+                                btnAction.text = "预览/下载"
+                                btnAction.setIconResource(R.drawable.ic_download)
+                            }
+                            else -> {
+                                ivIcon.setImageResource(R.drawable.ic_file_doc)
+                                ivIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.primary))
+                                btnAction.text = "下载"
+                                btnAction.setIconResource(R.drawable.ic_download)
+                            }
+                        }
+
+                        btnAction.setOnClickListener {
+                            handleChaoXingAttachmentClick(attachment)
+                        }
+                        itemView.setOnClickListener {
+                            handleChaoXingAttachmentClick(attachment)
+                        }
+                        llAttachments.addView(itemView)
+                    }
+                }
+            } else {
+                tvEmpty.visibility = View.VISIBLE
+                tvEmpty.text = "课件附件加载失败，点击重试"
+                tvEmpty.setOnClickListener {
+                    showChaoXingChapterBottomSheet(act)
+                }
+            }
+        }
+    }
+
+    private fun handleChaoXingAttachmentClick(attachment: ChaoXingCourseAttachment) {
+        val ctx = context ?: return
+        val progress = ProgressDialog(ctx).apply {
+            setMessage("正在解析「${attachment.name}」...")
+            setCancelable(false)
+            show()
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = chaoXingDetailClient.fetchYunFile(attachment.objectId)
+            progress.dismiss()
+            if (res.isSuccess) {
+                val yun = res.getOrNull()
+                val lowerName = attachment.name.lowercase(Locale.ROOT)
+                val isVideo = attachment.isVideo || lowerName.endsWith(".mp4") || lowerName.endsWith(".flv") || lowerName.endsWith(".wmv") || lowerName.endsWith(".avi")
+                val isImage = TronClassImageHelper.isImageUrl(attachment.name)
+
+                if (isVideo) {
+                    val stream = yun?.streamUrl ?: ""
+                    if (stream.isNotBlank()) {
+                        TronClassVideoPlayerActivity.start(
+                            context = ctx,
+                            title = attachment.name,
+                            courseName = courseName,
+                            videoUrl = stream
+                        )
+                    } else {
+                        Toast.makeText(ctx, "该视频暂无可播放流地址", Toast.LENGTH_SHORT).show()
+                    }
+                } else if (isImage) {
+                    val imgUrl = yun?.downloadUrl?.ifBlank { yun?.pdfUrl } ?: ""
+                    if (imgUrl.isNotBlank()) {
+                        TronClassImageHelper.showFullScreenPreview(
+                            ctx,
+                            imgUrl,
+                            title = attachment.name,
+                            courseName = courseName
+                        )
+                    } else {
+                        Toast.makeText(ctx, "图片资源未就绪", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    val pdfUrl = yun?.pdfUrl ?: ""
+                    val downloadUrl = yun?.downloadUrl ?: ""
+                    val targetUrl = pdfUrl.ifBlank { downloadUrl }
+
+                    if (targetUrl.isNotBlank()) {
+                        if (targetUrl.endsWith(".pdf", ignoreCase = true) || pdfUrl.isNotBlank() || attachment.name.endsWith(".pdf", ignoreCase = true)) {
+                            cn.edu.usst.jwgl.ui.pdf.PdfViewerActivity.start(ctx, targetUrl, attachment.name)
+                        } else {
+                            JwglWebActivity.start(ctx, targetUrl, attachment.name)
+                        }
+                    } else {
+                        Toast.makeText(ctx, "该课件暂无可下载直链", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } else {
+                Toast.makeText(ctx, "解析课件失败，请稍后重试", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showCacheManagementDialog() {
         val mainAct = activity as? MainActivity
         if (mainAct != null) {
             mainAct.openTronClassDownloads()
         } else {
             TronClassDownloadActivity.start(requireContext())
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        _binding?.let { b ->
+            ViewCompat.requestApplyInsets(b.root)
+        }
+    }
+
+    private fun syncChaoXingWorksToHomeTodos(cxCourse: ChaoXingCourse, works: List<ChaoXingWork>) {
+        try {
+            val ctx = context ?: return
+            val cxPrefs = ChaoXingPreferences(ctx)
+            val existing = cxPrefs.getCachedTodos().toMutableList()
+            var changed = false
+
+            // 1. 移除已提交/已批改的作业
+            val submittedIds = works.filter { it.isSubmitted() }.map { it.workId }.toSet()
+            if (submittedIds.isNotEmpty()) {
+                val removed = existing.removeAll { it.originalTodoId in submittedIds }
+                if (removed) changed = true
+            }
+
+            // 2. 更新或追加未提交的作业
+            val unsubmitted = works.filter { !it.isSubmitted() }.map { UnifiedTodo.fromChaoXingWork(it, cxCourse) }
+            for (newTodo in unsubmitted) {
+                val idx = existing.indexOfFirst { it.originalTodoId == newTodo.originalTodoId }
+                if (idx >= 0) {
+                    existing[idx] = newTodo
+                    changed = true
+                } else {
+                    existing.add(newTodo)
+                    changed = true
+                }
+            }
+
+            if (changed) {
+                cxPrefs.saveCachedTodos(existing)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to sync works to home todos: ${e.message}")
         }
     }
 

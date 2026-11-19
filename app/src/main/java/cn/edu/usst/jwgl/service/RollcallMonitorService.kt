@@ -22,7 +22,13 @@ class RollcallMonitorService : Service() {
     private var pollJob: Job? = null
 
     private val tronClassClient by lazy { TronClassClient(this) }
+    private val chaoXingClient by lazy { cn.edu.usst.jwgl.data.network.ChaoXingClient(this) }
     private val prefs by lazy { TronClassPreferences.getInstance(this) }
+
+    @Volatile
+    private var cachedChaoXingCourses: List<cn.edu.usst.jwgl.data.model.ChaoXingCourse> = emptyList()
+    @Volatile
+    private var lastChaoXingCourseFetchMs: Long = 0L
 
     companion object {
         private const val TAG = "RollcallMonitorService"
@@ -31,6 +37,7 @@ class RollcallMonitorService : Service() {
         const val ACTION_CHECK_NOW = "cn.edu.usst.jwgl.action.CHECK_NOW"
 
         private const val POLL_INTERVAL_MS = 20_000L // 20 秒轮询一次
+        private const val CHAOXING_COURSE_CACHE_TTL_MS = 30 * 60 * 1000L
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -41,8 +48,8 @@ class RollcallMonitorService : Service() {
             return START_NOT_STICKY
         }
 
-        // 校验开关与登录状态
-        if (!prefs.isRollcallMonitorEnabled() || !prefs.isLoggedIn()) {
+        // 校验开关与登录状态（畅课或超星任一已登录即可运行）
+        if (!prefs.isRollcallMonitorEnabled() || (!prefs.isLoggedIn() && !chaoXingClient.isLoggedIn())) {
             Log.i(TAG, "Monitor disabled or not logged in, stopping service.")
             stopMonitoringAndSelf()
             return START_NOT_STICKY
@@ -133,6 +140,15 @@ class RollcallMonitorService : Service() {
     }
 
     private suspend fun checkRollcallsOnce(session: ScheduledClassSession) {
+        if (prefs.isLoggedIn()) {
+            checkTronClassRollcalls(session)
+        }
+        if (chaoXingClient.isLoggedIn()) {
+            checkChaoXingLocationSigns(session)
+        }
+    }
+
+    private suspend fun checkTronClassRollcalls(session: ScheduledClassSession) {
         val res = tronClassClient.fetchOngoingRollcalls()
         if (!res.isSuccess) {
             Log.d(TAG, "fetchOngoingRollcalls returned failure: ${res.exceptionOrNull()?.message}")
@@ -151,34 +167,81 @@ class RollcallMonitorService : Service() {
                 continue
             }
 
-            // 立即标记为已处理，防止重复通知或重复提交
-            prefs.markRollcallHandled(rollcallId)
-
             val normType = rollcall.getNormalizedType()
             val cName = rollcall.courseName ?: session.courseName
 
-            Log.i(TAG, "Detected ongoing rollcall: id=$rollcallId, type=$normType, course=$cName")
-
+            // 仅监听提醒模式：标记已处理并通知用户手动签到
+            prefs.markRollcallHandled(rollcallId)
+            Log.i(TAG, "Notifying user for manual rollcall: id=$rollcallId, type=$normType")
             when (normType) {
+                "number" -> RollcallNotificationHelper.notifyNumberRollcall(this, rollcallId, cName)
                 "radar" -> {
-                    val matchedSession = RollcallScheduleHelper.findMatchingClassSession(this, rollcall.courseName) ?: session
-                    RollcallNotificationHelper.notifyRadarRollcall(this, rollcallId, cName, matchedSession.room)
-                }
-                "number" -> {
-                    RollcallNotificationHelper.notifyNumberRollcall(this, rollcallId, cName)
-                }
-                "qr_code" -> {
-                    RollcallNotificationHelper.notifyQrRollcall(this, rollcallId, cName)
-                }
-                else -> {
-                    RollcallNotificationHelper.notifyGenericRollcall(
-                        this,
-                        rollcallId,
-                        cName,
-                        rollcall.getTypeDisplayName()
+                    val room = rollcall.classroom ?: session.room
+                    RollcallNotificationHelper.notifyRadarResult(
+                        context = this,
+                        rollcallId = rollcallId,
+                        courseName = cName,
+                        building = null,
+                        success = false,
+                        message = "已检测到课堂雷达签到，点击手动使用定位签到",
+                        classroom = room,
+                        latitude = rollcall.latitude,
+                        longitude = rollcall.longitude,
+                        scope = rollcall.scope
                     )
                 }
+                "qr_code" -> RollcallNotificationHelper.notifyQrRollcall(this, rollcallId, cName)
+                "self_registration" -> RollcallNotificationHelper.notifyGenericRollcall(
+                    this,
+                    rollcallId,
+                    cName,
+                    "自主签到"
+                )
+                else -> RollcallNotificationHelper.notifyGenericRollcall(
+                    this,
+                    rollcallId,
+                    cName,
+                    rollcall.getTypeDisplayName()
+                )
             }
+        }
+    }
+
+    /**
+     * 轮询超星学习通进行中的“位置签到”，发现后发送提醒通知由用户手动完成。
+     */
+    private suspend fun checkChaoXingLocationSigns(session: ScheduledClassSession) {
+        val now = System.currentTimeMillis()
+        if (cachedChaoXingCourses.isEmpty() || now - lastChaoXingCourseFetchMs > CHAOXING_COURSE_CACHE_TTL_MS) {
+            val fetched = chaoXingClient.fetchCourses().getOrNull()
+            if (!fetched.isNullOrEmpty()) {
+                cachedChaoXingCourses = fetched
+                lastChaoXingCourseFetchMs = now
+            }
+        }
+        if (cachedChaoXingCourses.isEmpty()) return
+
+        val activePairs = chaoXingClient.fetchActiveSignsForCourses(cachedChaoXingCourses).getOrNull() ?: return
+        val account = cn.edu.usst.jwgl.data.local.AuthPreferences(this).getStudentId()
+        val store = cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(this, "chaoxing")
+
+        for ((course, item) in activePairs) {
+            if (item.resolvedSignTypeName != "位置签到") continue
+            val activeId = item.id
+            if (activeId <= 0L) continue
+            if (prefs.isRollcallHandled(activeId)) continue
+            if (account.isNotBlank() && store.state(account, activeId) != null) {
+                prefs.markRollcallHandled(activeId)
+                continue
+            }
+
+            prefs.markRollcallHandled(activeId)
+            RollcallNotificationHelper.notifyGenericRollcall(
+                this,
+                activeId,
+                course.courseName,
+                "超星位置签到"
+            )
         }
     }
 

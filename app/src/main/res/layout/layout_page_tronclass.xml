@@ -10,25 +10,39 @@
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipeRefreshTronClass"
-        android:enabled="false"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <androidx.core.widget.NestedScrollView
-            android:id="@+id/scrollTronClass"
+        <androidx.coordinatorlayout.widget.CoordinatorLayout
+            android:id="@+id/coordinatorTronClass"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:fillViewport="true">
+            android:layout_height="match_parent">
 
-            <LinearLayout
-                android:id="@+id/llTronClassContent"
+            <com.google.android.material.appbar.AppBarLayout
+                android:id="@+id/appBarTronClass"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingBottom="48dp">
+                android:background="@android:color/transparent"
+                android:stateListAnimator="@null"
+                app:elevation="0dp"
+                app:liftOnScroll="false"
+                app:liftOnScrollColor="@android:color/transparent">
 
-                <!-- Space for Floating Header -->
+                <com.google.android.material.appbar.CollapsingToolbarLayout
+                    android:id="@+id/collapsingToolbarTronClass"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="96dp"
+                    app:titleEnabled="false"
+                    app:layout_scrollFlags="scroll|exitUntilCollapsed">
+
+                    <LinearLayout
+                        android:id="@+id/llTronClassCollapsibleHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+<!-- Space for Floating Header -->
                 <View
                     android:id="@+id/viewTronClassHeaderSpacing"
                     android:layout_width="match_parent"
@@ -70,7 +84,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="周智轩同学"
-                                    android:textColor="@color/on_primary"
+                                    android:textColor="#FFFFFF"
                                     android:textSize="20sp"
                                     android:textStyle="bold" />
 
@@ -78,7 +92,7 @@
                                     android:id="@+id/tvTronClassUserNo"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_marginTop="3dp"
                                     android:text="学号: 2435055230"
                                     android:textColor="#E0FFFFFF"
                                     android:textSize="13sp" />
@@ -94,7 +108,7 @@
                                 android:insetBottom="0dp"
                                 android:paddingHorizontal="12dp"
                                 android:paddingVertical="0dp"
-                                android:text="⚡ 课堂签到"
+                                android:text="课堂签到"
                                 android:textColor="@color/primary"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
@@ -126,11 +140,11 @@
                             android:paddingVertical="9dp"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🚨"
-                                android:textSize="15sp" />
+                            <ImageView
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:src="@drawable/ic_location"
+                                app:tint="#FFFFFF" />
 
                             <TextView
                                 android:id="@+id/tvTronClassHeroRollcallCourse"
@@ -174,7 +188,37 @@
 
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 三列 Tab 导航栏：作业、公告、课程 -->
+                <!-- 双平台（全部 / 畅课 / 学习通）快速过滤药丸栏已废弃，改为顶栏圆形按钮切换模式 -->
+                <LinearLayout
+                    android:id="@+id/layoutPlatformFilter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnFilterAll"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btnFilterTronClass"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btnFilterChaoXing"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
+
+                </LinearLayout>
+
+                    </LinearLayout>
+
+                </com.google.android.material.appbar.CollapsingToolbarLayout>
+
                 <com.google.android.material.tabs.TabLayout
                     android:id="@+id/tabLayoutTronClass"
                     android:layout_width="match_parent"
@@ -208,11 +252,20 @@
 
                 </com.google.android.material.tabs.TabLayout>
 
-                <!-- Tab 1 容器: 待办作业与测验 -->
+            </com.google.android.material.appbar.AppBarLayout>
+
+            <FrameLayout
+                android:id="@+id/llTronClassContent"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                
+                app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+<!-- Tab 1 容器: 待办作业与测验 -->
                 <LinearLayout
                     android:id="@+id/layoutTabTodos"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:orientation="vertical"
                     android:visibility="visible">
 
@@ -251,8 +304,9 @@
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvTronClassTodos"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
                         tools:listitem="@layout/item_tronclass_todo" />
 
                     <TextView
@@ -263,7 +317,7 @@
                         android:layout_marginVertical="16dp"
                         android:gravity="center"
                         android:padding="20dp"
-                        android:text="🎉 太棒了，当前暂无任何待交作业！"
+                        android:text="当前暂无待交作业"
                         android:textColor="@color/text_tertiary"
                         android:textSize="14sp"
                         android:visibility="gone" />
@@ -274,7 +328,7 @@
                 <LinearLayout
                     android:id="@+id/layoutTabBulletins"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:orientation="vertical"
                     android:visibility="gone">
 
@@ -313,8 +367,9 @@
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvTronClassBulletins"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
                         tools:listitem="@layout/item_tronclass_bulletin" />
 
                     <TextView
@@ -336,7 +391,7 @@
                 <LinearLayout
                     android:id="@+id/layoutTabCourses"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:orientation="vertical"
                     android:visibility="gone">
 
@@ -443,8 +498,9 @@
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvTronClassCourses"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
                         tools:listitem="@layout/item_tronclass_course" />
 
                     <!-- Empty Courses View -->
@@ -463,9 +519,9 @@
 
                 </LinearLayout>
 
-            </LinearLayout>
+            </FrameLayout>
 
-        </androidx.core.widget.NestedScrollView>
+        </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
@@ -511,10 +567,24 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="0dp"
                 android:layout_weight="1"
-                android:text="一网畅学 · 移动教学"
+                android:text="课程门户"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTogglePlatformMode"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:padding="0dp"
+                android:contentDescription="切换纯畅课/双平台融合模式"
+                app:icon="@drawable/ic_layers"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/primary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTronClassCacheManager"
