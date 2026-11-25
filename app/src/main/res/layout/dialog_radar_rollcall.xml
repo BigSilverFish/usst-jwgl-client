@@ -159,37 +159,6 @@
 
                 </LinearLayout>
 
-                <!-- 教学楼选择下拉框 (已隐藏保留 ID 兼容) -->
-                <LinearLayout
-                    android:id="@+id/layoutBuildingSelector"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="32dp"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginBottom="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        app:cardBackgroundColor="@color/surface_variant"
-                        app:cardCornerRadius="8dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/border"
-                        app:strokeWidth="0.8dp">
-
-                        <Spinner
-                            android:id="@+id/spinnerBuildings"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:paddingHorizontal="10dp" />
-
-                    </com.google.android.material.card.MaterialCardView>
-
-                </LinearLayout>
-
             </RadioGroup>
 
         </LinearLayout>

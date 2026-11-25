@@ -30,15 +30,31 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import android.content.res.Configuration
+import android.util.Base64
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.updatePadding
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityWebViewBinding
 import cn.edu.usst.jwgl.util.CookieSyncHelper
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -118,6 +134,12 @@ class JwglWebActivity : AppCompatActivity() {
     private var isDesktopMode = false
     private var isLiveNavigation = false
     private var filePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+
+    private val liveChaseController by lazy { LiveStreamChaseController(this) { binding.webView } }
+
+    private var isLiveChaseFrameEnabled: Boolean
+        get() = liveChaseController.isLiveChaseFrameEnabled
+        set(value) { liveChaseController.isLiveChaseFrameEnabled = value }
 
     private val fileChooserLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -334,6 +356,9 @@ class JwglWebActivity : AppCompatActivity() {
         }
         updateDesktopMenuItemTitle()
 
+        val isLiveUrl = targetUrl.contains("live.usst.edu.cn")
+        updateLiveMenuItemsVisibility(isLiveUrl)
+
         // 悬浮横幅关闭按钮
         binding.btnRollcallBannerClose.setOnClickListener {
             binding.cardRollcallBanner.visibility = View.GONE
@@ -363,11 +388,34 @@ class JwglWebActivity : AppCompatActivity() {
                     }
                     true
                 }
+                R.id.action_toggle_chase_frame -> {
+                    toggleLiveChaseFrame(item)
+                    true
+                }
+                R.id.action_sync_live_now -> {
+                    triggerManualSyncLiveNow()
+                    true
+                }
                 else -> false
             }
         }
     }
 
+    private fun updateLiveMenuItemsVisibility(isLiveUrl: Boolean) {
+        binding.toolbar.menu.findItem(R.id.action_toggle_chase_frame)?.apply {
+            isVisible = isLiveUrl
+            title = if (isLiveChaseFrameEnabled) "直播低延迟追帧 (已开启)" else "直播低延迟追帧 (已暂停)"
+        }
+        binding.toolbar.menu.findItem(R.id.action_sync_live_now)?.isVisible = isLiveUrl
+    }
+
+    /**
+     * 启动直播低延迟自适应追帧守护引擎
+     * 注入 JS 守护器，智能平滑追帧 (1.25x) 并对超大滞后秒级跳跃对齐，将校外 15-20s 延迟压缩至 1s 左右
+     */
+    private fun startLiveChaseFrameGuard() = liveChaseController.startLiveChaseFrameGuard()
+    private fun toggleLiveChaseFrame(item: android.view.MenuItem) = liveChaseController.toggleLiveChaseFrame(item)
+    private fun triggerManualSyncLiveNow() = liveChaseController.triggerManualSyncLiveNow()
     private fun updateDesktopMenuItemTitle() {
         val menuItem = binding.toolbar.menu.findItem(R.id.action_toggle_desktop) ?: return
         menuItem.title = if (isDesktopMode) "切换为手机版" else "切换为电脑版"
@@ -707,6 +755,8 @@ class JwglWebActivity : AppCompatActivity() {
 
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
                 if (url != null && url.contains("live.usst.edu.cn")) {
+                    startLiveChaseFrameGuard()
+                    updateLiveMenuItemsVisibility(true)
                     if (!searchQuery.isNullOrBlank() || !targetDate.isNullOrBlank()) {
                         val quotedQuery = JSONObject.quote(searchQuery ?: "")
                         val quotedTargetDate = JSONObject.quote(targetDate ?: "")
