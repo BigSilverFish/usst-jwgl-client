@@ -12,8 +12,6 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -21,10 +19,13 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import cn.edu.usst.jwgl.R
-import cn.edu.usst.jwgl.data.model.RollcallSubmitResult
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.DialogRadarRollcallBinding
-import cn.edu.usst.jwgl.util.CoordinateUtils
+import cn.edu.usst.jwgl.util.CoordinateSystem
+import cn.edu.usst.jwgl.util.RadarLocationSelection
+import cn.edu.usst.jwgl.util.RollcallLocation
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -51,10 +52,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private val isChaoXingMode: Boolean
         get() = !chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()
 
-    private var selectedLatitude: Double = 31.292508
-    private var selectedLongitude: Double = 121.557765
-    private var selectedAccuracy: Double = 15.0
+    private var selectedLatitude: Double = 0.0
+    private var selectedLongitude: Double = 0.0
+    private var selectedAccuracy: Double = 0.0
     private var selectedAddress: String = "上海理工大学"
+
+    private val locationSelection = RadarLocationSelection()
+    private var deviceLocationTimeoutJob: Job? = null
 
     private var onSignSuccessListener: (() -> Unit)? = null
     private var activeLocationListener: LocationListener? = null
@@ -69,7 +73,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         } else {
             val b = _binding ?: return@registerForActivityResult
             b.tvGpsStatus.text = "定位权限被拒绝，请在系统设置中允许定位权限"
-            Toast.makeText(requireContext(), "雷达签到需要允许本机定位权限", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), "雷达签到须允许本机定位权限", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -145,67 +149,14 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             binding.tvRadarAttendanceStats.visibility = View.GONE
         }
 
-        // 1. 初始化教学楼下拉框（适配深色与浅色模式文字与背景）
-        val buildings = CoordinateUtils.USST_BUILDINGS
-        val buildingNames = buildings.map { "${it.name} (${it.campus})" }
-        val adapter = object : ArrayAdapter<String>(requireContext(), android.R.layout.simple_spinner_item, buildingNames) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent)
-                (v as? android.widget.TextView)?.apply {
-                    setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                    textSize = 13f
-                }
-                return v
-            }
-
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getDropDownView(position, convertView, parent)
-                (v as? android.widget.TextView)?.apply {
-                    setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                    setBackgroundColor(ContextCompat.getColor(context, R.color.surface))
-                    setPadding(36, 28, 36, 28)
-                    textSize = 13f
-                }
-                return v
-            }
-        }.apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        binding.spinnerBuildings.adapter = adapter
-
-        // 2. 智能匹配：根据传入的教室名称或课程匹配最近的教学楼
-        val matched = CoordinateUtils.findMatchingBuilding(classroom) ?: CoordinateUtils.findMatchingBuilding(courseName)
-        val defaultIndex = if (matched != null) {
-            buildings.indexOf(matched).coerceAtLeast(0)
-        } else {
-            0
-        }
-        binding.spinnerBuildings.setSelection(defaultIndex)
-        applyBuildingLocation(buildings[defaultIndex])
-
-        // 仅使用本机真实定位模式 (手机原生 GPS / 基站定位)
+        // 仅支持手机本机真实 GPS / 网络定位
         binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
         binding.rbModeCurrentGps.isChecked = true
+        binding.layoutGpsStatus.visibility = View.VISIBLE
         checkLocationPermissionAndFetch()
-
-        updateModeVisibility()
     }
 
     private fun setupListeners() {
-        binding.spinnerBuildings.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                // Keep spinner safe; building spoofing mode is removed.
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
-            updateModeVisibility()
-            if (checkedId == R.id.rbModeCurrentGps) {
-                checkLocationPermissionAndFetch()
-            }
-        }
-
         binding.btnRefreshGps.setOnClickListener {
             checkLocationPermissionAndFetch()
         }
@@ -219,27 +170,41 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
     }
 
-    private fun updateModeVisibility() {
-        binding.layoutGpsStatus.visibility = View.VISIBLE
+    private fun stopDeviceLocationUpdates() {
+        deviceLocationTimeoutJob?.cancel()
+        deviceLocationTimeoutJob = null
+        activeLocationListener?.let { listener ->
+            try {
+                val lm = context?.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                lm?.removeUpdates(listener)
+            } catch (_: Exception) {}
+        }
+        activeLocationListener = null
     }
 
-    private fun applyBuildingLocation(building: CoordinateUtils.CampusBuilding) {
-        selectedLatitude = building.latitude
-        selectedLongitude = building.longitude
-        selectedAccuracy = 15.0
-        selectedAddress = "上海理工大学 ${building.name}"
-
-        binding.tvCoordinatesDisplay.text = String.format(
-            Locale.CHINA,
-            "纬度: %.6f, 经度: %.6f",
-            selectedLatitude,
-            selectedLongitude
+    private fun toDeviceRollcallLocation(loc: Location): RollcallLocation {
+        val providerName = when (loc.provider) {
+            LocationManager.GPS_PROVIDER -> "卫星高精GPS"
+            LocationManager.NETWORK_PROVIDER -> "基站/Wi-Fi网络"
+            else -> "融合定位传感器"
+        }
+        return RollcallLocation(
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            coordinateSystem = CoordinateSystem.WGS84,
+            source = providerName,
+            observedAtMillis = loc.time,
+            accuracyMeters = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null
         )
-        binding.tvSelectedBuildingCampus.text = "基准: 上海理工大学 ${building.name} (${building.campus})"
-        binding.tvAccuracyTip.text = "基准精度: ±15m"
     }
 
     private fun checkLocationPermissionAndFetch() {
+        stopDeviceLocationUpdates()
+        locationSelection.select(RadarLocationSelection.Mode.DEVICE, null)
+        selectedLatitude = 0.0
+        selectedLongitude = 0.0
+        selectedAccuracy = 0.0
+
         val finePerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_FINE_LOCATION)
         val coarsePerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_COARSE_LOCATION)
 
@@ -257,48 +222,68 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
     @SuppressLint("MissingPermission")
     private fun fetchDeviceLocation() {
+        stopDeviceLocationUpdates()
+        val requestGen = locationSelection.beginDeviceRequest()
+        selectedLatitude = 0.0
+        selectedLongitude = 0.0
+        selectedAccuracy = 0.0
         binding.tvGpsStatus.text = "正在通过系统 GPS / 基站获取高精度坐标..."
+
         val locationManager = requireContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
+            locationSelection.cancelDeviceRequest()
             binding.tvGpsStatus.text = "设备无可用定位模块，建议切回教学楼基准"
             return
         }
 
-        var bestLocation: Location? = null
-        val maxCacheAgeMs = 10 * 60 * 1000L // 只采纳10分钟以内的有效近期缓存，避免使用校外历史旧坐标
         val now = System.currentTimeMillis()
-
-        // 尝试从 GPS 和 Network 获取最近的已缓存位置
+        var acceptedRawLoc: Location? = null
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
         for (provider in providers) {
             try {
                 if (locationManager.isProviderEnabled(provider)) {
                     val loc = locationManager.getLastKnownLocation(provider)
-                    if (loc != null && (now - loc.time) <= maxCacheAgeMs) {
-                        if (bestLocation == null || loc.accuracy < bestLocation.accuracy) {
-                            bestLocation = loc
-                        }
+                    if (loc != null && locationSelection.acceptDeviceLocation(requestGen, toDeviceRollcallLocation(loc), now)) {
+                        acceptedRawLoc = loc
                     }
                 }
-            } catch (ignored: Exception) {}
+            } catch (_: Exception) {}
         }
 
-        if (bestLocation != null) {
-            handleReceivedLocation(bestLocation)
+        val cachedAccepted = locationSelection.selected
+        if (cachedAccepted != null && acceptedRawLoc != null) {
+            renderAcceptedDeviceLocation(cachedAccepted, acceptedRawLoc)
+            if ((cachedAccepted.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
+                return
+            }
         }
 
-        // 同时发起实时单次定位监听以获得最新数据（并发向卫星和网络定位申请更新）
+        // 同时发起实时单次定位监听以获得最新高精数据（严格校验代次、2分钟有效期与100m精度门槛）
+        var updateRequested = false
         try {
             val listener = object : LocationListener {
                 override fun onLocationChanged(loc: Location) {
-                    if (_binding == null || !isAdded) {
+                    if (_binding == null || !isAdded || !locationSelection.isCurrentRequest(requestGen)) {
                         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
-                        activeLocationListener = null
+                        if (activeLocationListener === this) activeLocationListener = null
                         return
                     }
-                    handleReceivedLocation(loc)
-                    try { locationManager.removeUpdates(this) } catch (_: Exception) {}
-                    activeLocationListener = null
+                    val candidate = toDeviceRollcallLocation(loc)
+                    if (locationSelection.acceptDeviceLocation(requestGen, candidate, System.currentTimeMillis())) {
+                        val normalized = locationSelection.selected
+                        if (normalized != null) {
+                            renderAcceptedDeviceLocation(normalized, loc)
+                        }
+                        if ((normalized?.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
+                            stopDeviceLocationUpdates()
+                        }
+                    } else if (locationSelection.selected == null && loc.hasAccuracy() && loc.accuracy > RadarLocationSelection.MAX_DEVICE_ACCURACY_METERS) {
+                        _binding?.tvGpsStatus?.text = String.format(
+                            Locale.CHINA,
+                            "已收到弱定位信号 (±%.0fm > 100m)，正在等待更精准定位...",
+                            loc.accuracy
+                        )
+                    }
                 }
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
                 override fun onProviderEnabled(provider: String) {}
@@ -306,7 +291,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             }
             activeLocationListener = listener
 
-            var updateRequested = false
             if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, listener)
                 updateRequested = true
@@ -316,38 +300,48 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 updateRequested = true
             }
 
-            if (!updateRequested && bestLocation == null) {
+            if (!updateRequested && locationSelection.selected == null) {
+                locationSelection.cancelDeviceRequest()
+                activeLocationListener = null
                 binding.tvGpsStatus.text = "GPS与网络定位服务均未开启，请先在系统设置中开启定位"
+                return
             }
-        } catch (e: Exception) {
-            val b = _binding
-            if (b != null && bestLocation == null) {
-                b.tvGpsStatus.text = "GPS定位超时或未开启，建议使用教学楼基准定位"
+        } catch (_: Exception) {
+            activeLocationListener = null
+            if (locationSelection.selected == null) {
+                locationSelection.cancelDeviceRequest()
+                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，建议使用教学楼基准定位"
+            }
+            return
+        }
+
+        if (updateRequested) {
+            deviceLocationTimeoutJob = viewLifecycleOwner.lifecycleScope.launch {
+                delay(DEVICE_LOCATION_TIMEOUT_MS)
+                if (!isAdded || _binding == null || !locationSelection.isCurrentRequest(requestGen)) return@launch
+                activeLocationListener?.let { listener ->
+                    try { locationManager.removeUpdates(listener) } catch (_: Exception) {}
+                }
+                activeLocationListener = null
+                if (locationSelection.snapshotForSubmission(System.currentTimeMillis()) == null) {
+                    locationSelection.cancelDeviceRequest()
+                    _binding?.tvGpsStatus?.text = "本机定位超时 (20s) 或精度不足 (>100m)，请移至窗边后点击刷新重试"
+                }
             }
         }
     }
 
-    private fun handleReceivedLocation(loc: Location) {
+    private fun renderAcceptedDeviceLocation(accepted: RollcallLocation, rawLoc: Location) {
         val b = _binding ?: return
         if (!isAdded) return
 
-        // 统一对齐官方 TronClass 规则：
-        // Android 系统底层原生定位输出均基于大地测量学 WGS-84 标准。
-        // 一网畅学官方前端在上传前无条件调用 handleWgs2gcj() 转为 GCJ-02 火星坐标。
-        // 此处严格转换为高精 GCJ-02，彻底消除 470 米跨坐标系断层！
-        val (finalLat, finalLng) = CoordinateUtils.wgs84ToGcj02(loc.latitude, loc.longitude)
-
-        selectedLatitude = finalLat
-        selectedLongitude = finalLng
-        selectedAccuracy = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 15.0
+        // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标，直接使用避免二次偏转
+        selectedLatitude = accepted.latitude
+        selectedLongitude = accepted.longitude
+        selectedAccuracy = accepted.accuracyMeters ?: 15.0
         selectedAddress = locationAddress?.takeIf { it.isNotBlank() } ?: "上海理工大学"
 
-        val providerName = when (loc.provider) {
-            LocationManager.GPS_PROVIDER -> "卫星高精GPS"
-            LocationManager.NETWORK_PROVIDER -> "基站/Wi-Fi网络"
-            else -> "融合定位传感器"
-        }
-
+        val providerName = accepted.source
         b.tvGpsStatus.text = String.format(
             Locale.CHINA,
             "定位成功 (%s · 精度 ±%.0fm)",
@@ -365,15 +359,19 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     private fun submitRadarRollcall() {
-        if (binding.tvGpsStatus.text.toString().contains("正在")) {
-            Toast.makeText(requireContext(), "正在获取本机 GPS 定位，请稍候...", Toast.LENGTH_SHORT).show()
+        val snapshot = locationSelection.snapshotForSubmission(System.currentTimeMillis())
+        if (snapshot == null) {
+            if (activeLocationListener != null) {
+                Toast.makeText(requireContext(), "正在获取有效本机定位（需2分钟内且精度≤100m），请稍候...", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), "尚未获取到有效定位或定位已过期，请点击刷新获取", Toast.LENGTH_SHORT).show()
+                checkLocationPermissionAndFetch()
+            }
             return
         }
-        if (selectedLatitude == 0.0 && selectedLongitude == 0.0) {
-            Toast.makeText(requireContext(), "尚未获取到有效定位，请点击刷新获取", Toast.LENGTH_SHORT).show()
-            checkLocationPermissionAndFetch()
-            return
-        }
+        selectedLatitude = snapshot.latitude
+        selectedLongitude = snapshot.longitude
+        selectedAccuracy = snapshot.accuracyMeters ?: 15.0
 
         if (rollcallId <= 0L) {
             val ctx = requireContext()
@@ -429,7 +427,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
                 val res = result.getOrNull()
                 if (res != null && res.isSuccess) {
-                    Toast.makeText(requireContext(), "🎉 位置签到成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "位置签到成功", Toast.LENGTH_SHORT).show()
                     onSignSuccessListener?.invoke()
                     dismiss()
                 } else {
@@ -437,7 +435,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("重试", null)
+                        .setPositiveButton("重新定位", null)
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -461,7 +459,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
             val res = result.getOrNull()
             if (res != null && res.success) {
-                Toast.makeText(requireContext(), "🎉 雷达签到成功", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "雷达签到成功", Toast.LENGTH_SHORT).show()
                 onSignSuccessListener?.invoke()
                 dismiss()
             } else {
@@ -469,7 +467,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("重试", null)
+                    .setPositiveButton("重新定位", null)
                     .setNegativeButton("放弃", null)
                     .show()
             }
@@ -482,17 +480,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        activeLocationListener?.let {
-            try {
-                val lm = context?.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-                lm?.removeUpdates(it)
-            } catch (_: Exception) {}
-        }
-        activeLocationListener = null
+        stopDeviceLocationUpdates()
+        locationSelection.cancelDeviceRequest()
         _binding = null
     }
 
     companion object {
+        private const val DEVICE_LOCATION_TIMEOUT_MS = 20_000L
         private const val ARG_ROLLCALL_ID = "arg_rollcall_id"
         private const val ARG_COURSE_NAME = "arg_course_name"
         private const val ARG_CLASSROOM = "arg_classroom"

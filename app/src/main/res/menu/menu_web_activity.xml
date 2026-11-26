@@ -15,4 +15,12 @@
         android:id="@+id/action_open_external"
         android:title="在系统浏览器中打开"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_toggle_chase_frame"
+        android:title="直播低延迟追帧 (已开启)"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_sync_live_now"
+        android:title="立即追赶至最新画面"
+        app:showAsAction="never" />
 </menu>

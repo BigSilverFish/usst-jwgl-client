@@ -8,11 +8,13 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.databinding.DialogTronclassRollcallWizardBinding
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
 import cn.edu.usst.jwgl.ui.common.NotificationDiagnosticBottomSheet
+import cn.edu.usst.jwgl.util.RollcallPermissionGuide
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 
 /**
@@ -125,6 +127,7 @@ class TronClassRollcallWizardBottomSheet : BottomSheetDialogFragment() {
 
         // 监听开关
         binding.switchRollcallMonitor.setOnCheckedChangeListener { _, isChecked ->
+            val newlyEnabled = isChecked && !prefs.isRollcallMonitorEnabled()
             prefs.setRollcallMonitorEnabled(isChecked)
             RollcallMonitorScheduler.onPreferenceChanged(ctx)
             if (isChecked) {
@@ -133,6 +136,13 @@ class TronClassRollcallWizardBottomSheet : BottomSheetDialogFragment() {
                 Toast.makeText(ctx, "已关闭上课签到后台监听", Toast.LENGTH_SHORT).show()
             }
             updateSwitchStates(prefs)
+            if (newlyEnabled) {
+                activity?.let { act ->
+                    RollcallPermissionGuide.guideIfNeeded(act) {
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
+                }
+            }
         }
 
         binding.layoutMonitorRow.setOnClickListener {

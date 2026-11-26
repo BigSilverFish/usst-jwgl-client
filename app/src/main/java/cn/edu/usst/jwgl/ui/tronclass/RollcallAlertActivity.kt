@@ -84,6 +84,7 @@ class RollcallAlertActivity : AppCompatActivity() {
         const val TYPE_NUMBER = "number"
         const val TYPE_RADAR = "radar"
         const val TYPE_QR = "qr"
+        const val TYPE_LIVE_QR = "live_qr"
         const val TYPE_CHAOXING_LOCATION = "cx_location"
         const val TYPE_GENERIC = "generic"
 
@@ -237,9 +238,9 @@ class RollcallAlertActivity : AppCompatActivity() {
                     }
                 }
                 TYPE_RADAR -> {
-                    submitRadarLocation()
+                    openMainForRadarRollcall()
                 }
-                TYPE_QR -> {
+                TYPE_QR, TYPE_LIVE_QR -> {
                     // 跳转至扫码页面
                     val qrIntent = Intent(this, MlKitScannerActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -284,10 +285,10 @@ class RollcallAlertActivity : AppCompatActivity() {
                     ?: CoordinateUtils.findMatchingBuilding(classroom)?.name
                     ?: "军工路第一教学楼"
                 tvTargetBuilding.text = matched
-                btnConfirmSign.text = "一键选点签到"
+                btnConfirmSign.text = "前往定位签到"
             }
-            TYPE_QR -> {
-                tvRollcallTypeBadge.text = "扫码签到"
+            TYPE_QR, TYPE_LIVE_QR -> {
+                tvRollcallTypeBadge.text = if (rollcallType == TYPE_LIVE_QR) "动态二维码" else "扫码签到"
                 tvRollcallStatusTip.text = "教师已展示签到二维码，需相机扫描"
                 layoutNumberSection.visibility = View.GONE
                 layoutLocationSection.visibility = View.GONE
@@ -367,34 +368,19 @@ class RollcallAlertActivity : AppCompatActivity() {
         }
     }
 
-    private fun submitRadarLocation() {
-        if (isSubmitting) return
-        isSubmitting = true
-        setSubmittingUI(true, "正在提交基准教学楼坐标...")
-
-        lifecycleScope.launch {
-            // 优先使用传入经纬度，若无则使用匹配建筑或军工路第一教学楼坐标
-            val building = CoordinateUtils.findMatchingBuilding(classroom)
-                ?: CoordinateUtils.USST_BUILDINGS.firstOrNull()
-
-            val lat = targetLatitude ?: building?.latitude ?: 31.2965
-            val lng = targetLongitude ?: building?.longitude ?: 121.5540
-
-            val result = tronClassClient.answerRadarRollcall(
-                rollcallId = rollcallId,
-                latitude = lat,
-                longitude = lng,
-                accuracy = 15.0
-            )
-            isSubmitting = false
-
-            if (result.isSuccess && result.getOrNull()?.success == true) {
-                handleSignSuccess("雷达定位签到成功")
-            } else {
-                val msg = result.getOrNull()?.message ?: result.exceptionOrNull()?.message ?: "定位超出范围或活动已结束"
-                handleSignFailure(msg)
-            }
+    private fun openMainForRadarRollcall() {
+        val mainIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_TAB, 8)
+            putExtra("extra_open_radar_rollcall", true)
+            putExtra("extra_rollcall_id", rollcallId)
+            putExtra("extra_course_name", courseName)
+            putExtra("extra_classroom", classroom)
+            if (targetLatitude != null) putExtra("extra_latitude", targetLatitude!!)
+            if (targetLongitude != null) putExtra("extra_longitude", targetLongitude!!)
         }
+        startActivity(mainIntent)
+        finish()
     }
 
     private fun handleSignSuccess(tip: String) {

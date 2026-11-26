@@ -43,11 +43,13 @@ import cn.edu.usst.jwgl.data.model.UnifiedBulletin
 import cn.edu.usst.jwgl.data.model.UnifiedCourse
 import cn.edu.usst.jwgl.data.model.UnifiedTodo
 import cn.edu.usst.jwgl.data.network.ChaoXingClient
+import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.LayoutPageTronclassBinding
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.ui.scanner.MlKitScannerActivity
 import cn.edu.usst.jwgl.util.AppAuthExpiredException
+import cn.edu.usst.jwgl.util.ChaoXingRiskControlException
 import cn.edu.usst.jwgl.util.RollcallNotificationHelper
 import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
@@ -61,6 +63,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal object DualPlatformRiskGate {
+    const val REQUIRED_ACK_TEXT = "我已知晓"
+
+    fun isAckTextValid(input: String?): Boolean = input?.trim() == REQUIRED_ACK_TEXT
+}
+
 /**
  * 一网畅学 (TronClass) 独立功能主页面 Fragment
  * 集中管理课堂在读课程、待办作业测验、全智能签到分流（雷达/口令/扫码）、二级页面导航与离线秒开缓存。
@@ -68,32 +76,38 @@ import kotlinx.coroutines.withContext
 class TronClassFragment : Fragment() {
 
     private var _binding: LayoutPageTronclassBinding? = null
-    private val binding get() = _binding!!
+    internal val binding get() = _binding!!
 
-    private val tronClassClient by lazy { TronClassClient(requireContext()) }
-    private val chaoXingClient by lazy { ChaoXingClient(requireContext()) }
+    internal val tronClassClient by lazy { TronClassClient(requireContext()) }
+    internal val chaoXingClient by lazy { ChaoXingClient(requireContext()) }
     private val chaoXingDetailClient by lazy { cn.edu.usst.jwgl.data.network.ChaoXingCourseDetailClient(requireContext()) }
     private lateinit var tronClassTodoAdapter: TronClassTodoAdapter
     private lateinit var tronClassBulletinAdapter: TronClassBulletinAdapter
     private lateinit var tronClassCourseAdapter: TronClassCourseAdapter
 
-    private var allTronClassCourses: List<TronClassCourse> = emptyList()
+    internal var allTronClassCourses: List<TronClassCourse> = emptyList()
     private var allTronClassBulletins: List<TronClassBulletin> = emptyList()
-    private var allUnifiedCourses: List<UnifiedCourse> = emptyList()
+    internal var allUnifiedCourses: List<UnifiedCourse> = emptyList()
     private var allUnifiedTodos: List<UnifiedTodo> = emptyList()
     private var allUnifiedBulletins: List<UnifiedBulletin> = emptyList()
-    private var isDualPlatformMode: Boolean = true
-    private var currentPlatformFilter: LearningPlatform? = null
+    internal var isDualPlatformMode: Boolean = false
+    private var pendingEnableDualPlatformAfterLogin: Boolean = false
+    private var currentPlatformFilter: LearningPlatform? = LearningPlatform.TRONCLASS
     private var currentSelectedSemester: String? = null
     private var tronClassCourseSearchQuery: String = ""
-    private var tronClassActiveRollcalls: List<TronClassRollcall> = emptyList()
-    private var allUnifiedActiveRollcalls: List<UnifiedActiveRollcall> = emptyList()
-    private var cachedChaoXingCourses: List<ChaoXingCourse> = emptyList()
+    internal var tronClassActiveRollcalls: List<TronClassRollcall> = emptyList()
+    internal var allUnifiedActiveRollcalls: List<UnifiedActiveRollcall> = emptyList()
+    private val signedRollcallKeys = mutableSetOf<String>()
+    private val latestRollcallMyStatus = mutableMapOf<String, String>()
+    internal var cachedChaoXingCourses: List<ChaoXingCourse> = emptyList()
+    private var loadDataJob: kotlinx.coroutines.Job? = null
+    private var localCacheJob: kotlinx.coroutines.Job? = null
+    private var silentRollcallJob: kotlinx.coroutines.Job? = null
     private var isAutoAuthenticatingTronClass = false
-    private var pendingChaoXingQrCourseId: String? = null
-    private var pendingChaoXingQrClassId: String? = null
-    private var pendingChaoXingQrActiveId: Long = 0L
-    private var pendingChaoXingQrCourseName: String? = null
+    internal var pendingChaoXingQrCourseId: String? = null
+    internal var pendingChaoXingQrClassId: String? = null
+    internal var pendingChaoXingQrActiveId: Long = 0L
+    internal var pendingChaoXingQrCourseName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,12 +146,20 @@ class TronClassFragment : Fragment() {
     ) { res ->
         updateTronClassUserHeader()
         if (res.resultCode == RESULT_OK) {
-            loadTronClassData(forceRefresh = true)
+            context?.let { ChaoXingRequestGuard.clearCooldown(it) }
+            if (pendingEnableDualPlatformAfterLogin) {
+                pendingEnableDualPlatformAfterLogin = false
+                applyDualPlatformMode(enabled = true, triggerRefresh = true)
+            } else {
+                loadTronClassData(forceRefresh = true)
+            }
+        } else {
+            pendingEnableDualPlatformAfterLogin = false
         }
     }
 
     // Google ML Kit 扫码 Launcher
-    private val tronClassMlKitScannerLauncher = registerForActivityResult(
+    internal val tronClassMlKitScannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
@@ -213,15 +235,12 @@ class TronClassFragment : Fragment() {
                 .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
             if (cached.isNotEmpty()) {
                 val uTodos = mutableListOf<UnifiedTodo>()
-                val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos().filterNot { it.isOverdue() || it.isLocked }
+                val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos(account).filterNot { it.isOverdue() || it.isLocked }
                 uTodos.addAll(rawTcTodos.map { UnifiedTodo.fromTronClass(it) })
                 uTodos.addAll(cached)
                 uTodos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
                 allUnifiedTodos = uTodos
                 renderUnifiedData()
-            }
-            if (cached.any { it.deadlineMillis == null }) {
-                loadTronClassData(forceRefresh = true, silent = true)
             }
         }
     }
@@ -234,7 +253,7 @@ class TronClassFragment : Fragment() {
                 .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
             if (cached.isNotEmpty()) {
                 val uTodos = mutableListOf<UnifiedTodo>()
-                val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos().filterNot { it.isOverdue() || it.isLocked }
+                val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos(account).filterNot { it.isOverdue() || it.isLocked }
                 uTodos.addAll(rawTcTodos.map { UnifiedTodo.fromTronClass(it) })
                 uTodos.addAll(cached)
                 uTodos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
@@ -250,9 +269,13 @@ class TronClassFragment : Fragment() {
     }
 
     private fun refreshActiveRollcallsSilently() {
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context ?: return
+        val requestAccount = AuthPreferences.currentStudentId(ctx)
+        silentRollcallJob?.cancel()
+        silentRollcallJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val res = tronClassClient.fetchOngoingRollcalls()
+                val res = tronClassClient.fetchOngoingRollcalls(requestAccount)
+                if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
                 if (res.isSuccess) {
                     val ongoing = res.getOrDefault(emptyList())
                     if (ongoing != tronClassActiveRollcalls) {
@@ -280,10 +303,12 @@ class TronClassFragment : Fragment() {
 
     fun markRollcallCompleted(effectiveId: Long) {
         val act = activity ?: return
+        val currentStudentId = AuthPreferences.currentStudentId(act)
         RollcallNotificationHelper.cancelRollcallNotification(act, effectiveId)
         act.runOnUiThread {
-            allUnifiedActiveRollcalls = allUnifiedActiveRollcalls.filter { it.effectiveId != effectiveId }
-            tronClassActiveRollcalls = tronClassActiveRollcalls.filter { it.getEffectiveId() != effectiveId }
+            if (currentStudentId.isNotBlank() && effectiveId > 0L) {
+                signedRollcallKeys.add("$currentStudentId|$effectiveId")
+            }
             updateHeroCardAndSignButtonState()
             loadTronClassData(forceRefresh = true, silent = true)
         }
@@ -518,10 +543,14 @@ class TronClassFragment : Fragment() {
             selectPlatformFilter(LearningPlatform.TRONCLASS)
         }
         binding.btnFilterChaoXing.setOnClickListener {
+            if (!isDualPlatformMode) {
+                requestEnableDualPlatformMode()
+                return@setOnClickListener
+            }
             if (!chaoXingClient.isLoggedIn()) {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("超星学习通未连接")
-                    .setMessage("您尚未绑定超星学习通账号。\n绑定后可实时汇聚超星在修课程（如web应用开发）、作业测验与课堂签到！\n\n是否立即前往登录绑定？")
+                    .setMessage("您尚未绑定超星学习通账号。\n绑定后可实时汇聚超星在修课程、作业测验与课堂签到！\n\n是否立即前往登录绑定？")
                     .setPositiveButton("立即前往绑定") { _, _ ->
                         promptChaoXingLogin()
                     }
@@ -555,7 +584,7 @@ class TronClassFragment : Fragment() {
         b.btnFilterChaoXing.paint.isFakeBoldText = (currentPlatformFilter == LearningPlatform.CHAOXING)
     }
 
-    private fun renderUnifiedData() {
+    internal fun renderUnifiedData() {
         val b = _binding ?: return
         val isDual = isDualPlatformMode && chaoXingClient.isLoggedIn()
         val filter = if (isDualPlatformMode) currentPlatformFilter else LearningPlatform.TRONCLASS
@@ -674,241 +703,125 @@ class TronClassFragment : Fragment() {
         openCourseDetail(course)
     }
 
-    private fun checkChaoXingCourseSignSingle(course: UnifiedCourse) {
-        val ctx = context ?: return
-        val rawCx = course.rawChaoXingCourse ?: ChaoXingCourse(
-            courseId = course.originalCourseId,
-            classId = course.originalClassId ?: "",
-            courseName = course.cleanName,
-            teacherName = course.teacherName
-        )
-        val progress = ProgressDialog(ctx).apply {
-            setMessage("正在探测「${course.cleanName}」签到活动...")
-            setCancelable(false)
-            show()
-        }
-        viewLifecycleOwner.lifecycleScope.launch {
-            val res = chaoXingClient.fetchActiveSignsForCourses(listOf(rawCx))
-            progress.dismiss()
-            val signs = res.getOrDefault(emptyList())
-            if (signs.isNotEmpty()) {
-                val signPair = signs.first()
-                val activeItem = signPair.second
-                val typeName = activeItem.resolvedSignTypeName
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("发现正在进行中的签到！")
-                    .setMessage("课程：${course.cleanName}\n类型：$typeName\n状态：进行中\n\n是否立即签到？")
-                    .setPositiveButton("立即签到") { _, _ ->
-                        performChaoXingSign(rawCx, activeItem)
-                    }
-                    .setNegativeButton("稍后", null)
-                    .show()
-            } else {
-                Toast.makeText(ctx, "「${course.cleanName}」当前暂无正在进行中的签到活动", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    private val rollcallCoordinator by lazy { TronClassRollcallUiCoordinator(this) }
+    private val courseMgmtDialogs by lazy { TronClassCourseManagementDialogs(this) }
 
-    private fun performChaoXingSign(course: ChaoXingCourse, activeItem: ChaoXingActiveItem) {
-        val ctx = context ?: return
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            // 若尚未探测签到详情，先进行深度探测
-            val signDetail = activeItem.signDetail ?: run {
-                val progress = ProgressDialog(ctx).apply {
-                    setMessage("正在解析签到类型与配置...")
-                    setCancelable(false)
-                    show()
-                }
-                val res = chaoXingClient.fetchSignDetail(course.courseId, course.classId, activeItem.id, initialOtherId = activeItem.otherId, initialHintName = "${activeItem.nameOne.orEmpty()} ${activeItem.nameTwo.orEmpty()}".trim())
-                progress.dismiss()
-                val detail = res.getOrNull()
-                activeItem.signDetail = detail
-                detail
-            }
-
-            if (signDetail?.isAlreadySigned == true) {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("签到提示")
-                    .setMessage("您已完成过《${course.courseName}》的本次签到，无需重复提交。")
-                    .setPositiveButton("确定") { _, _ ->
-                        loadTronClassData(forceRefresh = true)
-                    }
-                    .show()
-                return@launch
-            }
-
-            if (signDetail?.isExpired == true) {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("签到提示")
-                    .setMessage("《${course.courseName}》的该签到活动已结束。")
-                    .setPositiveButton("确定") { _, _ ->
-                        loadTronClassData(forceRefresh = true)
-                    }
-                    .show()
-                return@launch
-            }
-
-            val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
-
-            when (signTypeName) {
-                "手势签到" -> {
-                    val sheet = ChaoXingGestureSignBottomSheet.newInstance(
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        activeId = activeItem.id,
-                        courseName = course.courseName,
-                        signTypeName = signTypeName
-                    )
-                    sheet.onSignSuccessListener = { _ ->
-                        markRollcallCompleted(activeItem.id)
-                        Toast.makeText(ctx, "手势签到成功", Toast.LENGTH_SHORT).show()
-                    }
-                    sheet.show(childFragmentManager, "ChaoXingGestureSign")
-                }
-
-                "拍照签到" -> {
-                    val sheet = ChaoXingPhotoSignBottomSheet.newInstance(
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        activeId = activeItem.id,
-                        courseName = course.courseName,
-                        signTypeName = signTypeName
-                    )
-                    sheet.onSignSuccessListener = { _ ->
-                        markRollcallCompleted(activeItem.id)
-                        Toast.makeText(ctx, "拍照签到成功", Toast.LENGTH_SHORT).show()
-                    }
-                    sheet.show(childFragmentManager, "ChaoXingPhotoSign")
-                }
-
-                "口令签到" -> {
-                    val detectedCode = signDetail?.signCode ?: ""
-                    val input = EditText(ctx).apply {
-                        hint = "请输入签到码/口令"
-                        if (detectedCode.isNotBlank()) {
-                            setText(detectedCode)
-                            setSelection(detectedCode.length)
-                        }
-                        inputType = android.text.InputType.TYPE_CLASS_TEXT
-                        setPadding(48, 36, 48, 36)
-                    }
-                    val msg = if (detectedCode.isNotBlank()) {
-                        "课程：${course.courseName}\n系统已为您自动探测到签到口令：$detectedCode"
-                    } else {
-                        "课程：${course.courseName}\n请输入教师给出的签到口令："
-                    }
-                    MaterialAlertDialogBuilder(ctx)
-                        .setTitle("超星签到 · 口令签到")
-                        .setMessage(msg)
-                        .setView(input)
-                        .setPositiveButton("提交签到") { _, _ ->
-                            val code = input.text.toString().trim()
-                            executeSubmitChaoXingSign(course, activeItem, enc = code, signDetail = signDetail)
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                }
-
-                "位置签到" -> {
-                    val matchedRoom = cn.edu.usst.jwgl.util.RollcallScheduleHelper
-                        .findMatchingClassSession(ctx, course.courseName)?.room
-                    val dialog = RadarRollcallBottomSheetDialog.newChaoXingLocationInstance(
-                        activeId = activeItem.id,
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        courseName = course.courseName,
-                        classroom = matchedRoom,
-                        teacherLat = signDetail?.latitude,
-                        teacherLng = signDetail?.longitude,
-                        locationAddress = signDetail?.locationText
-                    )
-                    dialog.setOnSignSuccessListener {
-                        markRollcallCompleted(activeItem.id)
-                        loadTronClassData(forceRefresh = true)
-                    }
-                    dialog.show(childFragmentManager, "ChaoXingLocationRollcallDialog")
-                }
-
-                "二维码签到" -> {
-                    startChaoXingQrScan(course, activeItem)
-                }
-
-                else -> {
-                    // 普通签到
-                    executeSubmitChaoXingSign(course, activeItem, signDetail = signDetail)
-                }
-            }
-        }
-    }
-
-    private fun executeSubmitChaoXingSign(
-        course: ChaoXingCourse,
-        activeItem: ChaoXingActiveItem,
-        enc: String? = null,
-        signDetail: cn.edu.usst.jwgl.data.model.ChaoXingSignDetail? = null,
-        signCodeOverride: String? = null,
-        signTypeOverride: String? = null,
-        allowRejectedRetry: Boolean = false
-    ) {
-        val ctx = context ?: return
-        val signType = signTypeOverride ?: signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
-
-        val progress = ProgressDialog(ctx).apply {
-            setMessage("正在为「${course.courseName}」提交超星签到...")
-            setCancelable(false)
-            show()
-        }
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            val effectiveEnc = enc ?: signDetail?.signCode
-            val effectiveSignCode = signCodeOverride ?: if (signType == "二维码签到") null else effectiveEnc
-            val res = chaoXingClient.submitSign(
-                courseId = course.courseId,
-                classId = course.classId,
-                activeId = activeItem.id,
-                signType = signType,
-                enc = effectiveEnc,
-                signCode = effectiveSignCode,
-                latitude = signDetail?.latitude ?: 31.2936,
-                longitude = signDetail?.longitude ?: 121.5543,
-                address = signDetail?.locationText ?: "上海理工大学",
-                allowRejectedRetry = allowRejectedRetry
-            )
-            progress.dismiss()
-
-            res.onSuccess { result ->
-                if (result.isSuccess) {
-                    markRollcallCompleted(activeItem.id)
-                    Toast.makeText(ctx, "签到成功", Toast.LENGTH_SHORT).show()
-                } else {
-                    MaterialAlertDialogBuilder(ctx)
-                        .setTitle("签到提示")
-                        .setMessage("课程：${course.courseName}\n活动：$signType\n反馈：${result.message}")
-                        .setPositiveButton("确定") { _, _ ->
-                            loadTronClassData(forceRefresh = true)
-                        }
-                        .show()
-                }
-            }.onFailure { err ->
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("签到提交异常")
-                    .setMessage("提交超星签到时发生异常：${err.message}\n请检查网络连接后重试。")
-                    .setPositiveButton("重试") { _, _ ->
-                        executeSubmitChaoXingSign(course, activeItem, enc, signDetail, signCodeOverride, signTypeOverride, allowRejectedRetry)
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-        }
-    }
-
+    private fun checkChaoXingCourseSignSingle(course: UnifiedCourse) = rollcallCoordinator.checkChaoXingCourseSignSingle(course)
+    private fun performChaoXingSign(course: ChaoXingCourse, activeItem: ChaoXingActiveItem) = rollcallCoordinator.performChaoXingSign(course, activeItem)
     private fun showChaoXingNoticeDialog(bulletin: UnifiedBulletin) {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(bulletin.title)
             .setMessage("【超星通知 · ${bulletin.courseName}】\n发布时间：${bulletin.publishTimeText}\n\n${bulletin.cleanContent}")
             .setPositiveButton("关闭", null)
             .show()
+    }
+
+    private fun requestEnableDualPlatformMode() {
+        val ctx = context ?: return
+        val tcPrefs = TronClassPreferences.getInstance(ctx)
+        if (!tcPrefs.isDualPlatformRiskAcknowledged()) {
+            showDualPlatformRiskWarningDialog {
+                proceedEnableDualPlatformMode()
+            }
+        } else {
+            proceedEnableDualPlatformMode()
+        }
+    }
+
+    private fun showDualPlatformRiskWarningDialog(onConfirmed: () -> Unit) {
+        val ctx = context ?: return
+        val density = resources.displayMetrics.density
+        val padH = (24 * density).toInt()
+        val padTop = (8 * density).toInt()
+
+        val input = EditText(ctx).apply {
+            hint = "请手动输入：${DualPlatformRiskGate.REQUIRED_ACK_TEXT}"
+            isSingleLine = true
+        }
+        val container = android.widget.FrameLayout(ctx).apply {
+            setPadding(padH, padTop, padH, 0)
+            addView(input)
+        }
+
+        val message = """
+            |【功能说明】
+            |开启「双平台融合模式」后，课程门户将聚合展示一网畅学与超星学习通的在修课程、待办作业与通知，并支持手动触发学习通课堂签到。
+            |
+            |【风控与封禁风险提示】
+            |超星学习通对第三方或非官方客户端接口访问设有较严格的反爬与高频风控机制。尽管本软件已关闭冷启动/后台自动全量扫描，并加入请求节流与风控熔断保护，开启融合模式后向学习通发起的接口请求仍存在触发账号风控、导致临时限制访问（如限制访问一周）从而影响正常学习或考试的风险。
+            |
+            |【安全建议】
+            |如您仅需使用一网畅学，请保持默认的「纯畅课模式」——该模式下本软件不会向超星学习通发起任何网络请求。
+            |
+            |如您已充分了解上述利害并愿意自行承担风险，请在下方输入框手动输入「${DualPlatformRiskGate.REQUIRED_ACK_TEXT}」后继续：
+        """.trimMargin()
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("开启双平台融合模式 · 风险告知")
+            .setMessage(message)
+            .setView(container)
+            .setPositiveButton("确认开启", null)
+            .setNegativeButton("保持纯畅课模式", null)
+            .create()
+
+        dialog.setOnShowListener {
+            val positiveBtn = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            positiveBtn.isEnabled = false
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    positiveBtn.isEnabled = DualPlatformRiskGate.isAckTextValid(s?.toString())
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            positiveBtn.setOnClickListener {
+                if (!DualPlatformRiskGate.isAckTextValid(input.text?.toString())) {
+                    input.error = "请输入「${DualPlatformRiskGate.REQUIRED_ACK_TEXT}」"
+                    return@setOnClickListener
+                }
+                TronClassPreferences.getInstance(ctx).setDualPlatformRiskAcknowledged(true)
+                dialog.dismiss()
+                onConfirmed()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun proceedEnableDualPlatformMode() {
+        val ctx = context ?: return
+        if (!chaoXingClient.isLoggedIn()) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("开启双平台融合模式")
+                .setMessage("当前尚未绑定超星学习通账号。\n绑定后可汇聚超星在修课程、待办作业与手动课堂签到。\n\n是否立即授权登录？")
+                .setPositiveButton("立即登录") { _, _ ->
+                    pendingEnableDualPlatformAfterLogin = true
+                    promptChaoXingLogin()
+                }
+                .setNegativeButton("稍后处理", null)
+                .show()
+            return
+        }
+        applyDualPlatformMode(enabled = true, triggerRefresh = true)
+    }
+
+    private fun applyDualPlatformMode(enabled: Boolean, triggerRefresh: Boolean) {
+        val ctx = context ?: return
+        isDualPlatformMode = enabled
+        TronClassPreferences.getInstance(ctx).setDualPlatformModeEnabled(enabled)
+        currentPlatformFilter = if (enabled) null else LearningPlatform.TRONCLASS
+        if (!enabled) {
+            allUnifiedActiveRollcalls = allUnifiedActiveRollcalls.filter { !it.platform.isChaoXing }
+            updateHeroCardAndSignButtonState()
+        }
+        updatePlatformModeButtonState()
+        updateTronClassUserHeader()
+        loadLocalCacheImmediately(force = true)
+        cn.edu.usst.jwgl.widget.WidgetUpdateHelper.updateAllWidgets(ctx)
+        if (enabled && triggerRefresh) {
+            loadTronClassData(forceRefresh = true, silent = false)
+        }
+        val modeName = if (enabled) "双平台融合模式" else "纯畅课模式"
+        Toast.makeText(ctx, "已切换为$modeName", Toast.LENGTH_SHORT).show()
     }
 
     private fun updatePlatformModeButtonState() {
@@ -929,31 +842,11 @@ class TronClassFragment : Fragment() {
 
     private fun setupButtons() {
         binding.btnTogglePlatformMode.setOnClickListener {
-            val nextMode = !isDualPlatformMode
-            if (nextMode && !chaoXingClient.isLoggedIn()) {
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("开启双平台融合模式")
-                    .setMessage("当前尚未绑定超星学习通账号。\n开启后可实时汇聚超星在修课程、待办作业与课堂签到。\n\n是否立即授权登录？")
-                    .setPositiveButton("立即登录") { _, _ ->
-                        promptChaoXingLogin()
-                    }
-                    .setNegativeButton("稍后处理", null)
-                    .show()
-                return@setOnClickListener
+            if (!isDualPlatformMode) {
+                requestEnableDualPlatformMode()
+            } else {
+                applyDualPlatformMode(enabled = false, triggerRefresh = false)
             }
-
-            isDualPlatformMode = nextMode
-            context?.let { TronClassPreferences.getInstance(it).setDualPlatformModeEnabled(nextMode) }
-            currentPlatformFilter = if (nextMode) null else LearningPlatform.TRONCLASS
-            updatePlatformModeButtonState()
-            updateTronClassUserHeader()
-            loadLocalCacheImmediately(force = true)
-            if (nextMode) {
-                // 开启融合模式后立即同步双平台最新数据
-                loadTronClassData(forceRefresh = false, silent = true)
-            }
-            val modeName = if (nextMode) "双平台融合模式" else "纯畅课模式"
-            Toast.makeText(requireContext(), "已切换为$modeName", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnOpenDrawerTronClass.setOnClickListener {
@@ -1018,7 +911,7 @@ class TronClassFragment : Fragment() {
                 .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
                 if (cached.isNotEmpty()) {
                     val uTodos = mutableListOf<UnifiedTodo>()
-                    val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos().filterNot { it.isOverdue() || it.isLocked }
+                    val rawTcTodos = TronClassDataCacheManager(requireContext()).getCachedTodos(account).filterNot { it.isOverdue() || it.isLocked }
                     uTodos.addAll(rawTcTodos.map { UnifiedTodo.fromTronClass(it) })
                     uTodos.addAll(cached)
                     uTodos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
@@ -1048,18 +941,20 @@ class TronClassFragment : Fragment() {
         }
 
         val context = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val requestAccount = AuthPreferences.currentStudentId(context)
+        localCacheJob?.cancel()
+        localCacheJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 val cacheMgr = TronClassDataCacheManager.getInstance(context)
                 val cxPrefs = ChaoXingPreferences(context)
 
-                val cachedTcTodos = cacheMgr.getCachedTodos()
-                val cachedTcCourses = cacheMgr.getCachedCourses()
-                val cachedTcBulletins = cacheMgr.getCachedHomeBulletins()
+                val cachedTcTodos = cacheMgr.getCachedTodos(requestAccount)
+                val cachedTcCourses = cacheMgr.getCachedCourses(requestAccount)
+                val cachedTcBulletins = cacheMgr.getCachedHomeBulletins(requestAccount)
 
-                val cachedCxTodos = cxPrefs.getCachedTodos()
-                val cachedCxCourses = cxPrefs.getCachedCourses()
-                val cachedCxNotices = cxPrefs.getCachedNotices()
+                val cachedCxTodos = cxPrefs.getCachedTodos(requestAccount)
+                val cachedCxCourses = cxPrefs.getCachedCourses(requestAccount)
+                val cachedCxNotices = cxPrefs.getCachedNotices(requestAccount)
 
                 val rawTodos = mutableListOf<UnifiedTodo>()
                 rawTodos.addAll(cachedTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) })
@@ -1077,12 +972,12 @@ class TronClassFragment : Fragment() {
                 bulletins.sortByDescending { it.publishMillis }
 
                 val tcPrefs = TronClassPreferences.getInstance(context)
-                val tcCustomMap = tcPrefs.getAllCustomSemesters()
-                val manualBindings = tcPrefs.getAllManualBindings()
-                val unboundPairs = tcPrefs.getUnboundPairs()
+                val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
+                val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
+                val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
                 val courses = if (isDualPlatformMode && cachedCxCourses.isNotEmpty()) {
                     val latestTcSem = cachedTcCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-                    val customSemMap = cxPrefs.getAllCustomSemesters()
+                    val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
                     UnifiedCourse.fuseCourses(
                         cachedTcCourses,
                         cachedCxCourses,
@@ -1100,7 +995,7 @@ class TronClassFragment : Fragment() {
 
                 LocalCacheResult(todos, bulletins, courses, cachedTcCourses, if (isDualPlatformMode) cachedCxCourses else emptyList())
             }
-            if (_binding == null) return@launch
+            if (_binding == null || AuthPreferences.currentStudentId(context) != requestAccount) return@launch
 
             allUnifiedTodos = result.todos
             allUnifiedBulletins = result.bulletins
@@ -1123,8 +1018,8 @@ class TronClassFragment : Fragment() {
 
         if (currentJwglStudentId.isNotEmpty() && !tcUserNo.isNullOrEmpty() && !tcUserNo.equals(currentJwglStudentId, ignoreCase = true)) {
             Log.w(TAG, "TronClass account ($tcUserNo) does not match JWGL student ($currentJwglStudentId). Resetting session.")
-            tcPrefs.clearSession()
-            TronClassDataCacheManager.clearDataCache(context)
+            tcPrefs.clearSession(currentJwglStudentId)
+            TronClassDataCacheManager.getInstance(context).clearAccountDataCache(currentJwglStudentId)
             tronClassCourseAdapter.updateUnifiedData(emptyList())
             tronClassTodoAdapter.updateUnifiedData(emptyList())
             tronClassBulletinAdapter.updateUnifiedData(emptyList())
@@ -1197,9 +1092,15 @@ class TronClassFragment : Fragment() {
             } catch (_: Exception) {}
 
             if (ssoRes.isSuccess) {
+                ChaoXingRequestGuard.clearCooldown(ctx)
                 Toast.makeText(ctx, "超星学习通登录成功", Toast.LENGTH_SHORT).show()
-                updateTronClassUserHeader()
-                loadTronClassData(forceRefresh = true)
+                if (pendingEnableDualPlatformAfterLogin) {
+                    pendingEnableDualPlatformAfterLogin = false
+                    applyDualPlatformMode(enabled = true, triggerRefresh = true)
+                } else {
+                    updateTronClassUserHeader()
+                    loadTronClassData(forceRefresh = true)
+                }
             } else {
                 Log.w(TAG, "Silent CAS SSO failed, launching ChaoXingLoginActivity fallback...", ssoRes.exceptionOrNull())
                 val intent = Intent(ctx, ChaoXingLoginActivity::class.java)
@@ -1235,6 +1136,7 @@ class TronClassFragment : Fragment() {
 
     fun loadTronClassData(forceRefresh: Boolean, silent: Boolean = false) {
         val ctx = context ?: return
+        val requestAccount = AuthPreferences.currentStudentId(ctx)
         if (!tronClassClient.isLoggedIn()) {
             allTronClassCourses = emptyList()
             allTronClassBulletins = emptyList()
@@ -1259,23 +1161,25 @@ class TronClassFragment : Fragment() {
             binding.swipeRefreshTronClass.isRefreshing = true
         }
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        loadDataJob?.cancel()
+        loadDataJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val cacheMgr = TronClassDataCacheManager.getInstance(ctx)
                 val todosDeferred = async { tronClassClient.fetchTodos() }
                 val coursesDeferred = async { tronClassClient.fetchMyCourses() }
-                val rollcallsDeferred = async { tronClassClient.fetchOngoingRollcalls() }
+                val rollcallsDeferred = async { tronClassClient.fetchOngoingRollcalls(requestAccount) }
 
                 val todosRes = todosDeferred.await()
                 val coursesRes = coursesDeferred.await()
                 val rollcallsRes = rollcallsDeferred.await()
 
+                if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
                 val b = _binding ?: return@launch
 
             // 1. 处理待办作业
             if (todosRes.isSuccess) {
                 val todos = todosRes.getOrDefault(emptyList())
-                cacheMgr.saveTodos(todos)
+                cacheMgr.saveTodos(todos, requestAccount)
                 TronClassDdlScheduler.scheduleFromPreferences(ctx)
             } else {
                 val err = todosRes.exceptionOrNull()
@@ -1286,7 +1190,7 @@ class TronClassFragment : Fragment() {
             if (coursesRes.isSuccess) {
                 val courses = coursesRes.getOrDefault(emptyList())
                 if (courses.isNotEmpty()) {
-                    cacheMgr.saveCourses(courses)
+                    cacheMgr.saveCourses(courses, requestAccount)
                 }
                 allTronClassCourses = courses
             } else {
@@ -1296,7 +1200,7 @@ class TronClassFragment : Fragment() {
                     Toast.makeText(ctx, err.getFriendlyErrorMessage(), Toast.LENGTH_LONG).show()
                     promptTronClassLogin()
                 } else {
-                    val cached = cacheMgr.getCachedCourses()
+                    val cached = cacheMgr.getCachedCourses(requestAccount)
                     if (cached.isNotEmpty()) {
                         allTronClassCourses = cached
                         if (!silent) {
@@ -1313,7 +1217,7 @@ class TronClassFragment : Fragment() {
                 }
             }
 
-            // 3. 处理正在进行的课堂签到（合并在顶部 Hero 卡片中展示：有签到时卡片变绿并在底部显示签到课程）
+            // 3. 处理正在进行的课堂签到（合并在顶部 Hero 卡片中展示）
             if (rollcallsRes.isSuccess) {
                 tronClassActiveRollcalls = rollcallsRes.getOrDefault(emptyList())
                 val nonTcRollcalls = allUnifiedActiveRollcalls.filter { it.platform != LearningPlatform.TRONCLASS }
@@ -1358,35 +1262,39 @@ class TronClassFragment : Fragment() {
                         }
                     }.awaitAll()
 
+                    if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
                     val aggregated = bulletinLists.flatten()
                         .distinctBy { it.id }
                         .sortedByDescending { it.createdAt ?: "" }
 
                     allTronClassBulletins = aggregated
                     if (aggregated.isNotEmpty()) {
-                        cacheMgr.saveHomeBulletins(aggregated)
+                        cacheMgr.saveHomeBulletins(aggregated, requestAccount)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to refresh home bulletins: ${e.message}", e)
-                    val cached = cacheMgr.getCachedHomeBulletins()
+                    val cached = cacheMgr.getCachedHomeBulletins(requestAccount)
                     if (cached.isNotEmpty()) {
                         allTronClassBulletins = cached
                     }
                 }
             } else {
-                val cached = cacheMgr.getCachedHomeBulletins()
+                val cached = cacheMgr.getCachedHomeBulletins(requestAccount)
                 if (cached.isNotEmpty()) {
                     allTronClassBulletins = cached
                 }
             }
 
+            if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
+
             // 🚀 平滑数据更新：纯畅课模式只载入纯畅课数据；双平台模式则与现有超星数据融合
             if (isDualPlatformMode) {
-                val currentCxTodos = ChaoXingPreferences(ctx).getCachedTodos()
-                val currentCxNotices = ChaoXingPreferences(ctx).getCachedNotices()
-                val currentCxCourses = cachedChaoXingCourses.ifEmpty { ChaoXingPreferences(ctx).getCachedCourses() }
+                val cxPrefs = ChaoXingPreferences(ctx)
+                val currentCxTodos = cxPrefs.getCachedTodos(requestAccount)
+                val currentCxNotices = cxPrefs.getCachedNotices(requestAccount)
+                val currentCxCourses = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(requestAccount) }
 
-                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
+                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                 val interTodos = mutableListOf<UnifiedTodo>()
                 interTodos.addAll(rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) })
                 interTodos.addAll(currentCxTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted })
@@ -1400,11 +1308,11 @@ class TronClassFragment : Fragment() {
                 allUnifiedBulletins = interBulletins
 
                 val latestSemCode = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-                val customSemMap = ChaoXingPreferences(ctx).getAllCustomSemesters()
+                val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
                 val tcPrefs = TronClassPreferences.getInstance(ctx)
-                val tcCustomMap = tcPrefs.getAllCustomSemesters()
-                val manualBindings = tcPrefs.getAllManualBindings()
-                val unboundPairs = tcPrefs.getUnboundPairs()
+                val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
+                val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
+                val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
                 allUnifiedCourses = UnifiedCourse.fuseCourses(
                     allTronClassCourses,
                     currentCxCourses,
@@ -1416,8 +1324,8 @@ class TronClassFragment : Fragment() {
                 )
             } else {
                 // 纯畅课模式：完全剔除任何超星数据，百分之百纯净畅课
-                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
-                val tcCustomMap = TronClassPreferences.getInstance(ctx).getAllCustomSemesters()
+                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
+                val tcCustomMap = TronClassPreferences.getInstance(ctx).getAllCustomSemesters(requestAccount)
                 allUnifiedTodos = rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) }
                 allUnifiedBulletins = allTronClassBulletins.map { UnifiedBulletin.fromTronClass(it) }
                 allUnifiedCourses = allTronClassCourses.map { 
@@ -1435,104 +1343,90 @@ class TronClassFragment : Fragment() {
                 return@launch
             }
 
-            // 5. 并发拉取超星学习通数据 (如果存在有效认证或可静默换票)
+            // 5. 节流且顺序拉取超星学习通基础数据（禁止在首页刷新时自动全量扫签到或并发扫全课程作业详情）
             try {
-                val cxEnsure = chaoXingClient.ensureSession()
-                if (cxEnsure.isSuccess) {
-                    val cxCoursesDeferred = async { chaoXingClient.fetchCourses() }
-                    val cxTodosDeferred = async { chaoXingClient.fetchTodos() }
-                    val cxNoticesDeferred = async { chaoXingClient.fetchNotices() }
+                val cxAccount = requestAccount
+                val cxPrefs = ChaoXingPreferences(ctx)
+                val cachedCoursesExist = cxPrefs.getCachedCourses(cxAccount).isNotEmpty()
+                val shouldSkipPassiveSync = !forceRefresh &&
+                    ChaoXingRequestGuard.isHomeSyncFresh(cxAccount) &&
+                    cachedCoursesExist
 
-                    val rawCxCourses = cxCoursesDeferred.await().getOrNull() ?: emptyList()
+                if (!chaoXingClient.isLoggedIn()) {
+                    // 未绑定超星账号时不在首页自动静默登录，等待用户在双平台模式中主动授权
+                    return@launch
+                }
+
+                if (shouldSkipPassiveSync) {
+                    return@launch
+                }
+
+                val cxEnsure = chaoXingClient.ensureSession(cxAccount, allowSilentLogin = forceRefresh)
+                if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
+                if (cxEnsure.isSuccess) {
+                    val cxCoursesRes = chaoXingClient.fetchCourses(cxAccount)
+                    val cxTodosRes = if (!ChaoXingRequestGuard.isCircuitOpen(ctx)) {
+                        chaoXingClient.fetchTodos(cxAccount, resolveMissingDeadlines = false)
+                    } else {
+                        Result.failure(Exception("超星学习通处于保护冷却中"))
+                    }
+                    val cxNoticesRes = if (!ChaoXingRequestGuard.isCircuitOpen(ctx)) {
+                        chaoXingClient.fetchNotices(cxAccount)
+                    } else {
+                        Result.failure(Exception("超星学习通处于保护冷却中"))
+                    }
+
+                    if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
+
+                    if (cxCoursesRes.isSuccess || cxTodosRes.isSuccess || cxNoticesRes.isSuccess) {
+                        ChaoXingRequestGuard.markHomeSyncNow(cxAccount)
+                    }
+
+                    val rawCxCourses = cxCoursesRes.getOrNull() ?: emptyList()
                     val cxCourses = if (rawCxCourses.isNotEmpty()) rawCxCourses else {
-                        ChaoXingPreferences(ctx).getCachedCourses().ifEmpty { cachedChaoXingCourses }
+                        cxPrefs.getCachedCourses(cxAccount).ifEmpty { cachedChaoXingCourses }
                     }
                     if (cxCourses.isNotEmpty()) {
                         cachedChaoXingCourses = cxCourses
                     }
 
-                    val rawCxTodos = cxTodosDeferred.await().getOrNull() ?: emptyList()
+                    val rawCxTodos = cxTodosRes.getOrNull() ?: emptyList()
                     val cxTodos = if (rawCxTodos.isNotEmpty()) rawCxTodos else {
-                        ChaoXingPreferences(ctx).getCachedTodos()
+                        cxPrefs.getCachedTodos(cxAccount)
                     }
 
-                    val rawCxNotices = cxNoticesDeferred.await().getOrNull() ?: emptyList()
+                    val rawCxNotices = cxNoticesRes.getOrNull() ?: emptyList()
                     val cxNotices = if (rawCxNotices.isNotEmpty()) rawCxNotices else {
-                        ChaoXingPreferences(ctx).getCachedNotices()
+                        cxPrefs.getCachedNotices(cxAccount)
                     }
 
-                    // 并发探测超星各门在修课程是否有进行中的签到与未交作业
-                    val cxSignsDeferred = async {
-                        if (cxCourses.isNotEmpty()) {
-                            chaoXingClient.fetchActiveSignsForCourses(cxCourses).getOrDefault(emptyList())
-                        } else emptyList()
+                    val activeMergedCxTodos = UnifiedTodo.deduplicateTodos(cxTodos)
+                        .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
+                    cxPrefs.saveCachedTodos(activeMergedCxTodos, cxAccount)
+
+                    val riskErr = listOf(cxCoursesRes, cxTodosRes, cxNoticesRes)
+                        .mapNotNull { it.exceptionOrNull() as? ChaoXingRiskControlException }
+                        .firstOrNull()
+                    if (riskErr != null && !silent) {
+                        Toast.makeText(ctx, riskErr.getFriendlyErrorMessage(), Toast.LENGTH_LONG).show()
                     }
 
-                    // 🚀 核心优化：并发探测各门超星课程内部的真实未完成作业，彻底解决全局 stu-work 漏报章节/未同步作业的问题
-                    val cxCourseWorksDeferred = if (cxCourses.isNotEmpty()) {
-                        cxCourses.map { course ->
-                            async {
-                                try {
-                                    val res = chaoXingDetailClient.fetchHomeworks(course, withScores = false)
-                                    val works = res.getOrNull() ?: emptyList()
-                                    works.filter { !it.isSubmitted() && !it.expired && !it.statusText.contains("已截止") && !it.statusText.contains("已过期") && !it.statusText.contains("已逾期") }
-                                    .map { w -> UnifiedTodo.fromChaoXingWork(w, course) }
-                                    .filterNot { it.isOverdue() || it.isLocked }
-                                } catch (_: Exception) {
-                                    emptyList()
-                                }
-                            }
-                        }
-                    } else emptyList()
-
-                    val cxSigns = cxSignsDeferred.await()
-                    val deepCxWorks = cxCourseWorksDeferred.awaitAll().flatten()
-
-                    // 合并超星全局待办与各门课程内部深层探测到的未交作业（深度去重融合）
-                    val allCandidateCxTodos = mutableListOf<UnifiedTodo>()
-                    allCandidateCxTodos.addAll(deepCxWorks)
-                    allCandidateCxTodos.addAll(cxTodos)
-                    val mergedCxTodos = UnifiedTodo.deduplicateTodos(allCandidateCxTodos)
-
-                    // 同步持久化超星作业缓存，保证下次冷启动或离线时立即可见
-                    val activeMergedCxTodos = mergedCxTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
-                    ChaoXingPreferences(ctx).saveCachedTodos(activeMergedCxTodos)
-
-                    // 双平台签到活动统一聚合
-                    val unifiedRollcalls = mutableListOf<UnifiedActiveRollcall>()
-                    tronClassActiveRollcalls.forEach { tc ->
-                        unifiedRollcalls.add(
-                            UnifiedActiveRollcall(
-                                unifiedId = "tc_${tc.getEffectiveId()}",
-                                platform = LearningPlatform.TRONCLASS,
-                                courseName = tc.courseName ?: "课堂教学",
-                                typeDisplayName = tc.getTypeDisplayName(),
-                                effectiveId = tc.getEffectiveId(),
-                                rawTronClassRollcall = tc
-                            )
-                        )
-                    }
-                    cxSigns.forEach { pair ->
-                        val course = pair.first
-                        val activeItem = pair.second
-                        val typeName = activeItem.resolvedSignTypeName
-                        unifiedRollcalls.add(
-                            UnifiedActiveRollcall(
-                                unifiedId = "cx_${activeItem.id}",
-                                platform = LearningPlatform.CHAOXING,
-                                courseName = course.courseName,
-                                typeDisplayName = typeName,
-                                effectiveId = activeItem.id,
-                                rawChaoXingSign = pair,
-                                chaoXingSignDetail = activeItem.signDetail
-                            )
+                    // 首页刷新仅保留畅课签到，超星签到由用户点击签到或进入课程时手动探测
+                    val unifiedRollcalls = tronClassActiveRollcalls.map { tc ->
+                        UnifiedActiveRollcall(
+                            unifiedId = "tc_${tc.getEffectiveId()}",
+                            platform = LearningPlatform.TRONCLASS,
+                            courseName = tc.courseName ?: "课堂教学",
+                            typeDisplayName = tc.getTypeDisplayName(),
+                            effectiveId = tc.getEffectiveId(),
+                            rawTronClassRollcall = tc
                         )
                     }
                     allUnifiedActiveRollcalls = unifiedRollcalls
                     updateHeroCardAndSignButtonState()
 
                     // 合并待办作业 (按时间升序混排)
-                    val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
+                    val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                     val uTodos = mutableListOf<UnifiedTodo>()
                     uTodos.addAll(rawTcTodos.map { UnifiedTodo.fromTronClass(it) })
                     uTodos.addAll(activeMergedCxTodos)
@@ -1541,11 +1435,11 @@ class TronClassFragment : Fragment() {
 
                     // 智能融合双平台课程 (自动归并同名课程为 DUAL 课程，消灭两个入口)
                     val latestSem = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-                    val customSemMap = ChaoXingPreferences(ctx).getAllCustomSemesters()
+                    val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
                     val tcPrefs = TronClassPreferences.getInstance(ctx)
-                    val tcCustomMap = tcPrefs.getAllCustomSemesters()
-                    val manualBindings = tcPrefs.getAllManualBindings()
-                    val unboundPairs = tcPrefs.getUnboundPairs()
+                    val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
+                    val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
+                    val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
                     val uCourses = UnifiedCourse.fuseCourses(
                         allTronClassCourses,
                         cxCourses,
@@ -1571,15 +1465,15 @@ class TronClassFragment : Fragment() {
                     updateTronClassUserHeader()
                 } else {
                     // 超星会话校验暂时未通过（如临时网络抖动），从本地离线缓存恢复超星数据进行融合，坚决不洗白为纯畅课！
-                    val cachedCxList = ChaoXingPreferences(ctx).getCachedCourses().ifEmpty { cachedChaoXingCourses }
+                    val cachedCxList = cxPrefs.getCachedCourses(requestAccount).ifEmpty { cachedChaoXingCourses }
                     if (cachedCxList.isNotEmpty()) {
                         cachedChaoXingCourses = cachedCxList
                         val latestSem = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-                        val customSemMap = ChaoXingPreferences(ctx).getAllCustomSemesters()
+                        val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
                         val tcPrefs = TronClassPreferences.getInstance(ctx)
-                        val tcCustomMap = tcPrefs.getAllCustomSemesters()
-                        val manualBindings = tcPrefs.getAllManualBindings()
-                        val unboundPairs = tcPrefs.getUnboundPairs()
+                        val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
+                        val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
+                        val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
                         allUnifiedCourses = UnifiedCourse.fuseCourses(
                             allTronClassCourses,
                             cachedCxList,
@@ -1589,8 +1483,8 @@ class TronClassFragment : Fragment() {
                             manualBindings = manualBindings,
                             unboundPairs = unboundPairs
                         )
-                        val cachedCxTodos = ChaoXingPreferences(ctx).getCachedTodos()
-                        val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
+                        val cachedCxTodos = cxPrefs.getCachedTodos(requestAccount)
+                        val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                         val rawUTodos = mutableListOf<UnifiedTodo>()
                         rawUTodos.addAll(rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) })
                         rawUTodos.addAll(cachedCxTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted })
@@ -1598,7 +1492,7 @@ class TronClassFragment : Fragment() {
                         uTodos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
                         allUnifiedTodos = uTodos
 
-                        val cachedCxNotices = ChaoXingPreferences(ctx).getCachedNotices()
+                        val cachedCxNotices = cxPrefs.getCachedNotices(requestAccount)
                         val uBulletins = mutableListOf<UnifiedBulletin>()
                         uBulletins.addAll(allTronClassBulletins.map { UnifiedBulletin.fromTronClass(it) })
                         uBulletins.addAll(cachedCxNotices)
@@ -1606,8 +1500,8 @@ class TronClassFragment : Fragment() {
                         allUnifiedBulletins = uBulletins
                     } else {
                         // 本地确实完全没有任何超星数据，才回退畅课单源
-                        val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
-                        val tcCustomMap = TronClassPreferences.getInstance(ctx).getAllCustomSemesters()
+                        val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
+                        val tcCustomMap = TronClassPreferences.getInstance(ctx).getAllCustomSemesters(requestAccount)
                         allUnifiedTodos = rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) }
                         allUnifiedCourses = allTronClassCourses.map { 
                             UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
@@ -1633,7 +1527,8 @@ class TronClassFragment : Fragment() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "ChaoXing aggregate fetch failed: ${e.message}", e)
-                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos()
+                if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
+                val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                 allUnifiedTodos = rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) }
                 allUnifiedCourses = allTronClassCourses.map { UnifiedCourse.fromTronClass(it) }
                 allUnifiedBulletins = allTronClassBulletins.map { UnifiedBulletin.fromTronClass(it) }
@@ -1654,9 +1549,34 @@ class TronClassFragment : Fragment() {
             }
         } finally {
             _binding?.swipeRefreshTronClass?.isRefreshing = false
+            context?.let { cn.edu.usst.jwgl.widget.WidgetUpdateHelper.updateAllWidgets(it) }
         }
     }
 }
+
+    fun openBulletinFromWidget(bulletinId: String) {
+        val b = _binding ?: return
+        b.tabLayoutTronClass.getTabAt(1)?.select()
+        val ctx = context ?: return
+        val target = allUnifiedBulletins.firstOrNull { it.unifiedId == bulletinId }
+            ?: cn.edu.usst.jwgl.widget.WidgetFeedRepository.loadNoticesWithin(ctx, 30)
+                .firstOrNull { it.unifiedId == bulletinId }
+            ?: return
+        if (target.platform == LearningPlatform.CHAOXING) {
+            showChaoXingNoticeDialog(target)
+        } else {
+            target.rawTronClassBulletin?.let { tcBulletin ->
+                TronClassBulletinDialogHelper.showBulletinDetailDialog(
+                    context = ctx,
+                    lifecycleOwner = viewLifecycleOwner,
+                    client = tronClassClient,
+                    bulletin = tcBulletin,
+                    courseId = tcBulletin.courseId,
+                    courseName = tcBulletin.courseName ?: target.courseName
+                )
+            }
+        }
+    }
 
     private fun updateTodoTabBadge(count: Int) {
         val b = _binding ?: return
@@ -1678,7 +1598,7 @@ class TronClassFragment : Fragment() {
         b.tabLayoutTronClass.getTabAt(2)?.text = if (count > 0) "课程 ($count)" else "课程"
     }
 
-    private fun setupSemesterChips(courses: List<UnifiedCourse>) {
+    internal fun setupSemesterChips(courses: List<UnifiedCourse>) {
         val b = _binding ?: return
         if (courses.isEmpty()) {
             b.hsvTronClassSemesters.visibility = View.GONE
@@ -1811,423 +1731,7 @@ class TronClassFragment : Fragment() {
         pushSecondaryFragment(TronClassCourseDetailFragment.newInstance(courseId, courseName), "course_detail_$courseId")
     }
 
-    private fun handleCourseLongClick(course: UnifiedCourse) {
-        view?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-
-        when (course.platform) {
-            LearningPlatform.TRONCLASS -> {
-                val originalSem = course.rawTronClassCourse?.extractSemesterCode()
-                val tcPrefs = TronClassPreferences.getInstance(requireContext())
-                val customSem = tcPrefs.getCustomSemester(course.originalCourseId)
-
-                val menuItems = mutableListOf<String>()
-                val actionCodes = mutableListOf<String>()
-
-                if (isDualPlatformMode) {
-                    menuItems.add("手动关联学习通课程...")
-                    actionCodes.add("BIND_CX")
-                }
-
-                menuItems.add("设置/修改学期归属")
-                actionCodes.add("SET_SEMESTER")
-
-                if (originalSem != null && customSem != null) {
-                    menuItems.add("恢复教务学期 ($originalSem)")
-                    actionCodes.add("RESET_SEMESTER")
-                } else if (originalSem == null && customSem != null) {
-                    menuItems.add("恢复默认 (清除自定义，归入【其他课程】)")
-                    actionCodes.add("RESET_SEMESTER")
-                }
-
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("畅课课程管理：${course.cleanName}")
-                    .setItems(menuItems.toTypedArray()) { _, which ->
-                        when (actionCodes[which]) {
-                            "BIND_CX" -> showManualBindChaoXingDialog(course)
-                            "SET_SEMESTER" -> showSetSemesterDialogForTronClass(course)
-                            "RESET_SEMESTER" -> {
-                                tcPrefs.setCustomSemester(course.originalCourseId, null)
-                                android.widget.Toast.makeText(requireContext(), "已恢复默认学期设置", android.widget.Toast.LENGTH_SHORT).show()
-                                refreshCoursesAfterSemesterChange()
-                            }
-                        }
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-            LearningPlatform.DUAL -> {
-                val menuItems = mutableListOf<String>()
-                val actionCodes = mutableListOf<String>()
-
-                menuItems.add("解除双平台关联（拆分为独立课程）")
-                actionCodes.add("UNBIND")
-
-                menuItems.add("设置/修改学期归属")
-                actionCodes.add("SET_SEMESTER")
-
-                val tcPrefs = TronClassPreferences.getInstance(requireContext())
-                val customSem = tcPrefs.getCustomSemester(course.originalCourseId)
-                if (customSem != null) {
-                    menuItems.add("恢复教务同步学期")
-                    actionCodes.add("RESET_SEMESTER")
-                }
-
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("双平台融合课程：${course.cleanName}")
-                    .setItems(menuItems.toTypedArray()) { _, which ->
-                        when (actionCodes[which]) {
-                            "UNBIND" -> {
-                                val cxId = course.rawChaoXingCourse?.courseId 
-                                    ?: course.unifiedId.substringAfter("dual_${course.originalCourseId}_", "")
-                                val cxClassId = course.originalClassId ?: course.rawChaoXingCourse?.classId
-                                tcPrefs.unbindCourses(course.originalCourseId, cxId, cxClassId)
-                                android.widget.Toast.makeText(requireContext(), "已解除《${course.cleanName}》的双平台关联", android.widget.Toast.LENGTH_SHORT).show()
-                                refreshCoursesAfterSemesterChange()
-                            }
-                            "SET_SEMESTER" -> showSetSemesterDialogForTronClass(course)
-                            "RESET_SEMESTER" -> {
-                                tcPrefs.setCustomSemester(course.originalCourseId, null)
-                                android.widget.Toast.makeText(requireContext(), "已恢复教务学期设置", android.widget.Toast.LENGTH_SHORT).show()
-                                refreshCoursesAfterSemesterChange()
-                            }
-                        }
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-            LearningPlatform.CHAOXING -> {
-                val menuItems = mutableListOf<String>()
-                val actionCodes = mutableListOf<String>()
-
-                if (isDualPlatformMode) {
-                    menuItems.add("手动关联畅课课程...")
-                    actionCodes.add("BIND_TC")
-                }
-
-                menuItems.add("设置课程所属学期")
-                actionCodes.add("SET_SEMESTER")
-
-                val cxPrefs = ChaoXingPreferences(requireContext())
-                val customSem = cxPrefs.getCustomSemester(course.originalCourseId, course.originalClassId)
-                if (!customSem.isNullOrBlank()) {
-                    menuItems.add("恢复默认推断")
-                    actionCodes.add("RESET_SEMESTER")
-                }
-
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("学习通课程管理：${course.cleanName}")
-                    .setItems(menuItems.toTypedArray()) { _, which ->
-                        when (actionCodes[which]) {
-                            "BIND_TC" -> showManualBindTronClassDialog(course)
-                            "SET_SEMESTER" -> showSetSemesterDialog(course)
-                            "RESET_SEMESTER" -> {
-                                cxPrefs.setCustomSemester(course.originalCourseId, course.originalClassId, null)
-                                android.widget.Toast.makeText(requireContext(), "已恢复默认推断", android.widget.Toast.LENGTH_SHORT).show()
-                                refreshCoursesAfterSemesterChange()
-                            }
-                        }
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-        }
-    }
-
-    private fun showManualBindChaoXingDialog(tcCourse: UnifiedCourse) {
-        val cxCourses = allUnifiedCourses.filter { it.platform == LearningPlatform.CHAOXING }
-        if (cxCourses.isEmpty()) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setTitle("暂无可关联的学习通课程")
-                .setMessage("当前列表中没有孤立的【学习通】单平台课程。所有学习通课程已全部完成融合，或尚未连接超星学习通。")
-                .setPositiveButton("知道了", null)
-                .show()
-            return
-        }
-
-        val itemTitles = cxCourses.map { cx ->
-            val teacher = if (cx.teacherName.isNotBlank()) " · ${cx.teacherName}" else ""
-            val sem = if (!cx.semesterCode.isNullOrBlank()) " [${cx.formattedSemesterName ?: cx.semesterCode}]" else ""
-            "【学习通】${cx.cleanName}$teacher$sem"
-        }.toTypedArray()
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("选择要关联的学习通课程")
-            .setItems(itemTitles) { _, which ->
-                val selectedCx = cxCourses[which]
-                val tcPrefs = TronClassPreferences.getInstance(requireContext())
-                tcPrefs.bindCourses(tcCourse.originalCourseId, selectedCx.originalCourseId)
-                android.widget.Toast.makeText(
-                    requireContext(),
-                    "已成功将《${tcCourse.cleanName}》关联至《${selectedCx.cleanName}》",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-                refreshCoursesAfterSemesterChange()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showManualBindTronClassDialog(cxCourse: UnifiedCourse) {
-        val tcCourses = allUnifiedCourses.filter { it.platform == LearningPlatform.TRONCLASS }
-        if (tcCourses.isEmpty()) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                .setTitle("暂无可关联的畅课课程")
-                .setMessage("当前列表中没有孤立的【畅课】单平台课程。所有畅课课程已全部完成融合。")
-                .setPositiveButton("知道了", null)
-                .show()
-            return
-        }
-
-        val itemTitles = tcCourses.map { tc ->
-            val teacher = if (tc.teacherName.isNotBlank()) " · ${tc.teacherName}" else ""
-            val sem = if (!tc.semesterCode.isNullOrBlank()) " [${tc.formattedSemesterName ?: tc.semesterCode}]" else ""
-            "【畅课】${tc.cleanName}$teacher$sem"
-        }.toTypedArray()
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("选择要关联的畅课课程")
-            .setItems(itemTitles) { _, which ->
-                val selectedTc = tcCourses[which]
-                val tcPrefs = TronClassPreferences.getInstance(requireContext())
-                tcPrefs.bindCourses(selectedTc.originalCourseId, cxCourse.originalCourseId)
-                android.widget.Toast.makeText(
-                    requireContext(),
-                    "已成功将《${selectedTc.cleanName}》关联至《${cxCourse.cleanName}》",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-                refreshCoursesAfterSemesterChange()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showSetSemesterDialogForTronClass(course: UnifiedCourse) {
-        val tcPrefs = TronClassPreferences.getInstance(requireContext())
-        val customSem = tcPrefs.getCustomSemester(course.originalCourseId)
-        val currentSemCode = course.semesterCode ?: "未指定(归入【其他课程】)"
-
-        val semesters = allTronClassCourses.mapNotNull { it.extractSemesterCode() }
-            .distinct()
-            .sortedDescending()
-            .toMutableList()
-
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        for (y in (currentYear + 1) downTo (currentYear - 3)) {
-            val s2 = "$y-${y + 1}-2"
-            val s1 = "$y-${y + 1}-1"
-            if (!semesters.contains(s2)) semesters.add(s2)
-            if (!semesters.contains(s1)) semesters.add(s1)
-        }
-        semesters.sortDescending()
-
-        val itemLabels = mutableListOf<String>()
-        val itemValues = mutableListOf<String>()
-
-        for (sem in semesters) {
-            val parts = sem.split("-")
-            val name = if (parts.size >= 3) "${parts[0]}-${parts[1]} 第${parts[2]}学期" else sem
-            val isCurrent = course.semesterCode == sem
-            val mark = if (isCurrent) "  ✓ (当前)" else ""
-            itemLabels.add("$name ($sem)$mark")
-            itemValues.add(sem)
-        }
-
-        itemLabels.add("手动输入其他学期代码...")
-        itemValues.add("__INPUT__")
-
-        if (!customSem.isNullOrBlank()) {
-            itemLabels.add("恢复默认 (清除自定义，归入【其他课程】)")
-            itemValues.add("__RESET__")
-        }
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("设置畅课所属学期")
-            .setMessage("课程：${course.cleanName}\n当前所属学期：$currentSemCode")
-            .setItems(itemLabels.toTypedArray()) { _, which ->
-                val chosen = itemValues[which]
-                when (chosen) {
-                    "__INPUT__" -> showCustomSemesterInputDialogForTronClass(course)
-                    "__RESET__" -> {
-                        tcPrefs.setCustomSemester(course.originalCourseId, null)
-                        android.widget.Toast.makeText(requireContext(), "已恢复《${course.cleanName}》默认设置", android.widget.Toast.LENGTH_SHORT).show()
-                        refreshCoursesAfterSemesterChange()
-                    }
-                    else -> {
-                        tcPrefs.setCustomSemester(course.originalCourseId, chosen)
-                        android.widget.Toast.makeText(requireContext(), "已将《${course.cleanName}》归入 $chosen", android.widget.Toast.LENGTH_SHORT).show()
-                        refreshCoursesAfterSemesterChange()
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showCustomSemesterInputDialogForTronClass(course: UnifiedCourse) {
-        val tcPrefs = TronClassPreferences.getInstance(requireContext())
-        val density = resources.displayMetrics.density
-        val input = android.widget.EditText(requireContext()).apply {
-            hint = "例如 2024-2025-1"
-            setText(course.semesterCode ?: "")
-            setSingleLine(true)
-            val pad = (14 * density).toInt()
-            setPadding(pad, pad, pad, pad)
-            background = ContextCompat.getDrawable(context, R.drawable.bg_search_input)
-        }
-
-        val container = android.widget.FrameLayout(requireContext()).apply {
-            val marginH = (20 * density).toInt()
-            val marginV = (10 * density).toInt()
-            setPadding(marginH, marginV, marginH, marginV)
-            addView(input)
-        }
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("输入学期代码")
-            .setMessage("为《${course.cleanName}》输入所属学期代码（格式如 2024-2025-1 或 2024-2025-2）：")
-            .setView(container)
-            .setPositiveButton("确定") { _, _ ->
-                val sem = input.text.toString().trim()
-                if (sem.isNotBlank()) {
-                    tcPrefs.setCustomSemester(course.originalCourseId, sem)
-                    android.widget.Toast.makeText(requireContext(), "已保存学期代码：$sem", android.widget.Toast.LENGTH_SHORT).show()
-                    refreshCoursesAfterSemesterChange()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showSetSemesterDialog(course: UnifiedCourse) {
-        val cxPrefs = ChaoXingPreferences(requireContext())
-        val customSem = cxPrefs.getCustomSemester(course.originalCourseId, course.originalClassId)
-        val currentSemCode = course.semesterCode ?: "未指定(默认归入当前学期)"
-
-        // 收集所有已知畅课学期代码并倒序排列
-        val semesters = allTronClassCourses.mapNotNull { it.extractSemesterCode() }
-            .distinct()
-            .sortedDescending()
-            .toMutableList()
-
-        // 动态扩充最近学期年份选项，确保覆盖完整学年
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        for (y in (currentYear + 1) downTo (currentYear - 3)) {
-            val s2 = "$y-${y + 1}-2"
-            val s1 = "$y-${y + 1}-1"
-            if (!semesters.contains(s2)) semesters.add(s2)
-            if (!semesters.contains(s1)) semesters.add(s1)
-        }
-        semesters.sortDescending()
-
-        val itemLabels = mutableListOf<String>()
-        val itemValues = mutableListOf<String>()
-
-        for (sem in semesters) {
-            val parts = sem.split("-")
-            val name = if (parts.size >= 3) "${parts[0]}-${parts[1]} 第${parts[2]}学期" else sem
-            val isCurrent = course.semesterCode == sem
-            val mark = if (isCurrent) "  ✓ (当前)" else ""
-            itemLabels.add("$name ($sem)$mark")
-            itemValues.add(sem)
-        }
-
-        itemLabels.add("手动输入其他学期代码...")
-        itemValues.add("__INPUT__")
-
-        if (!customSem.isNullOrBlank()) {
-            itemLabels.add("恢复默认推断 (清除自定义设置)")
-            itemValues.add("__RESET__")
-        }
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("设置课程所属学期")
-            .setMessage("课程：${course.cleanName}\n当前所属学期：$currentSemCode")
-            .setItems(itemLabels.toTypedArray()) { _, which ->
-                val chosen = itemValues[which]
-                when (chosen) {
-                    "__INPUT__" -> showCustomSemesterInputDialog(course)
-                    "__RESET__" -> {
-                        cxPrefs.setCustomSemester(course.originalCourseId, course.originalClassId, null)
-                        android.widget.Toast.makeText(requireContext(), "已恢复《${course.cleanName}》默认推断", android.widget.Toast.LENGTH_SHORT).show()
-                        refreshCoursesAfterSemesterChange()
-                    }
-                    else -> {
-                        cxPrefs.setCustomSemester(course.originalCourseId, course.originalClassId, chosen)
-                        android.widget.Toast.makeText(requireContext(), "已将《${course.cleanName}》归入 $chosen", android.widget.Toast.LENGTH_SHORT).show()
-                        refreshCoursesAfterSemesterChange()
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showCustomSemesterInputDialog(course: UnifiedCourse) {
-        val cxPrefs = ChaoXingPreferences(requireContext())
-        val density = resources.displayMetrics.density
-        val input = android.widget.EditText(requireContext()).apply {
-            hint = "例如 2023-2024-2"
-            setText(course.semesterCode ?: "")
-            setSingleLine(true)
-            val pad = (14 * density).toInt()
-            setPadding(pad, pad, pad, pad)
-            background = ContextCompat.getDrawable(context, R.drawable.bg_search_input)
-        }
-
-        val container = android.widget.FrameLayout(requireContext()).apply {
-            val marginH = (20 * density).toInt()
-            val marginV = (10 * density).toInt()
-            setPadding(marginH, marginV, marginH, marginV)
-            addView(input)
-        }
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("输入学期代码")
-            .setMessage("为《${course.cleanName}》输入所属学期代码（格式如 2023-2024-1 或 2023-2024-2）：")
-            .setView(container)
-            .setPositiveButton("确定") { _, _ ->
-                val sem = input.text.toString().trim()
-                if (sem.isNotBlank()) {
-                    cxPrefs.setCustomSemester(course.originalCourseId, course.originalClassId, sem)
-                    android.widget.Toast.makeText(requireContext(), "已保存学期代码：$sem", android.widget.Toast.LENGTH_SHORT).show()
-                    refreshCoursesAfterSemesterChange()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun refreshCoursesAfterSemesterChange() {
-        val ctx = context ?: return
-        val cxPrefs = ChaoXingPreferences(ctx)
-        val tcPrefs = TronClassPreferences.getInstance(ctx)
-        val customMap = cxPrefs.getAllCustomSemesters()
-        val tcCustomMap = tcPrefs.getAllCustomSemesters()
-        val manualBindings = tcPrefs.getAllManualBindings()
-        val unboundPairs = tcPrefs.getUnboundPairs()
-        val latestTcSem = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-        val cxList = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses() }
-
-        if (isDualPlatformMode && cxList.isNotEmpty()) {
-            allUnifiedCourses = UnifiedCourse.fuseCourses(
-                allTronClassCourses,
-                cxList,
-                fallbackSemesterCode = latestTcSem,
-                customSemesterMap = customMap,
-                tcCustomSemesterMap = tcCustomMap,
-                manualBindings = manualBindings,
-                unboundPairs = unboundPairs
-            )
-        } else {
-            allUnifiedCourses = allTronClassCourses.map { 
-                UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
-            }
-        }
-
-        setupSemesterChips(allUnifiedCourses)
-        renderUnifiedData()
-    }
-
+    private fun handleCourseLongClick(course: UnifiedCourse) = courseMgmtDialogs.handleCourseLongClick(course)
     fun openHomework(activityId: Long, courseId: Long, title: String, courseName: String) {
         pushSecondaryFragment(TronClassHomeworkFragment.newInstance(activityId, courseId, title, courseName), "homework_$activityId")
     }
@@ -2270,444 +1774,156 @@ class TronClassFragment : Fragment() {
 
     // --- 课堂签到调度与交互 ---
 
-    private fun clearPendingChaoXingQrTarget() {
-        pendingChaoXingQrCourseId = null
-        pendingChaoXingQrClassId = null
-        pendingChaoXingQrActiveId = 0L
-        pendingChaoXingQrCourseName = null
-    }
-
-    private fun startChaoXingQrScan(course: ChaoXingCourse, activeItem: ChaoXingActiveItem) {
-        pendingChaoXingQrCourseId = course.courseId
-        pendingChaoXingQrClassId = course.classId
-        pendingChaoXingQrActiveId = activeItem.id
-        pendingChaoXingQrCourseName = course.courseName
-        val intent = Intent(requireContext(), MlKitScannerActivity::class.java)
-        tronClassMlKitScannerLauncher.launch(intent)
-    }
-
-    private fun startTronClassQrScan() {
-        clearPendingChaoXingQrTarget()
-        val intent = Intent(requireContext(), MlKitScannerActivity::class.java)
-        tronClassMlKitScannerLauncher.launch(intent)
-    }
-
-    private fun handleScannedQrResult(rawContents: String) {
-        val ctx = context ?: return
-        val expectedActiveId = pendingChaoXingQrActiveId.takeIf { it > 0L }
-        val savedCourseId = pendingChaoXingQrCourseId
-        val savedClassId = pendingChaoXingQrClassId
-        val savedCourseName = pendingChaoXingQrCourseName
-        clearPendingChaoXingQrTarget()
-
-        if (cn.edu.usst.jwgl.data.network.ChaoXingQrPayload.isChaoXingQrUrl(rawContents)) {
-            handleChaoXingScannedQrResult(
-                rawContents = rawContents,
-                expectedActiveId = expectedActiveId,
-                savedCourseId = savedCourseId,
-                savedClassId = savedClassId,
-                savedCourseName = savedCourseName
-            )
-            return
-        }
-
-        if (expectedActiveId != null) {
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("二维码提示")
-                .setMessage("当前处于学习通签到流程，请扫描学习通课堂二维码：\n$rawContents")
-                .setPositiveButton("确定", null)
-                .show()
-            return
-        }
-
-        handleTronClassScannedQrResult(rawContents)
-    }
-
-    private fun handleChaoXingScannedQrResult(
-        rawContents: String,
-        expectedActiveId: Long? = null,
-        savedCourseId: String? = null,
-        savedClassId: String? = null,
-        savedCourseName: String? = null
-    ) {
-        val ctx = context ?: return
-        if (!chaoXingClient.isLoggedIn()) {
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("需要登录学习通")
-                .setMessage("识别到学习通课堂签到二维码，但当前尚未绑定超星学习通账号，请先绑定后再扫码。")
-                .setPositiveButton("确定", null)
-                .show()
-            return
-        }
-
-        val parsedRes = cn.edu.usst.jwgl.data.network.ChaoXingQrPayload.parse(rawContents, expectedActiveId)
-        val parsed = parsedRes.getOrElse { err ->
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("二维码提示")
-                .setMessage(err.message ?: "无法解析学习通签到二维码")
-                .setPositiveButton("确定", null)
-                .show()
-            return
-        }
-
-        // 1. 优先匹配已保存的上下文或当前活跃签到列表
-        val cachedPair = allUnifiedActiveRollcalls
-            .firstOrNull { it.platform.isChaoXing && it.effectiveId == parsed.activeId }
-            ?.rawChaoXingSign
-
-        if (cachedPair != null) {
-            executeSubmitChaoXingSign(
-                course = cachedPair.first,
-                activeItem = cachedPair.second,
-                enc = parsed.enc,
-                signCodeOverride = parsed.code,
-                signTypeOverride = "二维码签到",
-                allowRejectedRetry = true
-            )
-            return
-        }
-
-        if (!savedCourseId.isNullOrBlank() && !savedClassId.isNullOrBlank()) {
-            val syntheticCourse = ChaoXingCourse(
-                courseId = savedCourseId,
-                classId = savedClassId,
-                courseName = savedCourseName ?: "学习通课程",
-                teacherName = ""
-            )
-            val syntheticItem = ChaoXingActiveItem(
-                rawId = com.google.gson.JsonPrimitive(parsed.activeId),
-                nameOne = "二维码签到",
-                rawOtherId = com.google.gson.JsonPrimitive(2),
-                rawStatus = com.google.gson.JsonPrimitive(1)
-            )
-            executeSubmitChaoXingSign(
-                course = syntheticCourse,
-                activeItem = syntheticItem,
-                enc = parsed.enc,
-                signCodeOverride = parsed.code,
-                signTypeOverride = "二维码签到",
-                allowRejectedRetry = true
-            )
-            return
-        }
-
-        // 2. 若从首页右上角通用扫码直接进入，自动检索学习通课程反查该 activeId 所属课程
-        val progress = ProgressDialog(ctx).apply {
-            setMessage("正在匹配超星学习通课程与签到活动...")
-            setCancelable(false)
-            show()
-        }
-        viewLifecycleOwner.lifecycleScope.launch {
-            val courses = if (cachedChaoXingCourses.isNotEmpty()) {
-                cachedChaoXingCourses
-            } else {
-                chaoXingClient.fetchCourses().getOrDefault(emptyList()).also {
-                    if (it.isNotEmpty()) cachedChaoXingCourses = it
-                }
-            }
-            val activeList = if (courses.isNotEmpty()) {
-                chaoXingClient.fetchActiveSignsForCourses(courses).getOrDefault(emptyList())
-            } else emptyList()
-            progress.dismiss()
-
-            val matched = activeList.firstOrNull { it.second.id == parsed.activeId }
-            if (matched != null) {
-                executeSubmitChaoXingSign(
-                    course = matched.first,
-                    activeItem = matched.second,
-                    enc = parsed.enc,
-                    signCodeOverride = parsed.code,
-                    signTypeOverride = "二维码签到",
-                    allowRejectedRetry = true
-                )
-            } else {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("未匹配到签到活动")
-                    .setMessage("已识别学习通二维码 (活动 ID: ${parsed.activeId})，但在您当前的超星课程进行中列表中未找到该活动。\n\n请刷新课程门户后直接点击绿色签到条进入。")
-                    .setPositiveButton("确定", null)
-                    .show()
-            }
-        }
-    }
-
-    private fun handleTronClassScannedQrResult(rawContents: String) {
-        val ctx = context ?: return
-        val parsed = tronClassClient.parseRollcallQr(rawContents)
-        if (parsed != null) {
-            val progress = ProgressDialog(ctx).apply {
-                setMessage("正在向一网畅学提交扫码签到...")
-                setCancelable(false)
-                show()
-            }
-
-            viewLifecycleOwner.lifecycleScope.launch {
-                val res = tronClassClient.answerQRRollcall(parsed.rollcallId, parsed.qrData)
-                progress.dismiss()
-
-                val result = res.getOrNull()
-                if (result != null && result.success) {
-                    markRollcallCompleted(parsed.rollcallId)
-                    Toast.makeText(ctx, "扫码签到成功", Toast.LENGTH_SHORT).show()
-                } else {
-                    val msg = result?.message ?: res.exceptionOrNull()?.getFriendlyErrorMessage() ?: "未知签到错误"
-                    MaterialAlertDialogBuilder(ctx)
-                        .setTitle("签到结果反馈")
-                        .setMessage(msg)
-                        .setPositiveButton("确定", null)
-                        .show()
-                }
-            }
-        } else {
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("二维码提示")
-                .setMessage("未能识别为有效的课堂签到二维码：\n$rawContents\n\n请确认教师屏幕上的签到二维码是否已刷新。")
-                .setPositiveButton("确定", null)
-                .show()
-        }
-    }
-
-    fun triggerSmartRollcall() {
-        val active = allUnifiedActiveRollcalls.firstOrNull()
-        if (active != null) {
-            if (active.platform.isChaoXing && active.rawChaoXingSign != null) {
-                performChaoXingSign(active.rawChaoXingSign.first, active.rawChaoXingSign.second)
-                return
-            } else if (active.rawTronClassRollcall != null) {
-                dispatchRollcallByType(active.rawTronClassRollcall)
-                return
-            }
-        }
-
-        if (!tronClassClient.isLoggedIn() && !chaoXingClient.isLoggedIn()) {
-            promptTronClassLogin()
-            return
-        }
-
-        val ctx = context ?: return
-        val progress = ProgressDialog(ctx).apply {
-            setMessage("正在探测双平台课堂签到活动...")
-            setCancelable(false)
-            show()
-        }
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            val tcRollcallsDeferred = async { tronClassClient.fetchOngoingRollcalls() }
-            val cxSignsDeferred = async {
-                if (chaoXingClient.isLoggedIn() && cachedChaoXingCourses.isNotEmpty()) {
-                    chaoXingClient.fetchActiveSignsForCourses(cachedChaoXingCourses).getOrDefault(emptyList())
-                } else emptyList()
-            }
-
-            val tcRes = tcRollcallsDeferred.await()
-            val cxSigns = cxSignsDeferred.await()
-            progress.dismiss()
-
-            val tcList = tcRes.getOrDefault(emptyList())
-            tronClassActiveRollcalls = tcList
-
-            val unifiedRollcalls = mutableListOf<UnifiedActiveRollcall>()
-            tcList.forEach { tc ->
-                unifiedRollcalls.add(
-                    UnifiedActiveRollcall(
-                        unifiedId = "tc_${tc.getEffectiveId()}",
-                        platform = LearningPlatform.TRONCLASS,
-                        courseName = tc.courseName ?: "课堂教学",
-                        typeDisplayName = tc.getTypeDisplayName(),
-                        effectiveId = tc.getEffectiveId(),
-                        rawTronClassRollcall = tc
-                    )
-                )
-            }
-            cxSigns.forEach { pair ->
-                val course = pair.first
-                val activeItem = pair.second
-                val typeName = activeItem.resolvedSignTypeName
-                unifiedRollcalls.add(
-                    UnifiedActiveRollcall(
-                        unifiedId = "cx_${activeItem.id}",
-                        platform = LearningPlatform.CHAOXING,
-                        courseName = course.courseName,
-                        typeDisplayName = typeName,
-                        effectiveId = activeItem.id,
-                        rawChaoXingSign = pair,
-                        chaoXingSignDetail = activeItem.signDetail
-                    )
-                )
-            }
-            allUnifiedActiveRollcalls = unifiedRollcalls
-            updateHeroCardAndSignButtonState()
-
-            val found = allUnifiedActiveRollcalls.firstOrNull()
-            if (found != null) {
-                if (found.platform.isChaoXing && found.rawChaoXingSign != null) {
-                    performChaoXingSign(found.rawChaoXingSign.first, found.rawChaoXingSign.second)
-                } else if (found.rawTronClassRollcall != null) {
-                    dispatchRollcallByType(found.rawTronClassRollcall)
-                }
-            } else {
-                showManualRollcallGuideDialog()
-            }
-        }
-    }
-
-    private fun dispatchRollcallByType(rollcall: TronClassRollcall) {
-        when (rollcall.getNormalizedType()) {
-            "radar" -> showTronClassRadarRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
-            "number" -> showTronClassNumberRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
-            "qr_code" -> startTronClassQrScan()
-            else -> showManualRollcallGuideDialog(rollcall.getEffectiveId(), rollcall.courseName)
-        }
-    }
-
-    private fun showManualRollcallGuideDialog(designatedId: Long? = null, courseName: String? = null) {
-        val sheet = TronClassRollcallWizardBottomSheet.newInstance(designatedId, courseName).apply {
-            onStartQrScanListener = {
-                startTronClassQrScan()
-            }
-            onStartNumberSignListener = { id, name ->
-                showTronClassNumberRollcallDialog(id, name)
-            }
-            onStartRadarSignListener = { id, name ->
-                showTronClassRadarRollcallDialog(id, name)
-            }
-            onRefreshRollcallListener = {
-                loadTronClassData(forceRefresh = true)
-            }
-        }
-        sheet.show(parentFragmentManager, TronClassRollcallWizardBottomSheet.TAG)
-    }
-
-    private fun showTronClassRadarRollcallDialog(
-        designatedRollcallId: Long? = null,
-        courseName: String? = null,
-        classroom: String? = null
-    ) {
-        val ctx = context ?: return
-        val activeRollcall = if (designatedRollcallId != null && designatedRollcallId > 0L) {
-            tronClassActiveRollcalls.firstOrNull { it.getEffectiveId() == designatedRollcallId }
-        } else {
-            tronClassActiveRollcalls.firstOrNull { it.getNormalizedType() == "radar" }
-                ?: tronClassActiveRollcalls.firstOrNull()
-        }
-        val rollcallId = designatedRollcallId ?: activeRollcall?.getEffectiveId() ?: 0L
-
-        val dialog = RadarRollcallBottomSheetDialog.newInstance(
-            rollcallId = rollcallId,
-            courseName = courseName ?: activeRollcall?.courseName ?: "课堂雷达签到",
-            classroom = classroom ?: activeRollcall?.classroom,
-            teacherLat = activeRollcall?.latitude,
-            teacherLng = activeRollcall?.longitude,
-            teacherScope = activeRollcall?.scope
-        )
-        dialog.setOnSignSuccessListener {
-            if (rollcallId > 0L) {
-                markRollcallCompleted(rollcallId)
-            }
-            loadTronClassData(forceRefresh = true)
-        }
-        dialog.show(parentFragmentManager, "RadarRollcallBottomSheet")
-    }
-
-    private fun showTronClassNumberRollcallDialog(
-        designatedRollcallId: Long? = null,
-        designatedCourseName: String? = null
-    ) {
-        val targetRollcall = designatedRollcallId?.let { id -> tronClassActiveRollcalls.firstOrNull { it.getEffectiveId() == id } }
-            ?: tronClassActiveRollcalls.firstOrNull { it.getNormalizedType() == "number" }
-            ?: tronClassActiveRollcalls.firstOrNull()
-
-        val courseName = designatedCourseName ?: targetRollcall?.courseName
-        val rollcallId = designatedRollcallId ?: targetRollcall?.getEffectiveId() ?: 0L
-
-        val dialog = NumberRollcallBottomSheetDialog.newInstance(rollcallId, courseName)
-        dialog.setOnSignSuccessListener {
-            markRollcallCompleted(rollcallId)
-            loadTronClassData(forceRefresh = true)
-        }
-        dialog.show(parentFragmentManager, "NumberRollcallBottomSheet")
-    }
-
-    private fun updateHeroCardAndSignButtonState() {
+    private fun clearPendingChaoXingQrTarget() = rollcallCoordinator.clearPendingChaoXingQrTarget()
+    private fun startTronClassQrScan() = rollcallCoordinator.startTronClassQrScan()
+    private fun handleScannedQrResult(rawContents: String) = rollcallCoordinator.handleScannedQrResult(rawContents)
+    fun triggerSmartRollcall() = rollcallCoordinator.triggerSmartRollcall()
+    private fun dispatchRollcallByType(rollcall: TronClassRollcall) = rollcallCoordinator.dispatchRollcallByType(rollcall)
+    private fun showManualRollcallGuideDialog(designatedId: Long? = null, courseName: String? = null) = rollcallCoordinator.showManualRollcallGuideDialog(designatedId, courseName)
+    private fun showTronClassRadarRollcallDialog(designatedRollcallId: Long? = null, courseName: String? = null, classroom: String? = null) = rollcallCoordinator.showTronClassRadarRollcallDialog(designatedRollcallId, courseName, classroom)
+    private fun showTronClassNumberRollcallDialog(designatedRollcallId: Long? = null, designatedCourseName: String? = null) = rollcallCoordinator.showTronClassNumberRollcallDialog(designatedRollcallId, designatedCourseName)
+    internal fun updateHeroCardAndSignButtonState() {
         val b = _binding ?: return
         val ctx = context ?: return
         val active = allUnifiedActiveRollcalls.firstOrNull()
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val currentStudentId = AuthPreferences.currentStudentId(ctx)
+        val localConfirmedState = if (active != null && currentStudentId.isNotBlank()) {
+            val platformKey = if (active.platform.isChaoXing) "chaoxing" else "tronclass"
+            cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx, platformKey)
+                .state(currentStudentId, active.effectiveId)
+        } else null
+        val statsMyStatus = if (active != null && currentStudentId.isNotBlank()) {
+            latestRollcallMyStatus["$currentStudentId|${active.effectiveId}"]
+        } else null
+        val cardState = resolveHeroCardState(
+            active = active,
+            currentStudentId = currentStudentId,
+            localConfirmedState = localConfirmedState,
+            inMemorySignedKeys = signedRollcallKeys,
+            latestStatsMyStatus = statsMyStatus
+        )
 
         // 确保顶部卡片中的姓名与学号始终保持纯白高对比度文字
         b.tvTronClassUserName.setTextColor(Color.WHITE)
         b.tvTronClassUserNo.setTextColor(Color.parseColor("#E0FFFFFF"))
 
-        if (active != null) {
-            // 当有签到时：卡片背景变绿，底部显示正在签到的课程
-            val greenBg = if (isDark) Color.parseColor("#1B4D2E") else Color.parseColor("#15803D")
-            val btnTextColor = if (isDark) Color.parseColor("#1B4D2E") else Color.parseColor("#15803D")
+        if (active != null && cardState != RollcallHeroCardState.NO_ROLLCALL) {
+            val isSigned = cardState == RollcallHeroCardState.ACTIVE_SIGNED
+            // 有签到未签 -> 蓝色；签到成功 -> 绿色
+            val cardBg = if (isSigned) {
+                if (isDark) Color.parseColor("#1B4D2E") else Color.parseColor("#15803D")
+            } else {
+                if (isDark) Color.parseColor("#1E3A5F") else Color.parseColor("#1D4ED8")
+            }
+            val btnTextColor = cardBg
 
-            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(greenBg))
+            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(cardBg))
             b.btnTronClassSmartSign.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
             b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
             b.btnTronClassSmartSign.setTextColor(btnTextColor)
             b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(btnTextColor)
+            b.tvTronClassHeroRollcallAction.text = if (isSigned) "已签到 ✓" else "立即签到 ›"
+
+            val statusPrefix = if (isSigned) "已签到" else "当前签到"
 
             if (active.platform.isChaoXing) {
                 val typeName = active.typeDisplayName
-                when (typeName) {
-                    "手势签到" -> {
-                        b.btnTronClassSmartSign.text = "手势签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_edit)
-                    }
-                    "拍照签到" -> {
-                        b.btnTronClassSmartSign.text = "拍照签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
-                    }
-                    "口令签到" -> {
-                        b.btnTronClassSmartSign.text = "口令签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_format_size)
-                    }
-                    "二维码签到" -> {
-                        b.btnTronClassSmartSign.text = "扫码签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
-                    }
-                    "位置签到" -> {
-                        b.btnTronClassSmartSign.text = "位置签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_location)
-                    }
-                    else -> {
-                        b.btnTronClassSmartSign.text = "立即签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_location)
+                if (isSigned) {
+                    b.btnTronClassSmartSign.text = "已签到"
+                    b.btnTronClassSmartSign.setIconResource(R.drawable.ic_check_circle)
+                } else {
+                    when (typeName) {
+                        "手势签到" -> {
+                            b.btnTronClassSmartSign.text = "手势签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_edit)
+                        }
+                        "拍照签到" -> {
+                            b.btnTronClassSmartSign.text = "拍照签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
+                        }
+                        "口令签到" -> {
+                            b.btnTronClassSmartSign.text = "口令签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_format_size)
+                        }
+                        "二维码签到" -> {
+                            b.btnTronClassSmartSign.text = "扫码签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
+                        }
+                        "位置签到" -> {
+                            b.btnTronClassSmartSign.text = "位置签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_location)
+                        }
+                        else -> {
+                            b.btnTronClassSmartSign.text = "立即签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_location)
+                        }
                     }
                 }
-                b.tvTronClassHeroRollcallCourse.text = "当前签到：【学习通】${active.courseName} · $typeName"
+                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【学习通】${active.courseName} · $typeName"
             } else {
                 val tc = active.rawTronClassRollcall
-                when (tc?.getNormalizedType()) {
-                    "radar" -> {
-                        b.btnTronClassSmartSign.text = "雷达签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_radar)
-                    }
-                    "number" -> {
-                        b.btnTronClassSmartSign.text = "口令签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_format_size)
-                    }
-                    "self_registration" -> {
-                        b.btnTronClassSmartSign.text = "自主签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_edit)
-                    }
-                    else -> {
-                        b.btnTronClassSmartSign.text = "扫码签到"
-                        b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
+                if (isSigned) {
+                    b.btnTronClassSmartSign.text = "已签到"
+                    b.btnTronClassSmartSign.setIconResource(R.drawable.ic_check_circle)
+                } else {
+                    when (tc?.getNormalizedType()) {
+                        "radar" -> {
+                            b.btnTronClassSmartSign.text = "雷达签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_radar)
+                        }
+                        "number" -> {
+                            b.btnTronClassSmartSign.text = "口令签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_format_size)
+                        }
+                        "self_registration" -> {
+                            b.btnTronClassSmartSign.text = "自主签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_edit)
+                        }
+                        else -> {
+                            b.btnTronClassSmartSign.text = "扫码签到"
+                            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_camera)
+                        }
                     }
                 }
                 val typeDesc = tc?.getTypeDisplayName() ?: active.typeDisplayName
-                b.tvTronClassHeroRollcallCourse.text = "当前签到：【畅课】${active.courseName} · $typeDesc"
+                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName} · $typeDesc"
                 val activeRollcallId = active.effectiveId
                 if (activeRollcallId > 0) {
                     viewLifecycleOwner.lifecycleScope.launch {
                         val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            tronClassClient.fetchRollcallAttendanceStats(activeRollcallId)
+                            tronClassClient.fetchRollcallAttendanceStats(activeRollcallId, currentStudentId)
                         }
-                        if (_binding == null || allUnifiedActiveRollcalls.firstOrNull()?.effectiveId != activeRollcallId) return@launch
+                        if (_binding == null ||
+                            allUnifiedActiveRollcalls.firstOrNull()?.effectiveId != activeRollcallId ||
+                            AuthPreferences.currentStudentId(ctx) != currentStudentId
+                        ) return@launch
                         statsResult.onSuccess { stats ->
-                            _binding?.tvTronClassHeroRollcallCourse?.text = "当前签到：【畅课】${active.courseName} · $typeDesc · ${stats.formatBadgeText()}"
+                            val myStatus = stats.myStatus
+                            val resolvedNow = if (isAttendedRollcallStatus(myStatus) && currentStudentId.isNotBlank()) {
+                                latestRollcallMyStatus["$currentStudentId|$activeRollcallId"] = myStatus!!
+                                cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                                    .record(currentStudentId, activeRollcallId, "confirmed")
+                                if (!isSigned) {
+                                    updateHeroCardAndSignButtonState()
+                                    return@onSuccess
+                                }
+                                true
+                            } else if (!myStatus.isNullOrBlank() && currentStudentId.isNotBlank()) {
+                                latestRollcallMyStatus["$currentStudentId|$activeRollcallId"] = myStatus
+                                signedRollcallKeys.remove("$currentStudentId|$activeRollcallId")
+                                cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                                    .invalidateConfirmed(currentStudentId, activeRollcallId)
+                                if (isSigned) {
+                                    updateHeroCardAndSignButtonState()
+                                    return@onSuccess
+                                }
+                                false
+                            } else {
+                                isSigned
+                            }
+                            val effectivePrefix = if (resolvedNow) "已签到" else "当前签到"
+                            _binding?.tvTronClassHeroRollcallCourse?.text = "$effectivePrefix：【畅课】${active.courseName} · $typeDesc · ${stats.formatBadgeText()}"
                         }
                     }
                 }

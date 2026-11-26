@@ -9,7 +9,7 @@ import androidx.security.crypto.MasterKeys
 class AuthPreferences(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-    private val securePrefs: SharedPreferences = createSecurePrefs(context)
+    private val securePrefs: SharedPreferences by lazy { getOrCreateSecurePrefs(context) }
 
     companion object {
         private const val TAG = "AuthPreferences"
@@ -25,8 +25,24 @@ class AuthPreferences(private val context: Context) {
 
         private val volatileMemoryFallback = InMemorySharedPreferences()
 
+        @Volatile
+        private var cachedSecurePrefs: SharedPreferences? = null
+
+        @Volatile
+        private var migrationCheckedInProcess = false
+
         fun currentStudentId(context: Context): String {
             return AuthPreferences(context.applicationContext).getStudentId()
+        }
+
+        private fun getOrCreateSecurePrefs(context: Context): SharedPreferences {
+            return cachedSecurePrefs ?: synchronized(this) {
+                cachedSecurePrefs ?: createSecurePrefs(context.applicationContext).also {
+                    if (it !== volatileMemoryFallback) {
+                        cachedSecurePrefs = it
+                    }
+                }
+            }
         }
 
         private fun createSecurePrefs(context: Context): SharedPreferences {
@@ -100,7 +116,14 @@ class AuthPreferences(private val context: Context) {
     }
 
     init {
-        migrateFromPlaintext()
+        if (!migrationCheckedInProcess) {
+            synchronized(AuthPreferences::class.java) {
+                if (!migrationCheckedInProcess) {
+                    migrateFromPlaintext()
+                    migrationCheckedInProcess = true
+                }
+            }
+        }
     }
 
     /**
@@ -136,24 +159,23 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 保存当前凭据，并在检测到账号变更时清理上一账号的业务缓存与课表数据
+     * 保存当前凭据，并在登录学号变更时清理上一位登录者的业务缓存与课表数据
      */
     fun saveCredentials(studentId: String, password: String, autoLogin: Boolean) {
-        // 0. 账号切换数据隔离检测：若切换了新账号，主动清除前一账号的业务缓存与课表数据
+        // 0. 账号切换数据隔离检测：若变更了登录学号，主动清除前一学号的业务缓存与课表数据
         val lastStudentId = getLastLoginStudentId()
         if (lastStudentId.isNotBlank() && lastStudentId != studentId) {
-            Log.i(TAG, "[AccountIsolation] Switching account from $lastStudentId to $studentId. Purging old account cache.")
+            Log.i(TAG, "[AccountIsolation] Account changed from $lastStudentId to $studentId. Purging old cache.")
             try {
                 DataCacheManager.getInstance(context).clearAll()
                 cn.edu.usst.jwgl.data.wakeup.AppDatabase.getDatabase(context).clearAllScheduleData()
                 TronClassDataCacheManager.clearDataCache(context)
             } catch (e: Exception) {
-                Log.w(TAG, "[AccountIsolation] Error purging old account cache on switch", e)
+                Log.w(TAG, "[AccountIsolation] Error purging old cache on account change", e)
             }
         }
         setLastLoginStudentId(studentId)
 
-        // 1. 本地加密存储
         prefs.edit()
             .putString(KEY_STUDENT_ID, studentId)
             .putBoolean(KEY_AUTO_LOGIN, autoLogin)
@@ -165,7 +187,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前学号
+     * 获取当前登录学号
      */
     fun getStudentId(): String {
         val secureId = securePrefs.getString(KEY_STUDENT_ID, null)
@@ -174,7 +196,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前账号密码（解密）
+     * 获取当前登录账号的密码（解密）
      */
     fun getPassword(): String {
         return securePrefs.getString(KEY_PASSWORD, "") ?: ""
@@ -205,6 +227,8 @@ class AuthPreferences(private val context: Context) {
      * 完整退出登录：容错执行清理会话、Cookie、所有业务数据缓存、课表数据库以及本地密码凭据
      */
     fun performFullLogout() {
+        val currentId = getStudentId()
+
         // 1. 清理教务网络会话
         try {
             cn.edu.usst.jwgl.data.network.JwglClient.clearSession()
@@ -212,13 +236,11 @@ class AuthPreferences(private val context: Context) {
             Log.w(TAG, "Logout: Failed to clear Jwgl session", e)
         }
 
-        // 2. 清理 WebView Cookie
+        // 2. 清理 WebView Cookie 及直录播会话
         try {
-            val cookieManager = android.webkit.CookieManager.getInstance()
-            cookieManager.removeAllCookies(null)
-            cookieManager.flush()
+            cn.edu.usst.jwgl.data.network.LiveUsstClient.clearSession(context)
         } catch (e: Exception) {
-            Log.w(TAG, "Logout: Failed to clear WebView cookies", e)
+            Log.w(TAG, "Logout: Failed to clear LiveUsst/WebView session", e)
         }
 
         // 3. 清理畅课会话与缓存
@@ -236,7 +258,15 @@ class AuthPreferences(private val context: Context) {
             Log.w(TAG, "Logout: Failed to clear DataCacheManager", e)
         }
 
-        // 5. 清理本地课表数据库
+        // 5. 清理本地课表数据库与系统级闹钟提醒
+        try {
+            cn.edu.usst.jwgl.util.CourseReminderManager.cancelAllReminders(context)
+            cn.edu.usst.jwgl.util.CourseReminderManager.cancelAllExamReminders(context, currentId)
+            cn.edu.usst.jwgl.worker.TronClassDdlScheduler.cancel(context)
+            cn.edu.usst.jwgl.worker.RollcallMonitorScheduler.cancel(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Logout: Failed to cancel reminders/alarms", e)
+        }
         try {
             cn.edu.usst.jwgl.data.wakeup.AppDatabase.getDatabase(context).clearAllScheduleData()
             cn.edu.usst.jwgl.data.wakeup.AppDatabase.closeAll()
