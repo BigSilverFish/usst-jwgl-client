@@ -68,6 +68,31 @@ internal class TronClassRollcallUiCoordinator(
         get() = fragment.pendingChaoXingQrCourseName
         set(value) { fragment.pendingChaoXingQrCourseName = value }
 
+    fun openChaoXingSignFromAlert(
+        courseId: String,
+        classId: String,
+        activeId: Long,
+        courseName: String?,
+        signTypeName: String?,
+        otherId: Int = -1
+    ) {
+        if (courseId.isBlank() || classId.isBlank() || activeId <= 0L) return
+        val cached = cachedChaoXingCourses.firstOrNull {
+            it.courseId == courseId && it.classId == classId
+        }
+        val course = cached ?: ChaoXingCourse(
+            courseId = courseId,
+            classId = classId,
+            courseName = courseName?.takeIf { it.isNotBlank() } ?: "学习通课程"
+        )
+        val activeItem = ChaoXingActiveItem.createSynthetic(
+            activeId = activeId,
+            signTypeName = signTypeName,
+            otherId = otherId
+        )
+        performChaoXingSign(course, activeItem)
+    }
+
     fun checkChaoXingCourseSignSingle(course: UnifiedCourse) {
         val ctx = context ?: return
         val rawCx = course.rawChaoXingCourse ?: ChaoXingCourse(
@@ -177,21 +202,12 @@ internal class TronClassRollcallUiCoordinator(
                 }
 
                 "口令签到" -> {
-                    val detectedCode = signDetail?.signCode ?: ""
                     val input = EditText(ctx).apply {
                         hint = "请输入签到码/口令"
-                        if (detectedCode.isNotBlank()) {
-                            setText(detectedCode)
-                            setSelection(detectedCode.length)
-                        }
                         inputType = android.text.InputType.TYPE_CLASS_TEXT
                         setPadding(48, 36, 48, 36)
                     }
-                    val msg = if (detectedCode.isNotBlank()) {
-                        "课程：${course.courseName}\n系统已为您自动探测到签到口令：$detectedCode"
-                    } else {
-                        "课程：${course.courseName}\n请输入教师给出的签到口令："
-                    }
+                    val msg = "课程：${course.courseName}\n请输入教师给出的签到口令："
                     MaterialAlertDialogBuilder(ctx)
                         .setTitle("超星签到 · 口令签到")
                         .setMessage(msg)
@@ -255,7 +271,7 @@ internal class TronClassRollcallUiCoordinator(
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val effectiveEnc = enc ?: signDetail?.signCode
+            val effectiveEnc = enc
             val effectiveSignCode = signCodeOverride ?: if (signType == "二维码签到") null else effectiveEnc
             val res = chaoXingClient.submitSign(
                 courseId = course.courseId,
@@ -679,5 +695,4 @@ internal class TronClassRollcallUiCoordinator(
         }
         dialog.show(fragment.parentFragmentManager, "NumberRollcallBottomSheet")
     }
-
 }

@@ -52,9 +52,9 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private val isChaoXingMode: Boolean
         get() = !chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()
 
-    private var selectedLatitude: Double = 0.0
-    private var selectedLongitude: Double = 0.0
-    private var selectedAccuracy: Double = 0.0
+    private var selectedLatitude: Double = 31.292508
+    private var selectedLongitude: Double = 121.557765
+    private var selectedAccuracy: Double = 15.0
     private var selectedAddress: String = "上海理工大学"
 
     private val locationSelection = RadarLocationSelection()
@@ -149,14 +149,22 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             binding.tvRadarAttendanceStats.visibility = View.GONE
         }
 
-        // 仅支持手机本机真实 GPS / 网络定位
         binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
+
+        // 默认签到方式设为本机定位模式 (手机原生 GPS / 基站定位)
         binding.rbModeCurrentGps.isChecked = true
-        binding.layoutGpsStatus.visibility = View.VISIBLE
         checkLocationPermissionAndFetch()
+        updateModeVisibility()
     }
 
     private fun setupListeners() {
+        binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
+            updateModeVisibility()
+            if (checkedId == R.id.rbModeCurrentGps) {
+                checkLocationPermissionAndFetch()
+            }
+        }
+
         binding.btnRefreshGps.setOnClickListener {
             checkLocationPermissionAndFetch()
         }
@@ -168,6 +176,10 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         binding.btnSubmitRadar.setOnClickListener {
             submitRadarRollcall()
         }
+    }
+
+    private fun updateModeVisibility() {
+        binding.layoutGpsStatus.visibility = View.VISIBLE
     }
 
     private fun stopDeviceLocationUpdates() {
@@ -358,6 +370,29 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         b.tvSelectedBuildingCampus.text = "来源: 移动设备传感器实时定位 ($providerName · 已纠偏至GCJ-02)"
     }
 
+    private fun promptForRollcallId(onReady: (Long) -> Unit) {
+        val ctx = requireContext()
+        val input = android.widget.EditText(ctx).apply {
+            hint = "请输入雷达点名 ID"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("输入点名 ID")
+            .setMessage("当前未检测到进行中的点名活动，请向教师获取数字点名 ID 后提交：")
+            .setView(input)
+            .setPositiveButton("确定提交") { _, _ ->
+                val enteredId = input.text.toString().trim().toLongOrNull() ?: 0L
+                if (enteredId > 0L) {
+                    rollcallId = enteredId
+                    onReady(enteredId)
+                } else {
+                    Toast.makeText(ctx, "请输入有效的点名 ID", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun submitRadarRollcall() {
         val snapshot = locationSelection.snapshotForSubmission(System.currentTimeMillis())
         if (snapshot == null) {
@@ -374,26 +409,9 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         selectedAccuracy = snapshot.accuracyMeters ?: 15.0
 
         if (rollcallId <= 0L) {
-            val ctx = requireContext()
-            val input = android.widget.EditText(ctx).apply {
-                hint = "请输入雷达点名 ID"
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            promptForRollcallId {
+                submitRadarRollcall()
             }
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("输入点名 ID")
-                .setMessage("当前未检测到进行中的点名活动，请向教师获取数字点名 ID 后提交：")
-                .setView(input)
-                .setPositiveButton("确定提交") { _, _ ->
-                    val enteredId = input.text.toString().trim().toLongOrNull() ?: 0L
-                    if (enteredId > 0L) {
-                        rollcallId = enteredId
-                        submitRadarRollcall()
-                    } else {
-                        Toast.makeText(ctx, "请输入有效的点名 ID", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .setNegativeButton("取消", null)
-                .show()
             return
         }
 
@@ -427,7 +445,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
                 val res = result.getOrNull()
                 if (res != null && res.isSuccess) {
-                    Toast.makeText(requireContext(), "位置签到成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "🎉 位置签到成功", Toast.LENGTH_SHORT).show()
                     onSignSuccessListener?.invoke()
                     dismiss()
                 } else {
@@ -435,7 +453,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("重新定位", null)
+                        .setPositiveButton("调整基准重试", null)
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -459,7 +477,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
             val res = result.getOrNull()
             if (res != null && res.success) {
-                Toast.makeText(requireContext(), "雷达签到成功", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "🎉 雷达签到成功", Toast.LENGTH_SHORT).show()
                 onSignSuccessListener?.invoke()
                 dismiss()
             } else {
@@ -467,7 +485,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("重新定位", null)
+                    .setPositiveButton("调整基准重试", null)
                     .setNegativeButton("放弃", null)
                     .show()
             }

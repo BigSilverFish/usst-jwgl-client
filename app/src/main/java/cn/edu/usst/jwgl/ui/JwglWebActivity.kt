@@ -1,4 +1,4 @@
-package cn.edu.usst.jwgl.ui
+﻿package cn.edu.usst.jwgl.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -134,12 +134,6 @@ class JwglWebActivity : AppCompatActivity() {
     private var isDesktopMode = false
     private var isLiveNavigation = false
     private var filePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
-
-    private val liveChaseController by lazy { LiveStreamChaseController(this) { binding.webView } }
-
-    private var isLiveChaseFrameEnabled: Boolean
-        get() = liveChaseController.isLiveChaseFrameEnabled
-        set(value) { liveChaseController.isLiveChaseFrameEnabled = value }
 
     private val fileChooserLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -295,7 +289,8 @@ class JwglWebActivity : AppCompatActivity() {
         if (host.isNullOrBlank()) return false
         val lower = host.lowercase()
         return lower == "usst.edu.cn" || lower.endsWith(".usst.edu.cn") ||
-               lower == "chaoxing.com" || lower.endsWith(".chaoxing.com")
+               lower == "chaoxing.com" || lower.endsWith(".chaoxing.com") ||
+               lower == "cldisk.com" || lower.endsWith(".cldisk.com")
     }
 
     private fun isAllowedUsstHost(host: String?): Boolean = isAllowedTargetHost(host)
@@ -326,7 +321,10 @@ class JwglWebActivity : AppCompatActivity() {
         return when (uri.scheme?.lowercase()) {
             "https" -> uri.toString()
             "http" -> {
-                if (host.lowercase().endsWith("chaoxing.com")) {
+                val lowerHost = host.lowercase()
+                if (lowerHost == "chaoxing.com" || lowerHost.endsWith(".chaoxing.com") ||
+                    lowerHost == "cldisk.com" || lowerHost.endsWith(".cldisk.com")
+                ) {
                     uri.toString()
                 } else {
                     uri.buildUpon().scheme("https").build().toString()
@@ -356,66 +354,71 @@ class JwglWebActivity : AppCompatActivity() {
         }
         updateDesktopMenuItemTitle()
 
-        val isLiveUrl = targetUrl.contains("live.usst.edu.cn")
-        updateLiveMenuItemsVisibility(isLiveUrl)
-
         // 悬浮横幅关闭按钮
         binding.btnRollcallBannerClose.setOnClickListener {
             binding.cardRollcallBanner.visibility = View.GONE
         }
 
+
+
         binding.toolbar.setOnMenuItemClickListener { item ->
+
             when (item.itemId) {
+
                 R.id.action_refresh -> {
+
                     binding.webView.reload()
+
                     true
+
                 }
+
                 R.id.action_toggle_desktop -> {
+
                     isDesktopMode = !isDesktopMode
+
                     applyUserAgent(binding.webView.url ?: targetUrl)
+
                     updateDesktopMenuItemTitle()
+
                     binding.webView.reload()
+
                     val toastText = if (isDesktopMode) "已切换至电脑版视图" else "已切换至手机版视图"
+
                     Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+
                     true
+
                 }
+
                 R.id.action_open_external -> {
+
                     val currentUrl = binding.webView.url ?: targetUrl
+
                     try {
+
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
+
                     } catch (e: Exception) {
+
                         Toast.makeText(this, "无法调用外部浏览器打开", Toast.LENGTH_SHORT).show()
+
                     }
+
                     true
+
                 }
-                R.id.action_toggle_chase_frame -> {
-                    toggleLiveChaseFrame(item)
-                    true
-                }
-                R.id.action_sync_live_now -> {
-                    triggerManualSyncLiveNow()
-                    true
-                }
+
                 else -> false
+
             }
+
         }
+
     }
 
-    private fun updateLiveMenuItemsVisibility(isLiveUrl: Boolean) {
-        binding.toolbar.menu.findItem(R.id.action_toggle_chase_frame)?.apply {
-            isVisible = isLiveUrl
-            title = if (isLiveChaseFrameEnabled) "直播低延迟追帧 (已开启)" else "直播低延迟追帧 (已暂停)"
-        }
-        binding.toolbar.menu.findItem(R.id.action_sync_live_now)?.isVisible = isLiveUrl
-    }
 
-    /**
-     * 启动直播低延迟自适应追帧守护引擎
-     * 注入 JS 守护器，智能平滑追帧 (1.25x) 并对超大滞后秒级跳跃对齐，将校外 15-20s 延迟压缩至 1s 左右
-     */
-    private fun startLiveChaseFrameGuard() = liveChaseController.startLiveChaseFrameGuard()
-    private fun toggleLiveChaseFrame(item: android.view.MenuItem) = liveChaseController.toggleLiveChaseFrame(item)
-    private fun triggerManualSyncLiveNow() = liveChaseController.triggerManualSyncLiveNow()
+
     private fun updateDesktopMenuItemTitle() {
         val menuItem = binding.toolbar.menu.findItem(R.id.action_toggle_desktop) ?: return
         menuItem.title = if (isDesktopMode) "切换为手机版" else "切换为电脑版"
@@ -753,10 +756,10 @@ class JwglWebActivity : AppCompatActivity() {
                     }
                 }
 
+                val isLivePage = url != null && url.contains("live.usst.edu.cn")
+
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
-                if (url != null && url.contains("live.usst.edu.cn")) {
-                    startLiveChaseFrameGuard()
-                    updateLiveMenuItemsVisibility(true)
+                if (isLivePage) {
                     if (!searchQuery.isNullOrBlank() || !targetDate.isNullOrBlank()) {
                         val quotedQuery = JSONObject.quote(searchQuery ?: "")
                         val quotedTargetDate = JSONObject.quote(targetDate ?: "")
@@ -1117,7 +1120,8 @@ class JwglWebActivity : AppCompatActivity() {
         val studentId = authPrefs.getStudentId()
         val password = authPrefs.getPassword()
 
-        val isChaoXing = targetUrl.contains("chaoxing.com")
+        val isChaoXing = targetUrl.contains("chaoxing.com", ignoreCase = true) ||
+            targetUrl.contains("cldisk.com", ignoreCase = true)
         if (isChaoXing) {
             binding.layoutLoading.visibility = View.VISIBLE
             binding.tvLoadingMessage.text = "正在为超星学习通同步登录凭据..."
@@ -1137,6 +1141,14 @@ class JwglWebActivity : AppCompatActivity() {
 
         // 1. 同步 JwglClient (OkHttp) 已有的认证 Cookie (JSESSIONID, CASTGC) 至 WebView
         CookieSyncHelper.syncJwglCookiesToWebView()
+
+        val isTronClass = targetUrl.contains("1906.usst.edu.cn") || targetUrl.contains("tronclass.usst.edu.cn")
+        if (isTronClass) {
+            CookieSyncHelper.syncTronClassSessionToWebView(this, studentId.ifBlank { null })
+            binding.layoutLoading.visibility = View.GONE
+            binding.webView.loadUrl(targetUrl)
+            return
+        }
 
         val isLiveUrl = targetUrl.contains("live.usst.edu.cn")
         val isJwgl = targetUrl.contains("jwgl.usst.edu.cn")

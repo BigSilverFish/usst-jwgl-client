@@ -1,19 +1,14 @@
 package cn.edu.usst.jwgl.ui
 
-import android.app.ProgressDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Typeface
 import android.view.View
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import android.util.Log
 import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
+import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.util.TimetableSettingHelper
 import cn.edu.usst.jwgl.worker.TronClassDdlScheduler
@@ -24,6 +19,7 @@ import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
+import cn.edu.usst.jwgl.util.RollcallAlertMode
 import cn.edu.usst.jwgl.util.ThemeManager
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
@@ -105,6 +101,7 @@ internal class MainSettingsDialogController(
                 table.itemTextSize = textSize
                 db.tableDao.updateTable(table)
                 scheduleAdapter?.refreshAllFragments()
+                activity.notifyProfileSettingsChanged()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
@@ -120,7 +117,7 @@ internal class MainSettingsDialogController(
             .setTitle("深色模式")
             .setSingleChoiceItems(options, currentMode) { dialog, which ->
                 ThemeManager.setThemeMode(activity, which)
-                activity.profileBinding?.tvDarkModeStatus?.text = ThemeManager.getThemeModeName(which)
+                activity.notifyProfileSettingsChanged()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
@@ -145,64 +142,32 @@ internal class MainSettingsDialogController(
             .safeShow()
     }
 
-    fun updateReminderSubtitles() {
-        val pb = activity.profileBinding ?: return
-
-        val courseMins = CourseReminderManager.getCourseReminderAdvanceMinutes(activity)
-        val courseMinsStr = CourseReminderManager.formatAdvanceMinutes(courseMins)
-        pb.tvCourseReminderSubtitle.text = if (CourseReminderManager.isReminderEnabled(activity)) {
-            "提前 $courseMinsStr · 点击修改"
-        } else {
-            "已关闭 · 点击可设置提前时长"
-        }
-
-        val examMins = CourseReminderManager.getExamReminderAdvanceMinutes(activity)
-        val examMinsStr = CourseReminderManager.formatAdvanceMinutes(examMins)
-        pb.tvExamReminderSubtitle.text = if (CourseReminderManager.isExamReminderEnabled(activity)) {
-            "提前 $examMinsStr · 点击修改"
-        } else {
-            "已关闭 · 点击可设置提前时长"
-        }
-
+    fun showRollcallAlertModeDialog() {
         val tcPrefs = TronClassPreferences.getInstance(activity)
-        pb.tvTronClassDdl24hSubtitle.text = if (tcPrefs.isDdlReminder24hEnabled()) {
-            "截止前 24 小时首轮预警"
-        } else {
-            "已关闭首轮预警"
-        }
+        val currentMode = tcPrefs.getRollcallAlertMode()
+        val options = arrayOf(
+            "强弹窗提醒（默认）\n亮屏居中弹窗 + 锁屏唤醒，发现课堂点名立即弹出提醒",
+            "仅悬浮横幅提醒\n顶部轻量浮条 / 系统横幅，不弹居中窗与锁屏全屏页"
+        )
+        val checkedItem = if (currentMode == RollcallAlertMode.BANNER_ONLY) 1 else 0
 
-        val urgentHours = tcPrefs.getDdlReminderUrgentHours()
-        pb.tvTronClassDdlUrgentSubtitle.text = if (tcPrefs.isDdlReminderUrgentEnabled()) {
-            "提前 $urgentHours 小时 · 点击设置"
-        } else {
-            "已关闭 · 点击可设置提前时长"
-        }
-
-        val isMonitorEnabled = tcPrefs.isRollcallMonitorEnabled()
-        pb.tvRollcallMonitorSubtitle.text = if (isMonitorEnabled) {
-            "已开启 · 上课时驻留后台检测签到活动"
-        } else {
-            "已关闭 · 上课时驻留后台检测签到活动"
-        }
-
-        val isPopupEnabled = tcPrefs.isRollcallPopupEnabled()
-        val hasOverlay = NotificationDiagnosticHelper.isOverlayPermissionGranted(activity)
-        if (pb.switchRollcallPopup.isChecked != isPopupEnabled) {
-            pb.switchRollcallPopup.isChecked = isPopupEnabled
-        }
-        pb.tvRollcallPopupSubtitle.text = if (isPopupEnabled) {
-            if (hasOverlay) "已开启 · 亮屏并在桌面居中提醒"
-            else "已开启 · 锁屏点亮提醒 (桌面展示需悬浮窗权限)"
-        } else {
-            "已关闭 · 仅通过通知栏提醒"
-        }
-
-        val powerfulEnabled = CourseReminderManager.isPowerfulReminderEnabled(activity)
-        pb.tvPowerfulReminderSubtitle.text = if (powerfulEnabled) {
-            "已开启高优先级闹钟 · 状态栏常驻 ⏰ 图标，准时提醒"
-        } else {
-            "标准模式 · 息屏较久时可能出现轻微延迟"
-        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("选择签到提醒方式")
+            .setSingleChoiceItems(options, checkedItem) { dialog, which ->
+                val newMode = if (which == 1) RollcallAlertMode.BANNER_ONLY else RollcallAlertMode.POPUP
+                tcPrefs.setRollcallAlertMode(newMode)
+                activity.notifyProfileSettingsChanged()
+                if (!NotificationDiagnosticHelper.isOverlayPermissionGranted(activity)) {
+                    Toast.makeText(
+                        activity,
+                        "建议前往「通知与弹窗运行诊断」开启悬浮窗权限，以获得最佳桌面提醒效果",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .safeShow()
     }
 
     fun showCourseReminderAdvanceDialog() {
@@ -224,7 +189,7 @@ internal class MainSettingsDialogController(
             .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
                 val chosenMins = values[which]
                 CourseReminderManager.setCourseReminderAdvanceMinutes(activity, chosenMins)
-                updateReminderSubtitles()
+                activity.notifyProfileSettingsChanged()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
@@ -250,7 +215,7 @@ internal class MainSettingsDialogController(
             .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
                 val chosenMins = values[which]
                 CourseReminderManager.setExamReminderAdvanceMinutes(activity, chosenMins)
-                updateReminderSubtitles()
+                activity.notifyProfileSettingsChanged()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
@@ -273,7 +238,7 @@ internal class MainSettingsDialogController(
             .setSingleChoiceItems(options, selectedIdx) { dialog, which ->
                 val chosenHours = values[which]
                 tcPrefs.setDdlReminderUrgentHours(chosenHours)
-                updateReminderSubtitles()
+                activity.notifyProfileSettingsChanged()
                 TronClassDdlScheduler.scheduleFromPreferences(activity)
                 dialog.dismiss()
             }
@@ -316,11 +281,7 @@ internal class MainSettingsDialogController(
                 val result = RemoteConfigManager.fetchConfig(activity)
                 result.onSuccess { config ->
                     RemoteConfigManager.markDailySyncCompleted(activity)
-                    val semConfig = config.semesterConfig
-                    activity.profileBinding?.let { pb ->
-                        pb.tvAppVersion.text = "v${BuildConfig.VERSION_NAME}"
-                        pb.tvSemesterConfigSummary.text = "${semConfig.currentSemester} · 第 1 周 ${semConfig.week1Monday}"
-                    }
+                    activity.notifyProfileSettingsChanged()
 
                     // Calibrate all local tables' start dates and weeks
                     val calibrated = RemoteConfigManager.calibrateTablesAndSync(activity, config)

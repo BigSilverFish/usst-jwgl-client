@@ -1,8 +1,18 @@
 package cn.edu.usst.jwgl.util
 
+enum class RollcallAlertMode {
+    POPUP,
+    BANNER_ONLY
+}
+
+enum class RollcallAlertStage {
+    MANUAL_DETECTED
+}
+
 enum class RollcallPopupRoute {
     FOREGROUND_ACTIVITY,
     BACKGROUND_OVERLAY,
+    TOP_BANNER_OVERLAY,
     NOTIFICATION_ONLY
 }
 
@@ -12,17 +22,40 @@ enum class RollcallPopupRoute {
  */
 object RollcallPopupRouter {
 
+    fun resolveEffectiveMode(
+        userMode: RollcallAlertMode,
+        stage: RollcallAlertStage
+    ): RollcallAlertMode = when (stage) {
+        RollcallAlertStage.MANUAL_DETECTED -> userMode
+    }
+
+    fun decide(
+        effectiveMode: RollcallAlertMode,
+        hasResumedActivity: Boolean,
+        isScreenInteractive: Boolean,
+        isKeyguardLocked: Boolean,
+        canDrawOverlays: Boolean
+    ): RollcallPopupRoute {
+        if (!isScreenInteractive || isKeyguardLocked) return RollcallPopupRoute.NOTIFICATION_ONLY
+        if (effectiveMode == RollcallAlertMode.BANNER_ONLY) {
+            return if (canDrawOverlays) RollcallPopupRoute.TOP_BANNER_OVERLAY else RollcallPopupRoute.NOTIFICATION_ONLY
+        }
+        if (hasResumedActivity) return RollcallPopupRoute.FOREGROUND_ACTIVITY
+        if (canDrawOverlays) return RollcallPopupRoute.BACKGROUND_OVERLAY
+        return RollcallPopupRoute.NOTIFICATION_ONLY
+    }
+
     fun decide(
         popupEnabled: Boolean,
         hasResumedActivity: Boolean,
         isScreenInteractive: Boolean,
         isKeyguardLocked: Boolean,
         canDrawOverlays: Boolean
-    ): RollcallPopupRoute {
-        if (!popupEnabled) return RollcallPopupRoute.NOTIFICATION_ONLY
-        if (!isScreenInteractive || isKeyguardLocked) return RollcallPopupRoute.NOTIFICATION_ONLY
-        if (hasResumedActivity) return RollcallPopupRoute.FOREGROUND_ACTIVITY
-        if (canDrawOverlays) return RollcallPopupRoute.BACKGROUND_OVERLAY
-        return RollcallPopupRoute.NOTIFICATION_ONLY
-    }
+    ): RollcallPopupRoute = decide(
+        effectiveMode = if (popupEnabled) RollcallAlertMode.POPUP else RollcallAlertMode.BANNER_ONLY,
+        hasResumedActivity = hasResumedActivity,
+        isScreenInteractive = isScreenInteractive,
+        isKeyguardLocked = isKeyguardLocked,
+        canDrawOverlays = canDrawOverlays
+    )
 }

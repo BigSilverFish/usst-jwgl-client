@@ -1,4 +1,4 @@
-package cn.edu.usst.jwgl.data.network
+﻿package cn.edu.usst.jwgl.data.network
 
 import android.util.Log
 import cn.edu.usst.jwgl.data.local.AuthPreferences
@@ -456,6 +456,65 @@ suspend fun fetchCourseModules(courseId: Long): Result<List<TronClassModule>> = 
             Result.success(ok)
         } catch (e: Exception) {
             Log.e(TAG, "logActivityRead failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 针对视频活动分段并发/串行上报观看进度，确保达到 100% 观看判定 (completeness: "full")
+     * TronClass 服务器单次上报时长限制为 120s
+     */
+    suspend fun reportVideoProgress(
+        activityId: Long,
+        durationSeconds: Double,
+        uploadId: Long = 0L,
+        onProgress: ((currentSec: Int, totalSec: Int) -> Unit)? = null
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val totalSec = if (durationSeconds <= 0.0) 300 else durationSeconds.toInt()
+            val chunkSize = 120
+            var start = 0
+            while (start < totalSec) {
+                val end = (start + chunkSize).coerceAtMost(totalSec)
+                val json = JSONObject().apply {
+                    put("start", start)
+                    put("end", end)
+                    put("duration", totalSec)
+                    if (uploadId > 0) {
+                        put("upload_id", uploadId)
+                    }
+                }
+                val url = "$BASE_URL/api/course/activities-read/$activityId"
+                val req = Request.Builder()
+                    .url(url)
+                    .post(json.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                val resp = executeRequest(req)
+                resp.close()
+                start = end
+                onProgress?.invoke(start, totalSec)
+                if (start < totalSec) {
+                    kotlinx.coroutines.delay(80)
+                }
+            }
+            // 最终 100% 确认上报
+            val finalJson = JSONObject().apply {
+                put("start", 0)
+                put("end", totalSec)
+                put("duration", totalSec)
+                if (uploadId > 0) {
+                    put("upload_id", uploadId)
+                }
+            }
+            val finalReq = Request.Builder()
+                .url("$BASE_URL/api/course/activities-read/$activityId")
+                .post(finalJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            val finalResp = executeRequest(finalReq)
+            finalResp.close()
+            Result.success(true)
+        } catch (e: Exception) {
+            Log.e(TAG, "reportVideoProgress failed for act $activityId", e)
             Result.failure(e)
         }
     }
