@@ -449,9 +449,9 @@ internal class TronClassAuthApi(
             }
         }
 
-        // 尝试使用本地保存的密码进行静默登录
+        // 尝试使用本地加密凭据进行静默登录（仅限当前登录学号）
         val authPrefs = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
-        val pwd = if (authPrefs.getStudentId().trim() == studentId.trim()) authPrefs.getPassword() else ""
+        val pwd = if (studentId == authPrefs.getStudentId().trim()) authPrefs.getPassword() else ""
         if (pwd.isNotBlank()) {
             val loginRes = silentLoginTronClass(studentId, pwd)
             if (loginRes.isSuccess) {

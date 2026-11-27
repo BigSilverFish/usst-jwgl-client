@@ -1,44 +1,23 @@
-package cn.edu.usst.jwgl.data.network
+﻿package cn.edu.usst.jwgl.data.network
 
 import android.util.Log
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.RollcallSubmissionStore
-import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
 import cn.edu.usst.jwgl.data.model.*
-import cn.edu.usst.jwgl.data.network.TronClassClient.Companion.AUTH_SERVER_URL
 import cn.edu.usst.jwgl.data.network.TronClassClient.Companion.BASE_URL
-import cn.edu.usst.jwgl.data.network.TronClassClient.Companion.OAUTH_CLIENT_ID
-import cn.edu.usst.jwgl.data.network.TronClassClient.Companion.OAUTH_REDIRECT_URI
 import cn.edu.usst.jwgl.util.AppAuthExpiredException
 import cn.edu.usst.jwgl.util.AppNetworkException
-import cn.edu.usst.jwgl.util.CoordinateUtils
-import com.google.gson.JsonObject
-import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.Request
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okio.BufferedSink
-import okio.source
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 internal class TronClassRollcallApi(
     private val executor: TronClassSessionExecutor,
@@ -113,6 +92,13 @@ internal class TronClassRollcallApi(
                     val rLng = if (item.has("longitude") && !item.isNull("longitude")) item.optDouble("longitude") else null
                     val rScope = if (item.has("scope") && !item.isNull("scope")) item.optDouble("scope") else null
                     val rClassroom = item.optString("classroom", null)
+                    val rawNumberCode = listOf("number_code", "numberCode", "code")
+                        .firstNotNullOfOrNull { key ->
+                            if (item.has(key) && !item.isNull(key)) {
+                                item.optString(key)?.trim()?.takeIf { it.matches(Regex("^[0-9]{4}$")) }
+                            } else null
+                        }
+
                     val r = TronClassRollcall(
                         id = ids.single(),
                         rollcallId = ids.single(),
@@ -130,7 +116,7 @@ internal class TronClassRollcallApi(
                         longitude = rLng,
                         scope = rScope,
                         classroom = rClassroom,
-                        numberCode = null,
+                        numberCode = rawNumberCode,
                         createdAt = item.optString("created_at").takeIf { it.isNotBlank() && it != "null" },
                         rollcallTime = item.optString("rollcall_time").takeIf { it.isNotBlank() && it != "null" },
                         isExpired = item.optBoolean("is_expired", false)
@@ -343,8 +329,8 @@ internal class TronClassRollcallApi(
                     prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != session }
                 }
                 if (refreshedSession.isNullOrBlank()) {
-                    val auth = AuthPreferences(context)
-                    val pwd = if (auth.getStudentId().trim() == account.trim()) auth.getPassword() else ""
+                    val authPrefs = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
+                    val pwd = if (account == authPrefs.getStudentId().trim()) authPrefs.getPassword() else ""
                     if (pwd.isNotBlank() && authApi.silentLoginTronClass(account, pwd).isSuccess) {
                         refreshedSession = prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != session }
                     }
@@ -511,6 +497,37 @@ internal class TronClassRollcallApi(
         }
     }
 
+
+    suspend fun executeRawAuthenticatedRequest(
+        method: String,
+        url: String,
+        jsonBody: String? = null,
+        customSessionId: String? = null,
+        expectedAccount: String? = null
+    ): Result<Pair<Int, String>> = withContext(Dispatchers.IO) {
+        try {
+            val reqBuilder = Request.Builder().url(url)
+            if (method.equals("PUT", ignoreCase = true)) {
+                val body = (jsonBody ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType())
+                reqBuilder.put(body)
+            } else {
+                reqBuilder.get()
+            }
+            if (!customSessionId.isNullOrBlank()) {
+                reqBuilder.header("x-session-id", customSessionId)
+                reqBuilder.header("Cookie", "session_id=$customSessionId")
+            }
+            val resp = executeRequest(reqBuilder.build(), expectedAccount)
+            resp.use { r ->
+                Result.success(r.code to r.body?.string().orEmpty())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun verifyRollcallAttendance(
         rollcallId: Long,
         studentId: String,
@@ -563,22 +580,6 @@ internal class TronClassRollcallApi(
             RollcallVerificationState.UNAVAILABLE
         }
     }
-
-    /**
-     * 权威花名册二次查验闭环（recheck_on_call_fine）
-     * 查询 GET /api/rollcall/{rollcallId}/student_rollcalls，核验本人学号是否已出勤
-     */
-    suspend fun recheckOnCallFine(
-        rollcallId: Long,
-        studentId: String,
-        customSessionId: String? = null,
-        expectedAccount: String? = null
-    ): Boolean = verifyRollcallAttendance(
-        rollcallId = rollcallId,
-        studentId = studentId,
-        customSessionId = customSessionId,
-        expectedAccount = expectedAccount
-    ) == RollcallVerificationState.CONFIRMED
 
     /**
      * 查询指定点名的实时出勤人数与全班统计

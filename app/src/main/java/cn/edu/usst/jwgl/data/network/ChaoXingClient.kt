@@ -40,7 +40,7 @@ import javax.crypto.spec.SecretKeySpec
  *
  * 核心技术实现：
  * 1. 机构 SSO 直连：基于上理机构代码 fid=207，采用与官方学习通一致的 AES-128-CBC 加密规范换票；
- * 2. 账号安全联动：与本地加密存储无缝桥接，实现自动单点登录；
+ * 2. 账号安全联动：与本地 EncryptedSharedPreferences 加密凭据存储桥接，实现自动单点登录；
  * 3. 动态会话探活：实时监控会话状态，失效自动恢复；
  * 4. 纯原生无依赖：基于 OkHttp 与 Android 原生 javax.crypto，零体积膨胀，极致轻量。
  */
@@ -485,7 +485,7 @@ class ChaoXingClient(private val context: Context) {
     }
 
     /**
-     * 2. 静默单点登录 (优先走 USST CAS SSO，失败时使用本地保存的密码换票)
+     * 2. 全静默单点登录 (优先走 USST CAS SSO，失败时仅对当前登录学号回退加密存储的密码换票)
      */
     suspend fun silentLoginChaoXing(studentId: String? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
@@ -514,16 +514,15 @@ class ChaoXingClient(private val context: Context) {
         }
         Log.w(TAG, "silentLoginChaoXing: CAS SSO failed, trying fallback to institutional password login...", ssoRes.exceptionOrNull())
 
-        val pwd = try {
-            val auth = AuthPreferences(context)
-            if (auth.getStudentId().trim() == targetSid) auth.getPassword() else ""
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to retrieve account password for $targetSid", e)
+        val authPrefs = AuthPreferences(context)
+        val pwd = if (targetSid == authPrefs.getStudentId().trim()) {
+            authPrefs.getPassword()
+        } else {
             ""
         }
 
         if (pwd.isBlank()) {
-            return@withContext Result.failure(Exception("本地未存储此账号凭证"))
+            return@withContext Result.failure(Exception("本地未存储当前账号凭证"))
         }
 
         val loginRes = loginWithInstitution(targetSid, pwd, USST_FID)

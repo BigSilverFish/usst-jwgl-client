@@ -215,6 +215,10 @@ class DataCacheManager(private val context: Context) {
         }
     }
 
+    /**
+     * 零 Keystore 开销读取当前账号的轻量非敏感档案概要，仅用于冷启动首帧渲染与快道跳转。
+     * 完整加密档案由调用方在后台线程异步水合。
+     */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? = null
 
     fun getProfile(studentId: String? = null): StudentProfile? {

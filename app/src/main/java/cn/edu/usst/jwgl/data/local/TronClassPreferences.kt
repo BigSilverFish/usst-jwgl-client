@@ -9,6 +9,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import cn.edu.usst.jwgl.data.model.TronClassCourse
 import cn.edu.usst.jwgl.data.model.TronClassTodo
+import cn.edu.usst.jwgl.util.RollcallAlertMode
 import java.util.UUID
 
 class TronClassPreferences(private val context: Context) {
@@ -47,7 +48,12 @@ class TronClassPreferences(private val context: Context) {
         private const val KEY_DDL_URGENT_HOURS = "tc_ddl_urgent_hours"
         private const val KEY_ROLLCALL_MONITOR_ENABLED = "tc_rollcall_monitor_enabled"
         private const val KEY_ROLLCALL_POPUP_ENABLED = "tc_rollcall_popup_enabled"
+        private const val KEY_ROLLCALL_ALERT_MODE = "tc_rollcall_alert_mode"
+        const val ALERT_MODE_POPUP = "popup"
+        const val ALERT_MODE_BANNER_ONLY = "banner_only"
+        private const val KEY_ROLLCALL_CHAOXING_MONITOR_ENABLED = "tc_rollcall_chaoxing_monitor_enabled"
         private const val KEY_ROLLCALL_HANDLED_IDS = "tc_rollcall_handled_ids"
+        private const val KEY_ROLLCALL_CHAOXING_HANDLED_IDS = "tc_rollcall_chaoxing_handled_ids"
         private const val KEY_CUSTOM_SEMESTERS = "tc_custom_semesters"
         private const val KEY_MANUAL_COURSE_BINDINGS = "tc_manual_course_bindings"
         private const val KEY_UNBOUND_COURSE_PAIRS = "tc_unbound_course_pairs"
@@ -456,12 +462,88 @@ class TronClassPreferences(private val context: Context) {
     }
 
     /**
+     * 签到提醒呈现模式：强弹窗提醒 vs 仅悬浮横幅提醒
+     * 首次读取时自动兼容旧版 tc_rollcall_popup_enabled 开关状态
+     */
+    fun getRollcallAlertMode(): RollcallAlertMode {
+        if (prefs.contains(KEY_ROLLCALL_ALERT_MODE)) {
+            return when (prefs.getString(KEY_ROLLCALL_ALERT_MODE, ALERT_MODE_POPUP)) {
+                ALERT_MODE_BANNER_ONLY -> RollcallAlertMode.BANNER_ONLY
+                else -> RollcallAlertMode.POPUP
+            }
+        }
+        return if (prefs.getBoolean(KEY_ROLLCALL_POPUP_ENABLED, true)) {
+            RollcallAlertMode.POPUP
+        } else {
+            RollcallAlertMode.BANNER_ONLY
+        }
+    }
+
+    fun setRollcallAlertMode(mode: RollcallAlertMode) {
+        val rawMode = when (mode) {
+            RollcallAlertMode.BANNER_ONLY -> ALERT_MODE_BANNER_ONLY
+            RollcallAlertMode.POPUP -> ALERT_MODE_POPUP
+        }
+        prefs.edit()
+            .putString(KEY_ROLLCALL_ALERT_MODE, rawMode)
+            .putBoolean(KEY_ROLLCALL_POPUP_ENABLED, mode == RollcallAlertMode.POPUP)
+            .apply()
+    }
+
+    /**
      * 发现课堂签到时直接全屏/桌面弹窗强提醒（配合系统 Full-Screen Intent 及悬浮弹窗）
      */
-    fun isRollcallPopupEnabled(): Boolean = prefs.getBoolean(KEY_ROLLCALL_POPUP_ENABLED, true)
+    fun isRollcallPopupEnabled(): Boolean = getRollcallAlertMode() == RollcallAlertMode.POPUP
 
     fun setRollcallPopupEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ROLLCALL_POPUP_ENABLED, enabled).apply()
+        setRollcallAlertMode(if (enabled) RollcallAlertMode.POPUP else RollcallAlertMode.BANNER_ONLY)
+    }
+
+    /**
+     * 同步监听超星学习通课堂签到开关（需在总监听开关开启的前提下生效）
+     */
+    fun isRollcallChaoXingMonitorEnabled(): Boolean =
+        prefs.getBoolean(KEY_ROLLCALL_CHAOXING_MONITOR_ENABLED, false)
+
+    fun setRollcallChaoXingMonitorEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ROLLCALL_CHAOXING_MONITOR_ENABLED, enabled).apply()
+    }
+
+    /**
+     * 判断指定超星签到事件是否已处理过（24小时内有效，独立 key 避免与畅课 ID 碰撞）
+     */
+    fun isChaoXingSignHandled(activeId: Long): Boolean {
+        if (activeId <= 0L) return false
+        val now = System.currentTimeMillis()
+        val set = prefs.getStringSet(KEY_ROLLCALL_CHAOXING_HANDLED_IDS, emptySet()) ?: emptySet()
+        for (item in set) {
+            val parts = item.split(":")
+            val id = parts.getOrNull(0)?.toLongOrNull() ?: continue
+            val time = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            if (id == activeId && (now - time) < 24 * 3600 * 1000L) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * 记录已处理过的超星学习通签到事件
+     */
+    fun markChaoXingSignHandled(activeId: Long) {
+        if (activeId <= 0L) return
+        val now = System.currentTimeMillis()
+        val oldSet = prefs.getStringSet(KEY_ROLLCALL_CHAOXING_HANDLED_IDS, emptySet()) ?: emptySet()
+        val newSet = mutableSetOf<String>()
+        for (item in oldSet) {
+            val parts = item.split(":")
+            val time = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            if ((now - time) < 24 * 3600 * 1000L) {
+                newSet.add(item)
+            }
+        }
+        newSet.add("$activeId:$now")
+        prefs.edit().putStringSet(KEY_ROLLCALL_CHAOXING_HANDLED_IDS, newSet).apply()
     }
 
     /**

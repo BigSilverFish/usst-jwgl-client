@@ -103,6 +103,33 @@ class TronClassClient(context: Context) {
     suspend fun ensureSessionForAccount(studentId: String): Result<String> =
         authApi.ensureSessionForAccount(studentId)
 
+    internal suspend fun ensureSessionForAccountWithDevice(
+        studentId: String,
+        fastPathIfVerified: Boolean = false
+    ): Result<Pair<String, String>> {
+        val devId = prefs.getDeviceId(studentId)
+        if (fastPathIfVerified) {
+            val cached = prefs.getSessionId(studentId)?.takeIf {
+                it.isNotBlank() && TronClassAuthApi.isSessionVerified(studentId, it)
+            }
+            if (cached != null) {
+                return Result.success(cached to devId)
+            }
+        }
+        return authApi.ensureSessionForAccount(studentId).map { sid ->
+            sid to prefs.getDeviceId(studentId)
+        }
+    }
+
+    internal suspend fun executeRawAuthenticatedRequest(
+        method: String,
+        url: String,
+        jsonBody: String? = null,
+        customSessionId: String? = null,
+        expectedAccount: String? = null
+    ): Result<Pair<Int, String>> =
+        rollcallApi.executeRawAuthenticatedRequest(method, url, jsonBody, customSessionId, expectedAccount)
+
     // --- Rollcall ---
 
     suspend fun fetchOngoingRollcalls(expectedAccount: String? = null): Result<List<TronClassRollcall>> =
@@ -164,14 +191,6 @@ class TronClassClient(context: Context) {
     ): RollcallVerificationState =
         rollcallApi.verifyRollcallAttendance(rollcallId, studentId, customSessionId, expectedAccount, courseIdHint)
 
-    suspend fun recheckOnCallFine(
-        rollcallId: Long,
-        studentId: String,
-        customSessionId: String? = null,
-        expectedAccount: String? = null
-    ): Boolean =
-        rollcallApi.recheckOnCallFine(rollcallId, studentId, customSessionId, expectedAccount)
-
     suspend fun fetchRollcallAttendanceStats(
         rollcallId: Long,
         expectedAccount: String? = null
@@ -212,6 +231,14 @@ class TronClassClient(context: Context) {
 
     suspend fun logActivityRead(activityId: Long, uploadId: Long = 0L): Result<Boolean> =
         courseApi.logActivityRead(activityId, uploadId)
+
+    suspend fun reportVideoProgress(
+        activityId: Long,
+        durationSeconds: Double,
+        uploadId: Long = 0L,
+        onProgress: ((currentSec: Int, totalSec: Int) -> Unit)? = null
+    ): Result<Boolean> =
+        courseApi.reportVideoProgress(activityId, durationSeconds, uploadId, onProgress)
 
     // --- Discussion ---
 
