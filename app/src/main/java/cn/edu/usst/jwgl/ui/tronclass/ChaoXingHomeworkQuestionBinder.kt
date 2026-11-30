@@ -40,13 +40,24 @@ internal object ChaoXingHomeworkQuestionBinder {
         val surfaceContainerHigh = ContextCompat.getColor(context, R.color.surface_container_high)
 
         for ((idx, q) in questions.withIndex()) {
+            val sanitizedStemHtml = TronClassHtmlHelper.cleanChaoXingNoiseHtml(q.stemHtml.orEmpty())
+            val sanitizedCleanStem = if (TronClassHtmlHelper.isChaoXingNoiseText(q.cleanStem)) "" else q.cleanStem.orEmpty()
+            val qOptionsCheck = q.safeOptions()
+            val hasRenderableBody = sanitizedStemHtml.isNotBlank() ||
+                sanitizedCleanStem.isNotBlank() ||
+                qOptionsCheck.isNotEmpty() ||
+                q.teacherAttachments.isNotEmpty() ||
+                q.studentAttachments.isNotEmpty() ||
+                q.cleanMyAnswer.isNotBlank()
+            if (!hasRenderableBody) continue
+
             val qRoot = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    if (idx > 0) topMargin = (16 * density).toInt()
+                    if (b.llChaoXingQuestions.childCount > 0 || idx < 0) topMargin = (16 * density).toInt()
                 }
             }
 
@@ -119,11 +130,7 @@ internal object ChaoXingHomeworkQuestionBinder {
 
             // 2. 题干 Stem (富文本解析，完整支持图片与公式渲染)
             val stemTv = TextView(context).apply {
-                val stemText = when {
-                    !q.stemHtml.isNullOrBlank() -> q.stemHtml.orEmpty()
-                    !q.cleanStem.isNullOrBlank() -> q.cleanStem.orEmpty()
-                    else -> ""
-                }
+                val stemText = sanitizedStemHtml.ifBlank { sanitizedCleanStem }
                 val styledStemText = TronClassHtmlHelper.cleanHtmlStylesPreservingImages(stemText)
                 val spanned = try {
                     val imgGetter = TronClassHtmlImageGetter(this, styledStemText)
@@ -131,7 +138,7 @@ internal object ChaoXingHomeworkQuestionBinder {
                 } catch (_: Exception) {
                     styledStemText
                 }
-                text = if (spanned.isNotBlank()) spanned else q.cleanStem.orEmpty()
+                text = if (spanned.isNotBlank()) spanned else sanitizedCleanStem
                 textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(textPrimaryColor)

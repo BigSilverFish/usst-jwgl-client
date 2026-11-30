@@ -32,6 +32,10 @@ import kotlinx.coroutines.launch
 internal class MainSettingsDialogController(
     private val activity: MainActivity
 ) {
+    companion object {
+        @Volatile
+        private var lastNotifiedAdjustmentKeyInSession: String? = null
+    }
     private val binding get() = activity.binding
     private val db get() = activity.db
     private var currentTable
@@ -275,11 +279,11 @@ internal class MainSettingsDialogController(
         }
 
         isSyncingConfig = true
-        val wasDailySyncPending = RemoteConfigManager.shouldPerformDailySync(activity)
         activity.lifecycleScope.launch {
             try {
-                val result = RemoteConfigManager.fetchConfig(activity)
-                result.onSuccess { config ->
+                val configResult = RemoteConfigManager.fetchConfig(activity)
+                val configSuccess = configResult.isSuccess
+                configResult.onSuccess { config ->
                     RemoteConfigManager.markDailySyncCompleted(activity)
                     activity.notifyProfileSettingsChanged()
 
@@ -301,35 +305,52 @@ internal class MainSettingsDialogController(
 
                     // Update reminders according to holidays & adjustments
                     CourseReminderManager.scheduleUpcomingReminders(activity)
-
-                    if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)) {
-                        showUpdateDialog(config.appVersion, isManual = isManual)
-                    } else if (isManual) {
-                        Toast.makeText(activity, "当前已是最新版本，校历与调休配置已同步", Toast.LENGTH_SHORT).show()
-                    } else if (wasDailySyncPending) {
-                        // Daily first launch check: if there is an adjustment today, give a friendly reminder
-                        val todayStr = RemoteConfigManager.getTodayDateString()
-                        val todayAdjustments = RemoteConfigManager.getAdjustmentsForDate(todayStr)
-                        if (todayAdjustments.isNotEmpty()) {
-                            val adj = todayAdjustments.first()
-                            val msg = if (adj.type == "HOLIDAY_OFF") "今日【${adj.name}】放假停课" else "今日调休: ${adj.remark}"
-                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
                 }.onFailure { error ->
                     Log.e("MainActivity", "Remote config sync failed", error)
-                    if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
+                }
+
+                val hasAppUpdate = if (configSuccess) {
+                    RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)
+                } else {
+                    RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
                         RemoteConfigManager.getLatestVersion().forceUpdate
-                    ) {
-                        showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = false)
-                    } else if (isManual) {
-                        val msg = if (error is com.google.gson.JsonSyntaxException) "云端配置文件格式错误(JSON语法)" else "同步云端配置失败: ${error.message ?: "请检查网络"}"
+                }
+
+                if (hasAppUpdate) {
+                    showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = isManual)
+                } else if (isManual) {
+                    if (configSuccess) {
+                        Toast.makeText(activity, "当前已是最新版本，校历与调休配置已同步", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val error = configResult.exceptionOrNull()
+                        val msg = if (error is com.google.gson.JsonSyntaxException) {
+                            "云端配置文件格式错误(JSON语法)"
+                        } else {
+                            "同步云端配置失败: ${error?.message ?: "请检查网络"}"
+                        }
                         Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                     }
+                }
+
+                if (!isManual) {
+                    notifyTodayAdjustmentIfNeeded()
                 }
             } finally {
                 isSyncingConfig = false
             }
+        }
+    }
+
+    private fun notifyTodayAdjustmentIfNeeded() {
+        val todayStr = RemoteConfigManager.getTodayDateString()
+        val todayAdjustments = RemoteConfigManager.getAdjustmentsForDate(todayStr)
+        if (todayAdjustments.isEmpty()) return
+        val adj = todayAdjustments.first()
+        val msg = if (adj.type == "HOLIDAY_OFF") "今日【${adj.name}】放假停课" else "今日调休: ${adj.remark}"
+        val sessionKey = "$todayStr|$msg"
+        if (lastNotifiedAdjustmentKeyInSession != sessionKey) {
+            lastNotifiedAdjustmentKeyInSession = sessionKey
+            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
         }
     }
 

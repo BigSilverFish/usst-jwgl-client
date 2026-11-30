@@ -305,6 +305,13 @@ class TronClassClient(context: Context) {
     ): Result<Boolean> =
         assessmentApi.submitHomework(activityId, comment, uploads, isResubmit, submissionId, allowRetry)
 
+    suspend fun retractHomework(
+        activityId: Long,
+        submissionId: Long? = null,
+        allowRetry: Boolean = true
+    ): Result<Boolean> =
+        assessmentApi.retractHomework(activityId, submissionId, allowRetry)
+
     suspend fun fetchCourseExams(courseId: Long): Result<List<TronClassExam>> =
         assessmentApi.fetchCourseExams(courseId)
 

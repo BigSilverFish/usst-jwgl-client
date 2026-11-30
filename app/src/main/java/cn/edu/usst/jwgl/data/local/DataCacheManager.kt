@@ -78,6 +78,11 @@ class DataCacheManager(private val context: Context) {
 
         private const val KEY_PROFILE_JSON = "cache_profile_json"
         private const val KEY_PROFILE_TIME = "cache_profile_time"
+        private const val KEY_FAST_PROFILE_SID = "fast_profile_sid"
+        private const val KEY_FAST_PROFILE_NAME = "fast_profile_name"
+        private const val KEY_FAST_PROFILE_COLLEGE = "fast_profile_college"
+        private const val KEY_FAST_PROFILE_MAJOR = "fast_profile_major"
+        private const val KEY_FAST_PROFILE_CLASS = "fast_profile_class"
 
         private const val PREFIX_TIMETABLE_JSON = "cache_timetable_json_"
         private const val PREFIX_TIMETABLE_TIME = "cache_timetable_time_"
@@ -203,6 +208,22 @@ class DataCacheManager(private val context: Context) {
         if (prefs !== securePrefs && prefs.contains(keyJson)) {
             prefs.edit().remove(keyJson).remove(keyTime).apply()
         }
+
+        // 同步保存轻量非敏感档案概要，仅用于冷启动首帧渲染与快道跳转
+        try {
+            val accId = if (targetSid.isNotBlank()) targetSid else AuthPreferences(context).getStudentId()
+            if (accId.isNotBlank()) {
+                prefs.edit()
+                    .putString(KEY_FAST_PROFILE_SID, accId)
+                    .putString(KEY_FAST_PROFILE_NAME, profile.name)
+                    .putString(KEY_FAST_PROFILE_COLLEGE, profile.college)
+                    .putString(KEY_FAST_PROFILE_MAJOR, profile.major)
+                    .putString(KEY_FAST_PROFILE_CLASS, profile.className)
+                    .apply()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save fast profile hint", e)
+        }
     }
 
     fun clearProfile(studentId: String? = null) {
@@ -219,7 +240,28 @@ class DataCacheManager(private val context: Context) {
      * 零 Keystore 开销读取当前账号的轻量非敏感档案概要，仅用于冷启动首帧渲染与快道跳转。
      * 完整加密档案由调用方在后台线程异步水合。
      */
-    fun getFastProfileHint(studentId: String? = null): StudentProfile? = null
+    fun getFastProfileHint(studentId: String? = null): StudentProfile? {
+        return try {
+            val savedSid = prefs.getString(KEY_FAST_PROFILE_SID, "") ?: ""
+            if (savedSid.isBlank()) return null
+            if (!studentId.isNullOrBlank() && studentId != savedSid) return null
+            val name = prefs.getString(KEY_FAST_PROFILE_NAME, "") ?: ""
+            val college = prefs.getString(KEY_FAST_PROFILE_COLLEGE, "") ?: ""
+            val major = prefs.getString(KEY_FAST_PROFILE_MAJOR, "") ?: ""
+            val className = prefs.getString(KEY_FAST_PROFILE_CLASS, "") ?: ""
+            if (name.isBlank() && college.isBlank() && major.isBlank()) return null
+            StudentProfile(
+                studentId = savedSid,
+                name = name,
+                college = college,
+                major = major,
+                className = className
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read fast profile hint", e)
+            null
+        }
+    }
 
     fun getProfile(studentId: String? = null): StudentProfile? {
         val prefix = getAccountPrefix(studentId)

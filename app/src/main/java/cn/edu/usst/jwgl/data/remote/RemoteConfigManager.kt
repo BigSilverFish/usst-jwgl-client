@@ -60,10 +60,27 @@ object RemoteConfigManager {
 
     suspend fun fetchConfig(context: Context): Result<AppConfig> = withContext(Dispatchers.IO) {
         init(context)
+        val fetchResult = fetchFromMirrors(CONFIG_URLS) { bodyStr ->
+            val newConfig = gson.fromJson(bodyStr, AppConfig::class.java)
+            if (newConfig != null && newConfig.semesters.isNotEmpty()) {
+                cachedConfig = newConfig
+                saveToCache(context, bodyStr)
+                newConfig
+            } else {
+                null
+            }
+        }
+        fetchResult ?: Result.success(cachedConfig)
+    }
+
+    private fun <T> fetchFromMirrors(
+        urls: List<String>,
+        parseAndCache: (String) -> T?
+    ): Result<T>? {
         var lastError: Exception? = null
         val timestamp = System.currentTimeMillis()
 
-        for (baseUrl in CONFIG_URLS) {
+        for (baseUrl in urls) {
             val urlWithNoCache = if (baseUrl.contains("?")) "$baseUrl&_t=$timestamp" else "$baseUrl?_t=$timestamp"
             try {
                 val request = Request.Builder()
@@ -72,38 +89,35 @@ object RemoteConfigManager {
                     .header("Cache-Control", "no-cache, no-store, must-revalidate")
                     .header("Pragma", "no-cache")
                     .build()
-                val response = httpClient.newCall(request).execute()
-                if (response.isSuccessful) {
-                    val bodyStr = response.body?.string()
-                    if (!bodyStr.isNullOrEmpty()) {
-                        try {
-                            val newConfig = gson.fromJson(bodyStr, AppConfig::class.java)
-                            if (newConfig != null && newConfig.semesters.isNotEmpty()) {
-                                cachedConfig = newConfig
-                                saveToCache(context, bodyStr)
-                                Log.d(TAG, "Successfully fetched and cached remote config from $baseUrl")
-                                return@withContext Result.success(newConfig)
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val bodyStr = response.body?.string()
+                        if (!bodyStr.isNullOrEmpty()) {
+                            try {
+                                val parsed = parseAndCache(bodyStr)
+                                if (parsed != null) {
+                                    Log.d(TAG, "Successfully fetched and cached remote config from $baseUrl")
+                                    return Result.success(parsed)
+                                }
+                            } catch (parseEx: Exception) {
+                                Log.e(TAG, "JSON Syntax error in remote config from $baseUrl: ${parseEx.message}", parseEx)
+                                lastError = parseEx
                             }
-                        } catch (parseEx: Exception) {
-                            Log.e(TAG, "JSON Syntax error in remote config from $baseUrl: ${parseEx.message}", parseEx)
-                            lastError = parseEx
-                            // Continue trying other URLs or fail
                         }
+                    } else {
+                        Log.w(TAG, "HTTP ${response.code} from $baseUrl")
                     }
-                } else {
-                    Log.w(TAG, "HTTP ${response.code} from $baseUrl")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to fetch remote config from $baseUrl: ${e.message}")
                 lastError = e
             }
         }
-        // If all remote URLs fail or parsing failed, return error or fallback
         if (lastError != null) {
             Log.e(TAG, "All remote config sources failed. Last error: ${lastError.message}")
-            return@withContext Result.failure(lastError)
+            return Result.failure(lastError)
         }
-        Result.success(cachedConfig)
+        return null
     }
 
     private fun saveToCache(context: Context, json: String) {

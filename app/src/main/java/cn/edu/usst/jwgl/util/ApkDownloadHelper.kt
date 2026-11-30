@@ -45,7 +45,9 @@ object ApkDownloadHelper {
         activity: Activity,
         downloadUrl: String,
         versionName: String,
-        expectedSha256: String = ""
+        expectedSha256: String = "",
+        filePrefix: String = "usst_jwgl",
+        titlePrefix: String = "正在下载新版本"
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
@@ -69,7 +71,7 @@ object ApkDownloadHelper {
         val tvPercent = dialogView.findViewById<TextView>(R.id.tvApkDownloadPercent)
         val btnCancel = dialogView.findViewById<MaterialButton>(R.id.btnCancelApkDownload)
 
-        tvTitle.text = "正在下载新版本 v$versionName"
+        tvTitle.text = "$titlePrefix v$versionName"
         tvSubtitle.text = "通过直链下载中，请稍候..."
 
         val dialog = MaterialAlertDialogBuilder(activity)
@@ -79,10 +81,20 @@ object ApkDownloadHelper {
 
         dialog.show()
 
-        val downloadDir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.filesDir
+        val externalDownloadDir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val downloadDir = if (
+            externalDownloadDir != null &&
+            (externalDownloadDir.exists() || externalDownloadDir.mkdirs()) &&
+            externalDownloadDir.canWrite()
+        ) {
+            externalDownloadDir
+        } else {
+            File(activity.filesDir, "Download").apply { mkdirs() }
+        }
+        val safePrefix = filePrefix.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "usst_jwgl" }
         val safeVersion = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val apkFile = File(downloadDir, "usst_jwgl_v${safeVersion}.apk")
-        val tempFile = File(downloadDir, "usst_jwgl_v${safeVersion}.apk.tmp")
+        val apkFile = File(downloadDir, "${safePrefix}_v${safeVersion}.apk")
+        val tempFile = File(downloadDir, "${safePrefix}_v${safeVersion}.apk.tmp")
 
         btnCancel.setOnClickListener {
             cancelDownload(tempFile)
@@ -191,6 +203,7 @@ object ApkDownloadHelper {
                 cancelDownload(tempFile)
                 dialog.dismiss()
             } catch (e: Exception) {
+                android.util.Log.e("ApkDownloadHelper", "Download/verify failed for $downloadUrl", e)
                 cancelDownload(tempFile)
                 dialog.dismiss()
                 Toast.makeText(activity, e.getFriendlyErrorMessage("下载更新安装包失败，请检查网络后重试"), Toast.LENGTH_SHORT).show()
@@ -269,6 +282,7 @@ object ApkDownloadHelper {
 
             activity.startActivity(installIntent)
         } catch (e: Exception) {
+            android.util.Log.e("ApkDownloadHelper", "Failed to start package installer for ${apkFile.absolutePath}", e)
             Toast.makeText(activity, "无法唤起系统安装器，请在文件管理器中点击安装包安装", Toast.LENGTH_SHORT).show()
         }
     }

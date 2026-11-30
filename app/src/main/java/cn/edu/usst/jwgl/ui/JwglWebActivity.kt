@@ -355,8 +355,11 @@ class JwglWebActivity : AppCompatActivity() {
         updateDesktopMenuItemTitle()
 
         // 悬浮横幅关闭按钮
+
         binding.btnRollcallBannerClose.setOnClickListener {
+
             binding.cardRollcallBanner.visibility = View.GONE
+
         }
 
 

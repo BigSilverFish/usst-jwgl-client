@@ -9,28 +9,191 @@ object TronClassHtmlHelper {
 
     private const val TRONCLASS_BASE = "https://1906.usst.edu.cn"
 
+    private val UI_ICON_PATH_MARKERS = listOf(
+        "/mooc-ans/images/",
+        "/mooc2-ans/images/",
+        "/work/images/",
+        "/phone/images/",
+        "/mobile/images/",
+        "/images/work/",
+        "/images/phone/",
+        "/images/mobile/",
+        "/images/exam/",
+        "/images/common/",
+        "/ueditor/",
+        "/static/images/",
+        "/static/assets/images/",
+        "/res/images/",
+        "/assets/images/"
+    )
+
+    private val UI_ICON_BASENAME_REGEX = Regex(
+        """^(?:add|plus|camera|photo|voice|mic|audio|record|ocr|shibie|formula|delete|del|close|cancel|loading|spinner|arrow|back|edit|pen|upload)(?:[_-]?\d+)?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val UI_ICON_PREFIX_SUFFIX_REGEX = Regex(
+        """^(?:btn_|icon_|ic_).*|.*(?:_icon|_btn)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val NOISE_TOKEN_REGEX = Regex(
+        """^(?:识别中(?:\.\.\.|…)?|识别结果|公式预览|重新拍照|识别|拍照识别|公式识别|语音输入|上传附件|添加附件|添加图片|点击上传|确定|取消|提交|保存|暂存|草稿|取消拍照)$"""
+    )
+
+    private val PROTECTED_CONTENT_SELECTORS =
+        ".singleQuesId, div[class*='singleQues'], .questionLi, .questionBlock, .TiMu, .qtContent, .editor-iframe, iframe.attach-iframe, iframe[objectid]"
+
+    private val NOISE_CONTAINER_KEYWORDS = listOf(
+        "ocr", "shibie", "recognize", "formulapop", "formulamask", "formulabox",
+        "formuladialog", "formulapreview", "formulaocr", "takephoto", "camera",
+        "voice", "record", "toolbar", "edui-", "popbox", "popup", "modal",
+        "dialog", "mask", "toast", "loading", "submitbtn", "subbtn", "bottombtn",
+        "btnbox", "answerarea", "writeanswer", "subjectiveeditor", "addimg",
+        "addattach", "uploadbtn"
+    )
+
+    fun normalizeImageUrlForFilter(rawSrc: String): String {
+        val s = rawSrc.trim()
+        return when {
+            s.startsWith("//") -> "https:$s"
+            s.startsWith("/ananas/") || s.startsWith("/star3/") -> "https://p.ananas.chaoxing.com$s"
+            s.startsWith("/") -> "$TRONCLASS_BASE$s"
+            !s.startsWith("http://", ignoreCase = true) &&
+                !s.startsWith("https://", ignoreCase = true) &&
+                !s.startsWith("data:", ignoreCase = true) -> "$TRONCLASS_BASE/$s"
+            else -> s
+        }
+    }
+
+    /**
+     * 判断图片 URL 是否为超星网页端静态 UI 图标（如 +、相机、麦克风、关闭、加载指示等），避免被当成作业附图渲染
+     */
+    fun isUiIconImageUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val normalized = normalizeImageUrlForFilter(url).lowercase(Locale.ROOT)
+        if (normalized.startsWith("data:image/svg")) return true
+
+        // 放行用户上传的真实题目/解答图片与公式服务接口
+        if (normalized.contains("/star3/") ||
+            normalized.contains("cldisk.com") ||
+            normalized.contains("/api/uploads/") ||
+            normalized.contains("/latex") ||
+            normalized.contains("mimetex") ||
+            normalized.contains("mathtex")
+        ) {
+            return false
+        }
+
+        if (UI_ICON_PATH_MARKERS.any { normalized.contains(it) }) {
+            return true
+        }
+
+        val cleanPath = normalized.substringBefore('?').substringBefore('#')
+        val fileName = cleanPath.substringAfterLast('/', "")
+        val baseName = fileName.substringBeforeLast('.', fileName).trim()
+        if (baseName.isNotBlank() &&
+            (UI_ICON_BASENAME_REGEX.matches(baseName) || UI_ICON_PREFIX_SUFFIX_REGEX.matches(baseName))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * 判断文本是否仅为超星编辑器/公式识别弹窗/底部提交栏中的 UI 占位文本
+     */
+    fun isChaoXingNoiseText(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val collapsed = text.replace('\u00A0', ' ')
+            .replace(Regex("""[|/,、:：·•\s]+"""), " ")
+            .trim()
+        if (collapsed.isBlank()) return false
+        if (NOISE_TOKEN_REGEX.matches(collapsed)) return true
+        val tokens = collapsed.split(' ').filter { it.isNotBlank() }
+        return tokens.isNotEmpty() && tokens.all { NOISE_TOKEN_REGEX.matches(it) }
+    }
+
+    /**
+     * 从解析后的 DOM 容器中剔除超星隐藏弹窗、编辑器工具栏、按钮组及静态 UI 图标，同时保护题目正文与附件 iframe
+     */
+    fun stripNonContentFromElement(root: org.jsoup.nodes.Element) {
+        root.select("script, style, noscript, template, textarea, input, select, button").remove()
+
+        root.select("[hidden], .hide, .hidden, .dn, [style]").forEach { el ->
+            if (el === root || el.selectFirst(PROTECTED_CONTENT_SELECTORS) != null) return@forEach
+            val isHiddenAttrOrClass = el.hasAttr("hidden") ||
+                el.hasClass("hide") || el.hasClass("hidden") || el.hasClass("dn")
+            val style = el.attr("style")
+            val isDisplayNone = style.contains(Regex("""(?i)display\s*:\s*none"""))
+            if (isHiddenAttrOrClass || isDisplayNone) {
+                el.remove()
+            }
+        }
+
+        val candidates = root.select("[class], [id]").toList()
+        for (el in candidates) {
+            if (el === root || el.parent() == null) continue
+            if (el.selectFirst(PROTECTED_CONTENT_SELECTORS) != null) continue
+            val classIdLower = (el.className() + " " + el.id()).lowercase(Locale.ROOT)
+            if (NOISE_CONTAINER_KEYWORDS.any { classIdLower.contains(it) }) {
+                el.remove()
+            }
+        }
+
+        root.select("img").forEach { img ->
+            val src = img.attr("src").ifBlank { img.attr("data-src") }.ifBlank { img.attr("data-original") }
+            if (src.isBlank() || isUiIconImageUrl(src)) {
+                img.remove()
+            }
+        }
+
+        val textNodes = root.select("div, p, span, a, li, h1, h2, h3, h4, h5, h6, label").reversed()
+        for (el in textNodes) {
+            if (el === root || el.parent() == null) continue
+            if (el.selectFirst("img, iframe") != null) continue
+            if (el.selectFirst(PROTECTED_CONTENT_SELECTORS) != null) continue
+            if (isChaoXingNoiseText(el.text())) {
+                el.remove()
+            }
+        }
+    }
+
+    /**
+     * 清理超星作业/题目 HTML 中的隐藏识别弹窗、工具栏按钮与图标
+     */
+    fun cleanChaoXingNoiseHtml(rawHtml: String?): String {
+        if (rawHtml.isNullOrBlank()) return ""
+        return try {
+            val doc = Jsoup.parseBodyFragment(rawHtml)
+            stripNonContentFromElement(doc.body())
+            val remainingText = doc.body().text().trim()
+            val hasMedia = doc.body().selectFirst("img, iframe") != null
+            if (!hasMedia && (remainingText.isBlank() || isChaoXingNoiseText(remainingText))) {
+                ""
+            } else {
+                doc.body().html().trim()
+            }
+        } catch (_: Exception) {
+            if (isChaoXingNoiseText(rawHtml)) "" else rawHtml
+        }
+    }
+
     /**
      * 从富文本 HTML 中提取所有的图片直连 URL 列表
      */
     fun extractImageUrls(html: String?): List<String> {
         if (html.isNullOrBlank()) return emptyList()
         return try {
-            val doc = Jsoup.parse(html)
+            val doc = Jsoup.parseBodyFragment(html)
+            stripNonContentFromElement(doc.body())
             val imgElements = doc.select("img")
             imgElements.mapNotNull { img ->
-                var src = img.attr("src").trim()
-                if (src.isEmpty()) {
-                    src = img.attr("data-src").trim()
-                }
-                if (src.isEmpty()) return@mapNotNull null
-
-                if (src.startsWith("/")) {
-                    "$TRONCLASS_BASE$src"
-                } else if (!src.startsWith("http://") && !src.startsWith("https://")) {
-                    "$TRONCLASS_BASE/$src"
-                } else {
-                    src
-                }
+                val rawSrc = img.attr("src").ifBlank { img.attr("data-src") }.ifBlank { img.attr("data-original") }.trim()
+                if (rawSrc.isEmpty()) return@mapNotNull null
+                val resolved = normalizeImageUrlForFilter(rawSrc)
+                if (isUiIconImageUrl(resolved)) return@mapNotNull null
+                resolved
             }.distinct()
         } catch (e: Exception) {
             emptyList()

@@ -137,7 +137,7 @@ class LiveUsstClient(private val context: Context) {
     }
 
     /**
-     * 设置或注入 Jwt-Token（绑定当前学号以防止切换学号登录串会话）
+     * 设置或注入 Jwt-Token（绑定当前学号以防止重新登录不同学号串会话）
      */
     fun setJwtToken(
         token: String,

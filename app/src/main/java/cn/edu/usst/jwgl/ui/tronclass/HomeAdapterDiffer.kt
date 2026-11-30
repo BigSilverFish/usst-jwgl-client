@@ -17,7 +17,7 @@ internal data class HomeAdapterRow<T>(
 /**
  * 基于 AsyncListDiffer 的后台差分提交器：
  * - 内容与展示配置未变化时直接跳过提交；
- * - 清空列表时传入 null 触发同步快速清空，避免切换身份残留。
+ * - 清空列表时传入 null 触发同步快速清空，避免重新登录后残留。
  */
 internal class HomeAdapterDiffer<T : Any>(
     adapter: RecyclerView.Adapter<*>,

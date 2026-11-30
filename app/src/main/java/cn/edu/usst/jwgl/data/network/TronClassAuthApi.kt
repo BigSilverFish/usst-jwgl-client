@@ -1,4 +1,4 @@
-package cn.edu.usst.jwgl.data.network
+﻿package cn.edu.usst.jwgl.data.network
 
 import android.util.Log
 import cn.edu.usst.jwgl.data.local.AuthPreferences
@@ -449,7 +449,7 @@ internal class TronClassAuthApi(
             }
         }
 
-        // 尝试使用本地加密凭据进行静默登录（仅限当前登录学号）
+        // 尝试使用本地加密凭据进行静默登录
         val authPrefs = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
         val pwd = if (studentId == authPrefs.getStudentId().trim()) authPrefs.getPassword() else ""
         if (pwd.isNotBlank()) {
@@ -466,4 +466,8 @@ internal class TronClassAuthApi(
 
         Result.failure(Exception("账号未保存有效畅课凭据且未保存密码"))
     }
+
+    /**
+     * 静默登录扩展预留
+     */
 }

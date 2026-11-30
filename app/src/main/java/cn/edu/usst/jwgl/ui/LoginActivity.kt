@@ -229,7 +229,6 @@ class LoginActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = RemoteConfigManager.fetchConfig(this@LoginActivity)
             result.onSuccess { config ->
-                RemoteConfigManager.markDailySyncCompleted(this@LoginActivity)
                 if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)) {
                     UpdateDialogHelper.showUpdateDialog(this@LoginActivity, config.appVersion)
                 }

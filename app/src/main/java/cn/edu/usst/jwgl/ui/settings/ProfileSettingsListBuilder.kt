@@ -32,6 +32,7 @@ object ProfileSettingsListBuilder {
                 studentName = cleanName,
                 roleBadge = state.roleBadge.ifBlank { "本科生 · 在读" },
                 summary = summaryParts.joinToString(" · "),
+                showSwitchAccount = false,
                 isArchiveExpanded = state.isArchiveExpanded,
                 college = state.college.ifBlank { "未知学院" },
                 major = state.major.ifBlank { "未知专业" },
@@ -272,7 +273,8 @@ object ProfileSettingsListBuilder {
         appendGroup(out, "reliability", "提醒保障与诊断", reliabilityItems)
 
         // 5. 系统与关于
-        val systemItems = listOf(
+        val systemItems = mutableListOf<SettingsRowModel>()
+        systemItems += listOf(
             SettingsRowModel.ActionRow(
                 id = SettingsItemId.CHECK_UPDATE,
                 title = "检查更新与同步校历",

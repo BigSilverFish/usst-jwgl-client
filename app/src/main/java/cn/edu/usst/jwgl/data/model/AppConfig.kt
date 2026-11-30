@@ -79,12 +79,7 @@ data class AppVersionInfo(
      */
     fun getDirectApkUrl(): String {
         if (apkUrl.isNotBlank()) return apkUrl.trim()
-        val tag = if (versionName.startsWith("v")) versionName else "v$versionName"
-        val effectiveTag = if (downloadUrl.contains("/releases/tag/")) {
-            downloadUrl.substringAfterLast("/releases/tag/").trim()
-        } else {
-            tag
-        }
+        val effectiveTag = resolveReleaseTag(versionName, downloadUrl)
         return "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/$effectiveTag/app-release.apk"
     }
 
@@ -92,13 +87,17 @@ data class AppVersionInfo(
      * Returns official direct GitHub download URL
      */
     fun getGithubDirectApkUrl(): String {
-        val tag = if (versionName.startsWith("v")) versionName else "v$versionName"
-        val effectiveTag = if (downloadUrl.contains("/releases/tag/")) {
-            downloadUrl.substringAfterLast("/releases/tag/").trim()
-        } else {
-            tag
-        }
+        val effectiveTag = resolveReleaseTag(versionName, downloadUrl)
         return "https://github.com/BigSilverFish/usst-jwgl-client/releases/download/$effectiveTag/app-release.apk"
+    }
+}
+
+private fun resolveReleaseTag(versionName: String, downloadUrl: String): String {
+    val tag = if (versionName.startsWith("v")) versionName else "v$versionName"
+    return if (downloadUrl.contains("/releases/tag/")) {
+        downloadUrl.substringAfterLast("/releases/tag/").trim()
+    } else {
+        tag
     }
 }
 
