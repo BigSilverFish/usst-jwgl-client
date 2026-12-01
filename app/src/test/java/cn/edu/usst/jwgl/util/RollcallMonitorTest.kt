@@ -241,7 +241,6 @@ class RollcallMonitorTest {
 
     @Test
     fun testRollcallPopupRouter_resolveEffectiveMode_andBannerRoutes() {
-        // 手动提醒严格遵守用户所选提醒模式
         assertEquals(
             RollcallAlertMode.POPUP,
             RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.POPUP, RollcallAlertStage.MANUAL_DETECTED)

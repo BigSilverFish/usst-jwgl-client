@@ -96,6 +96,7 @@ sealed class SettingsRowModel {
         val studentName: String,
         val roleBadge: String,
         val summary: String,
+        val showSwitchAccount: Boolean,
         val isArchiveExpanded: Boolean,
         val college: String,
         val major: String,

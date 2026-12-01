@@ -4,6 +4,7 @@ import android.util.Log
 import cn.edu.usst.jwgl.data.model.ChaoXingCourseAttachment
 import cn.edu.usst.jwgl.data.model.ChaoXingQuestionItem
 import cn.edu.usst.jwgl.data.model.ChaoXingQuestionOption
+import cn.edu.usst.jwgl.ui.tronclass.TronClassHtmlHelper
 import org.jsoup.Jsoup
 
 /**
@@ -20,8 +21,14 @@ object ChaoXingQuestionParser {
         if (html.isBlank()) return list
         try {
             val doc = Jsoup.parse(html)
-            val rawCandidates = doc.select(".singleQuesId, div[class*='singleQues'], .questionLi, .questionBlock, .TiMu:not(.fanyaMarking):not(.mark_item), .padlr30:not(.mark_item)")
-            val effectiveCandidates = if (rawCandidates.isNotEmpty()) rawCandidates else doc.select(".TiMu, .mark_item")
+            TronClassHtmlHelper.stripNonContentFromElement(doc.body())
+
+            val primaryCandidates = doc.select(".singleQuesId, div[class*='singleQues'], .questionLi, .questionBlock, .TiMu:not(.fanyaMarking):not(.mark_item)")
+            val effectiveCandidates = when {
+                primaryCandidates.isNotEmpty() -> primaryCandidates
+                doc.select(".padlr30:not(.mark_item)").isNotEmpty() -> doc.select(".padlr30:not(.mark_item)")
+                else -> doc.select(".TiMu, .mark_item")
+            }
             val rawSet = effectiveCandidates.toSet()
             val topElements = effectiveCandidates.filter { el ->
                 el.parents().none { it in rawSet }
@@ -49,10 +56,18 @@ object ChaoXingQuestionParser {
                 if (stemEl != null) {
                     val stemClone = stemEl.clone()
                     stemClone.select(".colorShallow, .totalScore, .score, .numspan, .type, .question-type, .color888, .stemGray, .mark_score").remove()
+                    TronClassHtmlHelper.stripNonContentFromElement(stemClone)
                     for (img in stemClone.select("img")) {
                         val src = img.attr("src").ifBlank { img.attr("data-src") }.ifBlank { img.attr("data-original") }
                         if (src.isNotBlank()) {
-                            img.attr("src", ChaoXingHtmlParser.normalizeChaoXingImageUrl(src))
+                            val normalized = ChaoXingHtmlParser.normalizeChaoXingImageUrl(src)
+                            if (TronClassHtmlHelper.isUiIconImageUrl(normalized)) {
+                                img.remove()
+                            } else {
+                                img.attr("src", normalized)
+                            }
+                        } else {
+                            img.remove()
                         }
                     }
                     cleanStem = stemClone.text().trim()
@@ -60,12 +75,18 @@ object ChaoXingQuestionParser {
                         .replace(Regex("""^[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "")
                         .replace(Regex("""[(（\[【]?\d+(?:\.\d+)?\s*分[)）\]】]?\s*$"""), "").trim()
 
-                    var sHtml = stemClone.html().trim()
-                    sHtml = sHtml.replaceFirst(Regex("""^\s*\d+[.\u3001\s]+"""), "")
-                    sHtml = sHtml.replaceFirst(Regex("""^\s*[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "")
-                    sHtml = sHtml.replaceFirst(Regex("""^(<(?:p|span|div|b|strong)[^>]*>)\s*\d+[.\u3001\s]+"""), "$1")
-                    sHtml = sHtml.replaceFirst(Regex("""^(<(?:p|span|div|b|strong)[^>]*>)\s*[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "$1")
-                    stemHtml = sHtml.trim()
+                    val hasStemImg = stemClone.selectFirst("img") != null
+                    if (TronClassHtmlHelper.isChaoXingNoiseText(cleanStem) && !hasStemImg) {
+                        cleanStem = ""
+                        stemHtml = ""
+                    } else {
+                        var sHtml = stemClone.html().trim()
+                        sHtml = sHtml.replaceFirst(Regex("""^\s*\d+[.\u3001\s]+"""), "")
+                        sHtml = sHtml.replaceFirst(Regex("""^\s*[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "")
+                        sHtml = sHtml.replaceFirst(Regex("""^(<(?:p|span|div|b|strong)[^>]*>)\s*\d+[.\u3001\s]+"""), "$1")
+                        sHtml = sHtml.replaceFirst(Regex("""^(<(?:p|span|div|b|strong)[^>]*>)\s*[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "$1")
+                        stemHtml = sHtml.trim()
+                    }
                 }
 
                 if (cleanStem.isBlank()) {
@@ -77,15 +98,26 @@ object ChaoXingQuestionParser {
                         ".analysis, .myAnalysis, .analysisDiv, .explain, .fenxi, .grayDiv, .pingyu, .remark, .comment, .teach-comment, " +
                         ".colorShallow, .totalScore, .score, .numspan, .mark_score, textarea, input, button"
                     ).remove()
+                    TronClassHtmlHelper.stripNonContentFromElement(fallbackEl)
                     for (img in fallbackEl.select("img")) {
                         val src = img.attr("src").ifBlank { img.attr("data-src") }.ifBlank { img.attr("data-original") }
-                        if (src.isNotBlank()) img.attr("src", ChaoXingHtmlParser.normalizeChaoXingImageUrl(src))
+                        if (src.isNotBlank()) {
+                            val normalized = ChaoXingHtmlParser.normalizeChaoXingImageUrl(src)
+                            if (TronClassHtmlHelper.isUiIconImageUrl(normalized)) {
+                                img.remove()
+                            } else {
+                                img.attr("src", normalized)
+                            }
+                        } else {
+                            img.remove()
+                        }
                     }
                     val fbText = fallbackEl.text().trim()
                         .replace(Regex("""^\d+[.\u3001\s]+"""), "")
                         .replace(Regex("""^[(（\[【][^()（）\[\]【】]*题[^()（）\[\]【】]*[)）\]】]\s*"""), "")
                         .replace(Regex("""[(（\[【]?\d+(?:\.\d+)?\s*分[)）\]】]?\s*$"""), "").trim()
-                    if (fbText.isNotBlank()) {
+                    val hasFbImg = fallbackEl.selectFirst("img") != null
+                    if (fbText.isNotBlank() && (!TronClassHtmlHelper.isChaoXingNoiseText(fbText) || hasFbImg)) {
                         cleanStem = fbText
                         var fbHtml = fallbackEl.html().trim()
                         fbHtml = fbHtml.replaceFirst(Regex("""^\s*\d+[.\u3001\s]+"""), "")
@@ -224,6 +256,16 @@ object ChaoXingQuestionParser {
                 val commentEl = qEl.select(".grayDiv, .pingyu, .remark, .comment, .teach-comment").firstOrNull()
                 val commentText = ChaoXingHtmlParser.cleanTeacherComment(commentEl)
                 val (typeCode, typeName) = resolveQuestionType(qEl, typeScoreText, options)
+
+                val hasMeaningfulContent = cleanStem.isNotBlank() ||
+                    stemHtml.contains("<img", ignoreCase = true) ||
+                    options.isNotEmpty() ||
+                    teacherAtts.isNotEmpty() ||
+                    studentAtts.isNotEmpty() ||
+                    cleanAns.isNotBlank()
+                if (!hasMeaningfulContent) {
+                    continue
+                }
 
                 list.add(
                     ChaoXingQuestionItem(

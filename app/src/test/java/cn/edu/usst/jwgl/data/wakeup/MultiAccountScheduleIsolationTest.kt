@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
- * 验证按学号区分时课表数据库命名与分桶隔离规则
+ * 验证按学号隔离课表数据库命名与分桶隔离规则
  */
 class MultiAccountScheduleIsolationTest {
 

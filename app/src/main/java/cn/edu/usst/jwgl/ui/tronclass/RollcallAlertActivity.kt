@@ -91,7 +91,6 @@ class RollcallAlertActivity : AppCompatActivity() {
         const val TYPE_NUMBER = "number"
         const val TYPE_RADAR = "radar"
         const val TYPE_QR = "qr"
-        const val TYPE_LIVE_QR = "live_qr"
         const val TYPE_CHAOXING_LOCATION = "cx_location"
         const val TYPE_CHAOXING_SIGN = "cx_sign"
         const val TYPE_GENERIC = "generic"
@@ -162,7 +161,7 @@ class RollcallAlertActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (rollcallType == TYPE_RADAR) {
-            bindRadarSection()
+            updateRadarSection()
         }
     }
 
@@ -280,7 +279,7 @@ class RollcallAlertActivity : AppCompatActivity() {
                 TYPE_RADAR -> {
                     openRealRadarRollcallInMain()
                 }
-                TYPE_QR, TYPE_LIVE_QR -> {
+                TYPE_QR -> {
                     // 跳转主界面一网畅学页并由带回调的扫码器启动，避免扫码结果丢失
                     val qrIntent = Intent(this, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -322,7 +321,7 @@ class RollcallAlertActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindRadarSection() {
+    private fun updateRadarSection() {
         tvRollcallTypeBadge.text = "雷达定位签到"
         tvRollcallStatusTip.text = "请前往使用本机真实定位完成雷达签到"
         layoutNumberSection.visibility = View.GONE
@@ -361,10 +360,10 @@ class RollcallAlertActivity : AppCompatActivity() {
                 focusCodeInput()
             }
             TYPE_RADAR -> {
-                bindRadarSection()
+                updateRadarSection()
             }
-            TYPE_QR, TYPE_LIVE_QR -> {
-                tvRollcallTypeBadge.text = if (rollcallType == TYPE_LIVE_QR) "动态二维码" else "扫码签到"
+            TYPE_QR -> {
+                tvRollcallTypeBadge.text = "扫码签到"
                 tvRollcallStatusTip.text = "教师已展示签到二维码，需相机扫描"
                 layoutNumberSection.visibility = View.GONE
                 layoutLocationSection.visibility = View.GONE
