@@ -3,7 +3,6 @@ package cn.edu.usst.jwgl.ui.settings
 import cn.edu.usst.jwgl.util.RollcallAlertMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,7 +58,7 @@ class ProfileSettingsListBuilderTest {
             hasOverlayPermission = true,
             isPowerfulReminderEnabled = true,
             missingDiagnosticCount = missingDiagnosticCount,
-            appVersionLabel = "v1.3.1",
+            appVersionLabel = "v1.3.3",
             semesterSummary = "2026-2027-1 · 第 1 周 2026-09-07"
         )
     }
@@ -114,7 +113,7 @@ class ProfileSettingsListBuilderTest {
     }
 
     @Test
-    fun `guest mode hides navigation controls`() {
+    fun `guest mode hides account switch and navigation controls`() {
         val rows = ProfileSettingsListBuilder.build(
             baseState(isGuestMode = true, isTabletLandscape = false)
         )
@@ -124,6 +123,7 @@ class ProfileSettingsListBuilderTest {
         assertFalse(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
 
         val profileCard = rows.filterIsInstance<SettingsRowModel.ProfileCardRow>().single()
+        assertFalse(profileCard.showSwitchAccount)
         assertEquals("张", profileCard.avatarInitial)
     }
 

@@ -936,4 +936,90 @@ class ChaoXingCourseDetailClientTest {
             )
         )
     }
+
+    @Test
+    fun testChaoXingOcrModalAndToolbarIconsAreFilteredOut() {
+        val html = """
+            <div class="padlr30">
+                <div class="singleQuesId" data="9001" id="question9001">
+                    <div class="stemDiv">
+                        1.<span class="stemGray">(简答题，100分)</span>
+                        <div class="Picdiv qtContent">
+                            <p>请完成基于 Servlet 与 JSP 的实验项目并上传实验报告。</p>
+                            <img src="/star3/origin/aabbccdd11223344.png" />
+                            <img src="/mooc2-ans/images/phone/plus.png" />
+                            <img src="/work/images/camera.png" />
+                        </div>
+                    </div>
+                    <div class="answerEditorTool">
+                        <img src="/mooc2-ans/images/phone/add.png" />
+                        <img src="/mooc2-ans/images/phone/camera.png" />
+                        <img src="/mooc2-ans/images/phone/voice.png" />
+                    </div>
+                    <div class="formulaOcrPopup" style="display: none;">
+                        <p>识别</p>
+                        <p>识别中...</p>
+                        <p>公式预览</p>
+                        <p>识别结果</p>
+                        <div><span>重新拍照</span> <span>确定</span></div>
+                    </div>
+                    <div class="bottomSubmitBar">
+                        <a>提交</a>
+                    </div>
+                </div>
+            </div>
+            <div class="padlr30 formulaPop">
+                <p>公式预览</p>
+                <p>识别结果</p>
+                <img src="/mooc2-ans/images/phone/add_icon.png" />
+            </div>
+        """.trimIndent()
+
+        val questions = ChaoXingCourseDetailClient.parseQuestionsFromHtml(html)
+        assertEquals(1, questions.size)
+
+        val q = questions[0]
+        assertTrue(q.cleanStem.contains("Servlet"))
+        assertFalse(q.cleanStem.contains("识别"))
+        assertFalse(q.cleanStem.contains("公式预览"))
+        assertFalse(q.cleanStem.contains("重新拍照"))
+        assertFalse(q.cleanStem.contains("提交"))
+
+        assertTrue(q.stemHtml.contains("p.ananas.chaoxing.com/star3/origin/aabbccdd11223344.png"))
+        assertFalse(q.stemHtml.contains("plus.png"))
+        assertFalse(q.stemHtml.contains("camera.png"))
+        assertFalse(q.stemHtml.contains("voice.png"))
+
+        val imgs = cn.edu.usst.jwgl.ui.tronclass.TronClassHtmlHelper.extractImageUrls(q.stemHtml)
+        assertEquals(listOf("https://p.ananas.chaoxing.com/star3/origin/aabbccdd11223344.png"), imgs)
+    }
+
+    @Test
+    fun testHtmlHelperFiltersUiIconsAndLegacyCachedNoiseHtml() {
+        val helper = cn.edu.usst.jwgl.ui.tronclass.TronClassHtmlHelper
+        assertTrue(helper.isUiIconImageUrl("https://mooc1.chaoxing.com/mooc2-ans/images/phone/add.png"))
+        assertTrue(helper.isUiIconImageUrl("/work/images/mic.svg"))
+        assertTrue(helper.isUiIconImageUrl("https://mooc1.chaoxing.com/static/assets/images/camera.png"))
+        assertTrue(helper.isUiIconImageUrl("data:image/svg+xml;base64,PHN2Zz4="))
+
+        assertFalse(helper.isUiIconImageUrl("https://p.ananas.chaoxing.com/star3/origin/real_photo.jpg"))
+        assertFalse(helper.isUiIconImageUrl("https://d0.cldisk.com/sv-w8/img/diagram.png"))
+        assertFalse(helper.isUiIconImageUrl("https://1906.usst.edu.cn/api/uploads/9988/blob"))
+
+        val dirtyCachedHtml = """
+            <div>
+                <img src="/mooc2-ans/images/phone/add.png" />
+                <p>识别</p>
+                <p>识别中...</p>
+                <p>公式预览</p>
+                <p>识别结果</p>
+                <p>重新拍照 确定</p>
+                <p>提交</p>
+                <img src="/mooc2-ans/images/phone/plus.png" />
+            </div>
+        """.trimIndent()
+
+        assertEquals("", helper.cleanChaoXingNoiseHtml(dirtyCachedHtml))
+        assertEquals(emptyList<String>(), helper.extractImageUrls(dirtyCachedHtml))
+    }
 }
