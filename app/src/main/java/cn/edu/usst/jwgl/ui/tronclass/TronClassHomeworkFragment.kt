@@ -438,6 +438,7 @@ class TronClassHomeworkFragment : Fragment() {
             performChaoXingSubmission()
         }
 
+        binding.btnRetractSubmission.visibility = View.GONE
         binding.tilSubmissionComment.hint = "请输入作答说明、实验结论或文字解答..."
 
         val isPad = TabletLayoutHelper.isTabletLandscape(requireContext())
@@ -499,11 +500,21 @@ class TronClassHomeworkFragment : Fragment() {
             performHomeworkSubmission()
         }
 
+        binding.btnRetractSubmission.setOnClickListener {
+            confirmAndRetractSubmission()
+        }
+
         val isPad = TabletLayoutHelper.isTabletLandscape(requireContext())
         binding.btnToggleResubmit.setOnClickListener {
             isResubmitMode = !isResubmitMode
             binding.cardSubmitAction.visibility = if (isResubmitMode) View.VISIBLE else View.GONE
-            binding.btnToggleResubmit.text = if (isResubmitMode) "收起重新提交面板" else "重新提交 / 补充附件"
+            val hasRetractBtn = binding.btnRetractSubmission.visibility == View.VISIBLE
+            binding.btnToggleResubmit.text = when {
+                isResubmitMode && hasRetractBtn -> "收起面板"
+                isResubmitMode -> "收起重新提交面板"
+                hasRetractBtn -> "重新提交"
+                else -> "重新提交 / 补充附件"
+            }
 
             if (isPad) {
                 val submitParams = binding.cardSubmitAction.layoutParams as? ViewGroup.MarginLayoutParams
@@ -620,6 +631,8 @@ class TronClassHomeworkFragment : Fragment() {
             }
             if (subRes.isSuccess) {
                 submissionDetail = subRes.getOrNull()
+            } else if (subRes.exceptionOrNull()?.message?.contains("HTTP 404") == true) {
+                submissionDetail = null
             }
 
             renderUi()
@@ -782,13 +795,22 @@ class TronClassHomeworkFragment : Fragment() {
             }
 
             // If already submitted, hide submit action card by default unless in resubmit mode
+            val canRetract = sub?.canRetractSubmission() == true
             binding.cardSubmitAction.visibility = if (isResubmitMode) View.VISIBLE else View.GONE
             binding.btnToggleResubmit.visibility = View.VISIBLE
+            binding.btnRetractSubmission.visibility = if (canRetract) View.VISIBLE else View.GONE
+            binding.btnToggleResubmit.text = when {
+                isResubmitMode && canRetract -> "收起面板"
+                isResubmitMode -> "收起重新提交面板"
+                canRetract -> "重新提交"
+                else -> "重新提交 / 补充附件"
+            }
             binding.tvSubmitHeader.text = "重新提交作业"
         } else {
             binding.cardSubmissionRecord.visibility = View.GONE
             binding.cardSubmitAction.visibility = View.VISIBLE
             binding.btnToggleResubmit.visibility = View.GONE
+            binding.btnRetractSubmission.visibility = View.GONE
             binding.tvSubmitHeader.text = "提交作业与附件"
         }
 
@@ -934,35 +956,47 @@ class TronClassHomeworkFragment : Fragment() {
 
         // 2. Requirement Description & Attachments
         val rawHtml = detail.contentHtml.orEmpty().ifBlank { detail.cleanContent.orEmpty() }
+        val cleanedRawHtml = TronClassHtmlHelper.cleanChaoXingNoiseHtml(rawHtml)
         val rawQuestions = detail.rawQuestions ?: emptyList()
-        val effectiveQuestions = if (rawQuestions.isNotEmpty()) {
+        val parsedQuestions = if (rawQuestions.isNotEmpty()) {
             rawQuestions
-        } else if (rawHtml.contains("<div") || rawHtml.contains("<ul") || rawHtml.contains("singleQuesId") || rawHtml.contains("TiMu") || rawHtml.contains("Zy_TItle")) {
-            chaoXingDetailClient.parseQuestionsFromHtml(rawHtml)
+        } else if (cleanedRawHtml.contains("<div") || cleanedRawHtml.contains("<ul") || cleanedRawHtml.contains("singleQuesId") || cleanedRawHtml.contains("TiMu") || cleanedRawHtml.contains("Zy_TItle")) {
+            chaoXingDetailClient.parseQuestionsFromHtml(cleanedRawHtml)
         } else {
             emptyList()
         }
-
-        val allQuestionsBlank = effectiveQuestions.isNotEmpty() && effectiveQuestions.all {
-            it.cleanStem.isNullOrBlank() && it.stemHtml.isNullOrBlank()
+        val effectiveQuestions = parsedQuestions.filter { q ->
+            val cleanedStemHtml = TronClassHtmlHelper.cleanChaoXingNoiseHtml(q.stemHtml.orEmpty())
+            val cleanedStemText = if (TronClassHtmlHelper.isChaoXingNoiseText(q.cleanStem)) "" else q.cleanStem.orEmpty()
+            cleanedStemHtml.isNotBlank() ||
+                cleanedStemText.isNotBlank() ||
+                q.safeOptions().isNotEmpty() ||
+                q.teacherAttachments.isNotEmpty() ||
+                q.studentAttachments.isNotEmpty() ||
+                q.cleanMyAnswer.isNotBlank()
         }
 
-        if (effectiveQuestions.isNotEmpty() && !allQuestionsBlank) {
+        if (effectiveQuestions.isNotEmpty()) {
             renderChaoXingQuestions(effectiveQuestions)
         } else {
             binding.llChaoXingQuestions.visibility = View.GONE
             binding.tvRequirementDesc.visibility = View.VISIBLE
-            if (rawHtml.isNotBlank()) {
-                val cleanedDesc = TronClassHtmlHelper.cleanHtmlForDarkTheme(rawHtml)
+            if (cleanedRawHtml.isNotBlank()) {
+                val cleanedDesc = TronClassHtmlHelper.cleanHtmlForDarkTheme(cleanedRawHtml)
                 val descSpanned = HtmlCompat.fromHtml(cleanedDesc, HtmlCompat.FROM_HTML_MODE_LEGACY)
-                binding.tvRequirementDesc.text = if (descSpanned.isNotBlank()) descSpanned.trim() else detail.cleanContent
+                val cleanFallback = if (TronClassHtmlHelper.isChaoXingNoiseText(detail.cleanContent)) "" else detail.cleanContent.orEmpty()
+                binding.tvRequirementDesc.text = when {
+                    descSpanned.isNotBlank() -> descSpanned.trim()
+                    cleanFallback.isNotBlank() -> cleanFallback
+                    else -> "教师未提供文字说明"
+                }
             } else {
                 binding.tvRequirementDesc.text = "教师未提供文字说明"
             }
         }
 
         // Images in requirement
-        val imageUrls = TronClassHtmlHelper.extractImageUrls(rawHtml)
+        val imageUrls = TronClassHtmlHelper.extractImageUrls(cleanedRawHtml)
         binding.llRequirementImages.removeAllViews()
         if (imageUrls.isNotEmpty()) {
             binding.llRequirementImages.visibility = View.VISIBLE
@@ -1029,12 +1063,15 @@ class TronClassHomeworkFragment : Fragment() {
                 binding.llStudentUploads.addView(emptyTv)
             }
             binding.btnToggleResubmit.visibility = View.VISIBLE
+            binding.btnRetractSubmission.visibility = View.GONE
+            binding.btnToggleResubmit.text = if (isResubmitMode) "收起重新提交面板" else "重新提交 / 补充附件"
             binding.cardSubmitAction.visibility = if (isResubmitMode) View.VISIBLE else View.GONE
             binding.tvSubmitHeader.text = "重新提交作业"
             binding.btnSubmitHomework.text = "重新提交至超星"
         } else {
             binding.cardSubmissionRecord.visibility = View.GONE
             binding.btnToggleResubmit.visibility = View.GONE
+            binding.btnRetractSubmission.visibility = View.GONE
             binding.cardSubmitAction.visibility = View.VISIBLE
             binding.tvSubmitHeader.text = "提交作业与附件"
             binding.btnSubmitHomework.text = "确认提交至超星"
@@ -1258,6 +1295,75 @@ class TronClassHomeworkFragment : Fragment() {
                 val err = submitRes.exceptionOrNull()?.message ?: "作业提交失败"
                 MaterialAlertDialogBuilder(context)
                     .setTitle("作业提交未完成")
+                    .setMessage(err)
+                    .setPositiveButton("确定", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun confirmAndRetractSubmission() {
+        val context = context ?: return
+        val sub = submissionDetail ?: return
+        if (!sub.canRetractSubmission()) {
+            Toast.makeText(context, "当前作业状态不支持撤回", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val serverHintDisallowed = sub.isServerRetractDisallowed() ||
+            activityDetail?.allowRetract == false ||
+            activityDetail?.data?.allowRetract == false
+        val baseMsg = "撤回后本次提交将退回为未提交状态，您可以在截止前重新编辑或更换附件后再次提交。"
+        val dialogMsg = if (serverHintDisallowed) {
+            "$baseMsg\n\n提示：服务器标记该作业可能未开启允许撤回，仍将为您向服务器尝试发起撤回请求。"
+        } else {
+            baseMsg
+        }
+
+        MaterialAlertDialogBuilder(context)
+            .setTitle("确认撤回已提交作业？")
+            .setMessage(dialogMsg)
+            .setPositiveButton("确认撤回") { _, _ ->
+                executeRetractSubmission(sub.id, sub.comment)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun executeRetractSubmission(submissionId: Long?, previousComment: String?) {
+        val b = _binding ?: return
+        b.btnRetractSubmission.isEnabled = false
+        b.btnToggleResubmit.isEnabled = false
+        b.btnRetractSubmission.text = "撤回中..."
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = client.retractHomework(activityId = activityId, submissionId = submissionId)
+            val activeBinding = _binding ?: return@launch
+            activeBinding.btnRetractSubmission.isEnabled = true
+            activeBinding.btnToggleResubmit.isEnabled = true
+            activeBinding.btnRetractSubmission.text = "撤回提交"
+
+            val activeContext = context ?: return@launch
+            if (res.isSuccess) {
+                if (activeBinding.etSubmissionComment.text.isNullOrBlank() && !previousComment.isNullOrBlank()) {
+                    val cleanPrev = HtmlCompat.fromHtml(
+                        previousComment.replace("\r\n", "<br/>").replace("\n", "<br/>"),
+                        HtmlCompat.FROM_HTML_MODE_LEGACY
+                    ).toString().trim()
+                    if (cleanPrev.isNotBlank()) {
+                        activeBinding.etSubmissionComment.setText(cleanPrev)
+                        activeBinding.etSubmissionComment.setSelection(cleanPrev.length)
+                    }
+                }
+                submissionDetail = null
+                isResubmitMode = false
+                Toast.makeText(activeContext, "已撤回作业提交，可重新编辑并提交", Toast.LENGTH_SHORT).show()
+                renderUi()
+                loadData(forceRefresh = true)
+            } else {
+                val err = res.exceptionOrNull()?.message ?: "撤回作业失败"
+                MaterialAlertDialogBuilder(activeContext)
+                    .setTitle("撤回未完成")
                     .setMessage(err)
                     .setPositiveButton("确定", null)
                     .show()

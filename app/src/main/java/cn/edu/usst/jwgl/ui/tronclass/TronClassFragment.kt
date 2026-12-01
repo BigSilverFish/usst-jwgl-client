@@ -232,7 +232,9 @@ class TronClassFragment : Fragment() {
         checkAndRefreshHeaderSpacing()
         if (isDualPlatformMode) {
             val account = AuthPreferences.currentStudentId(requireContext())
-            val cached = cn.edu.usst.jwgl.data.local.ChaoXingPreferences(requireContext()).getCachedTodos(account)
+            val cxPrefs = cn.edu.usst.jwgl.data.local.ChaoXingPreferences(requireContext())
+            val cxCourses = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(account) }
+            val cached = ChaoXingClient.enrichTodoCourseNames(cxPrefs.getCachedTodos(account), cxCourses)
                 .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
             if (cached.isNotEmpty()) {
                 val uTodos = mutableListOf<UnifiedTodo>()
@@ -250,7 +252,9 @@ class TronClassFragment : Fragment() {
         super.onResume()
         if (isDualPlatformMode) {
             val account = AuthPreferences.currentStudentId(requireContext())
-            val cached = cn.edu.usst.jwgl.data.local.ChaoXingPreferences(requireContext()).getCachedTodos(account)
+            val cxPrefs = cn.edu.usst.jwgl.data.local.ChaoXingPreferences(requireContext())
+            val cxCourses = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(account) }
+            val cached = ChaoXingClient.enrichTodoCourseNames(cxPrefs.getCachedTodos(account), cxCourses)
                 .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
             if (cached.isNotEmpty()) {
                 val uTodos = mutableListOf<UnifiedTodo>()
@@ -991,8 +995,11 @@ class TronClassFragment : Fragment() {
                 val cachedTcCourses = cacheMgr.getCachedCourses(requestAccount)
                 val cachedTcBulletins = cacheMgr.getCachedHomeBulletins(requestAccount)
 
-                val cachedCxTodos = cxPrefs.getCachedTodos(requestAccount)
                 val cachedCxCourses = cxPrefs.getCachedCourses(requestAccount)
+                val cachedCxTodos = ChaoXingClient.enrichTodoCourseNames(
+                    cxPrefs.getCachedTodos(requestAccount),
+                    cachedCxCourses
+                )
                 val cachedCxNotices = cxPrefs.getCachedNotices(requestAccount)
 
                 val rawTodos = mutableListOf<UnifiedTodo>()
@@ -1382,9 +1389,12 @@ class TronClassFragment : Fragment() {
             // 🚀 平滑数据更新：纯畅课模式只载入纯畅课数据；双平台模式则与现有超星数据融合
             if (isDualPlatformMode) {
                 val cxPrefs = ChaoXingPreferences(ctx)
-                val currentCxTodos = cxPrefs.getCachedTodos(requestAccount)
-                val currentCxNotices = cxPrefs.getCachedNotices(requestAccount)
                 val currentCxCourses = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(requestAccount) }
+                val currentCxTodos = ChaoXingClient.enrichTodoCourseNames(
+                    cxPrefs.getCachedTodos(requestAccount),
+                    currentCxCourses
+                )
+                val currentCxNotices = cxPrefs.getCachedNotices(requestAccount)
 
                 val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                 val interTodos = mutableListOf<UnifiedTodo>()
@@ -1492,8 +1502,11 @@ class TronClassFragment : Fragment() {
                         cxPrefs.getCachedNotices(cxAccount)
                     }
 
-                    val activeMergedCxTodos = UnifiedTodo.deduplicateTodos(cxTodos)
-                        .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
+                    val activeMergedCxTodos = ChaoXingClient.enrichTodoCourseNames(
+                        UnifiedTodo.deduplicateTodos(cxTodos)
+                            .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted },
+                        cxCourses
+                    )
                     cxPrefs.saveCachedTodos(activeMergedCxTodos, cxAccount)
 
                     val riskErr = listOf(cxCoursesRes, cxTodosRes, cxNoticesRes)
@@ -1575,7 +1588,10 @@ class TronClassFragment : Fragment() {
                             manualBindings = manualBindings,
                             unboundPairs = unboundPairs
                         )
-                        val cachedCxTodos = cxPrefs.getCachedTodos(requestAccount)
+                        val cachedCxTodos = ChaoXingClient.enrichTodoCourseNames(
+                            cxPrefs.getCachedTodos(requestAccount),
+                            cachedCxList
+                        )
                         val rawTcTodos = if (todosRes.isSuccess) todosRes.getOrDefault(emptyList()) else cacheMgr.getCachedTodos(requestAccount)
                         val rawUTodos = mutableListOf<UnifiedTodo>()
                         rawUTodos.addAll(rawTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) })

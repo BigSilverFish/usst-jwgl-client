@@ -560,6 +560,9 @@ data class TronClassActivityItem(
     @SerializedName("data")
     val data: ActivityDetailData? = null,
 
+    @SerializedName("allow_retract")
+    val allowRetract: Boolean? = null,
+
     var completeness: String? = null,
     var extraChaoXingChapter: ChaoXingChapter? = null,
     var extraChaoXingCourse: ChaoXingCourse? = null
@@ -592,6 +595,9 @@ data class TronClassActivityItem(
 
         @SerializedName("allow_download")
         val allowDownload: Boolean = true,
+
+        @SerializedName("allow_retract")
+        val allowRetract: Boolean? = null,
 
         @SerializedName("url")
         val url: String? = null
@@ -787,6 +793,18 @@ data class TronClassSubmission(
     @SerializedName("marked_submitted")
     val markedSubmitted: Boolean = false,
 
+    @SerializedName("is_draft")
+    val isDraft: Boolean = false,
+
+    @SerializedName("is_retracted")
+    val isRetracted: Boolean = false,
+
+    @SerializedName("status")
+    val status: String? = null,
+
+    @SerializedName("can_retract")
+    val canRetract: Boolean? = null,
+
     @SerializedName("is_latest_version")
     val isLatestVersion: Boolean = true,
 
@@ -796,8 +814,20 @@ data class TronClassSubmission(
     @SerializedName("submission_correct")
     val submissionCorrect: TronClassSubmissionCorrect? = null
 ) : Serializable {
-    fun isSubmitted(): Boolean = !submittedAt.isNullOrBlank() || markedSubmitted || id != null
+    fun isRetractedOrDraft(): Boolean {
+        val normalizedStatus = status?.trim()?.lowercase(Locale.ROOT)
+        return isDraft || isRetracted ||
+            normalizedStatus in setOf("draft", "retracted", "unsubmitted", "not_submitted")
+    }
+
+    fun isSubmitted(): Boolean {
+        if (isRetractedOrDraft()) return false
+        return !submittedAt.isNullOrBlank() || markedSubmitted || (id != null && id > 0L)
+    }
+
     fun isGraded(): Boolean = score != null || finalScore != null
+    fun isServerRetractDisallowed(): Boolean = canRetract == false
+    fun canRetractSubmission(): Boolean = isSubmitted() && !isGraded()
     fun getEffectiveScore(): Double? = score ?: finalScore
     fun getDisplayScore(): String? {
         val s = getEffectiveScore() ?: return null

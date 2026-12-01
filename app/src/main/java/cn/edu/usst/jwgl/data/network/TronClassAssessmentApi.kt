@@ -12,7 +12,9 @@ import cn.edu.usst.jwgl.data.network.TronClassClient.Companion.OAUTH_REDIRECT_UR
 import cn.edu.usst.jwgl.util.AppAuthExpiredException
 import cn.edu.usst.jwgl.util.AppNetworkException
 import cn.edu.usst.jwgl.util.CoordinateUtils
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,101 @@ internal class TronClassAssessmentApi(
 ) {
     companion object {
         private const val TAG = "TronClassAssessmentApi"
+
+        internal fun buildUploadInitPayload(
+            fileName: String,
+            fileSize: Long,
+            parentType: String = "activity"
+        ): JsonObject {
+            return JsonObject().apply {
+                addProperty("name", fileName)
+                addProperty("size", fileSize)
+                addProperty("parent_type", parentType)
+                addProperty("parent_id", 0L)
+                addProperty("is_scorm", false)
+                addProperty("is_wmpkg", false)
+                addProperty("source", "")
+                addProperty("embed_material_type", "")
+            }
+        }
+
+        internal fun buildHomeworkSubmitPayload(
+            comment: String,
+            uploads: List<TronClassUpload>,
+            isDraft: Boolean = false,
+            submissionId: Long? = null
+        ): JsonObject {
+            return JsonObject().apply {
+                addProperty("comment", comment)
+                addProperty("is_draft", isDraft)
+                add("slides", JsonArray())
+                val upArr = JsonArray()
+                uploads.map { it.id }
+                    .filter { it > 0L }
+                    .distinct()
+                    .forEach { upArr.add(it) }
+                add("uploads", upArr)
+                if (submissionId != null && submissionId > 0L) {
+                    addProperty("submission_id", submissionId)
+                }
+            }
+        }
+
+        internal fun buildRetractEndpoints(
+            baseUrl: String,
+            activityId: Long,
+            submissionId: Long?
+        ): List<Pair<String, String>> {
+            val cleanBase = baseUrl.trimEnd('/')
+            val candidates = mutableListOf<Pair<String, String>>()
+            if (submissionId != null && submissionId > 0L) {
+                candidates.add("PUT" to "$cleanBase/api/submissions/$submissionId/retract")
+                candidates.add("PUT" to "$cleanBase/api/course/activities/$activityId/submissions/$submissionId/retract")
+            }
+            candidates.add("PUT" to "$cleanBase/api/course/activities/$activityId/submissions?retract=true")
+            if (submissionId != null && submissionId > 0L) {
+                candidates.add("DELETE" to "$cleanBase/api/course/activities/$activityId/submissions/$submissionId")
+            }
+            return candidates
+        }
+
+        internal fun formatSubmitErrorMessage(code: Int, rawBody: String): String =
+            formatApiErrorMessage("提交作业失败", code, rawBody)
+
+        internal fun formatApiErrorMessage(actionName: String, code: Int, rawBody: String): String {
+            val trimmed = rawBody.trim()
+            if (trimmed.isBlank()) {
+                return "$actionName: 服务器返回空响应 (HTTP $code)"
+            }
+            if (trimmed.startsWith("<!doctype", ignoreCase = true) ||
+                trimmed.startsWith("<html", ignoreCase = true) ||
+                trimmed.contains("<head", ignoreCase = true) ||
+                trimmed.contains("<body", ignoreCase = true)
+            ) {
+                return "$actionName：服务器返回异常 (HTTP $code)"
+            }
+            val parsedMsg = try {
+                val el = JsonParser.parseString(trimmed)
+                if (el.isJsonObject) {
+                    val obj = el.asJsonObject
+                    listOf("message", "msg", "error", "detail").firstNotNullOfOrNull { key ->
+                        val v = obj.get(key)
+                        if (v != null && v.isJsonPrimitive) v.asString.trim().takeIf { it.isNotBlank() } else null
+                    } ?: obj.get("errors")?.let { errEl ->
+                        if (errEl.isJsonArray && errEl.asJsonArray.size() > 0) errEl.asJsonArray.toString()
+                        else if (errEl.isJsonObject && errEl.asJsonObject.size() > 0) errEl.asJsonObject.toString()
+                        else null
+                    }
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+            val detail = (parsedMsg ?: trimmed).replace(Regex("""\s+"""), " ").trim()
+            val clipped = if (detail.length > 200) detail.substring(0, 200) + "..." else detail
+            return "$actionName (HTTP $code): $clipped"
+        }
     }
 
     private val context get() = executor.context
@@ -174,11 +271,7 @@ suspend fun fetchSubmissionDetail(
 
             // Step 1: POST /api/uploads
             val initUrl = "$BASE_URL/api/uploads"
-            val initPayload = JSONObject().apply {
-                put("name", fileName)
-                put("size", file.length())
-                put("parent_type", parentType)
-            }
+            val initPayload = buildUploadInitPayload(fileName, file.length(), parentType)
             val initReq = Request.Builder()
                 .url(initUrl)
                 .post(initPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -279,45 +372,41 @@ suspend fun fetchSubmissionDetail(
             if (isResubmit) {
                 // 1. 若为重新提交，先自动执行撤回 (retract)，使作业恢复至可提交状态
                 val retractUrl = "$BASE_URL/api/course/activities/$activityId/submissions?retract=true"
-                val retractPayload = JSONObject().apply {
-                    put("comment", comment)
-                    put("is_draft", false)
-                    val upArr = org.json.JSONArray()
-                    for (u in uploads) {
-                        val item = JSONObject().apply {
-                            put("id", u.id)
-                            put("name", u.name)
-                        }
-                        upArr.put(item)
-                    }
-                    put("uploads", upArr)
-                    if (submissionId != null && submissionId > 0) {
-                        put("submission_id", submissionId)
-                    }
-                }
+                val retractPayload = buildHomeworkSubmitPayload(
+                    comment = comment,
+                    uploads = uploads,
+                    isDraft = false,
+                    submissionId = submissionId
+                )
                 val retractReq = Request.Builder()
                     .url(retractUrl)
                     .put(retractPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
                 val retractResp = executeRequest(retractReq)
-                Log.d(TAG, "submitHomework retract response code: ${retractResp.code}")
+                val retractCode = retractResp.code
+                val retractSuccess = retractResp.isSuccessful
+                retractResp.close()
+                Log.d(TAG, "submitHomework retract response code: $retractCode")
+
+                if (!retractSuccess && retractCode in listOf(404, 405) && submissionId != null && submissionId > 0L) {
+                    val altRetractUrl = "$BASE_URL/api/submissions/$submissionId/retract"
+                    val altReq = Request.Builder()
+                        .url(altRetractUrl)
+                        .put("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    executeRequest(altReq).use { altResp ->
+                        Log.d(TAG, "submitHomework alt retract response code: ${altResp.code}")
+                    }
+                }
             }
 
             // 2. 发起正式提交 (POST /api/course/activities/{activityId}/submissions)
             val submitUrl = "$BASE_URL/api/course/activities/$activityId/submissions"
-            val payload = JSONObject().apply {
-                put("comment", comment)
-                put("is_draft", false)
-                val upArr = org.json.JSONArray()
-                for (u in uploads) {
-                    val item = JSONObject().apply {
-                        put("id", u.id)
-                        put("name", u.name)
-                    }
-                    upArr.put(item)
-                }
-                put("uploads", upArr)
-            }
+            val payload = buildHomeworkSubmitPayload(
+                comment = comment,
+                uploads = uploads,
+                isDraft = false
+            )
 
             val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder().url(submitUrl).post(reqBody).build()
@@ -333,10 +422,65 @@ suspend fun fetchSubmissionDetail(
                 if (allowRetry && code == 401 && refreshSession().isSuccess) {
                     return@withContext submitHomework(activityId, comment, uploads, false, submissionId, allowRetry = false)
                 }
-                Result.failure(Exception("提交作业失败: HTTP $code $body"))
+                Result.failure(Exception(formatSubmitErrorMessage(code, body)))
             }
         } catch (e: Exception) {
             Log.e(TAG, "submitHomework error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 19. 撤回已提交作业（退回草稿/未提交状态）
+     */
+    suspend fun retractHomework(
+        activityId: Long,
+        submissionId: Long? = null,
+        allowRetry: Boolean = true
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val candidates = buildRetractEndpoints(BASE_URL, activityId, submissionId)
+            var lastCode = 0
+            var lastBody = ""
+
+            for ((method, url) in candidates) {
+                val reqBuilder = Request.Builder().url(url)
+                if (method == "DELETE") {
+                    reqBuilder.delete()
+                } else {
+                    val jsonBody = if (url.contains("retract=true") && submissionId != null && submissionId > 0L) {
+                        JsonObject().apply { addProperty("submission_id", submissionId) }.toString()
+                    } else {
+                        "{}"
+                    }
+                    reqBuilder.put(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                }
+
+                val resp = executeRequest(reqBuilder.build())
+                val code = resp.code
+                val body = resp.body?.string() ?: ""
+                resp.close()
+
+                Log.d(TAG, "retractHomework [$method $url] -> HTTP $code")
+
+                when {
+                    code in listOf(200, 201, 204) -> return@withContext Result.success(true)
+                    code == 401 && allowRetry && refreshSession().isSuccess -> {
+                        return@withContext retractHomework(activityId, submissionId, allowRetry = false)
+                    }
+                    code in listOf(404, 405) -> {
+                        lastCode = code
+                        lastBody = body
+                    }
+                    else -> {
+                        return@withContext Result.failure(Exception(formatApiErrorMessage("撤回作业失败", code, body)))
+                    }
+                }
+            }
+
+            Result.failure(Exception(formatApiErrorMessage("撤回作业失败", lastCode, lastBody)))
+        } catch (e: Exception) {
+            Log.e(TAG, "retractHomework error", e)
             Result.failure(e)
         }
     }

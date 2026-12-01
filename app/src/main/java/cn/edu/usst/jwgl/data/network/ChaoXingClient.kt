@@ -59,6 +59,87 @@ class ChaoXingClient(private val context: Context) {
     companion object {
         private const val TAG = "ChaoXingClient"
         private const val MAX_DDL_PROBE_COUNT = 3
+
+        fun resolveTodoCourseName(
+            rawHtmlCourseName: String,
+            courseId: String,
+            classId: String?,
+            courses: List<ChaoXingCourse>
+        ): String {
+            val cleanCourseId = courseId.trim()
+            val cleanClassId = classId?.trim().orEmpty()
+            if (cleanCourseId.isNotBlank() && cleanCourseId != "0") {
+                val exactMatch = if (cleanClassId.isNotBlank()) {
+                    courses.firstOrNull {
+                        it.courseId.trim() == cleanCourseId &&
+                            it.classId.trim() == cleanClassId &&
+                            it.courseName.isNotBlank()
+                    }
+                } else {
+                    null
+                } ?: courses.firstOrNull {
+                    it.courseId.trim() == cleanCourseId && it.courseName.isNotBlank()
+                }
+                if (exactMatch != null) {
+                    return exactMatch.courseName.trim()
+                }
+            }
+
+            val raw = rawHtmlCourseName.trim()
+            val wasTruncated = raw.contains("...") || raw.contains("…")
+            val base = raw
+                .replace("《", "")
+                .replace("》", "")
+                .replace("...", "")
+                .replace("…", "")
+                .replace(Regex("""^\(.*?\)"""), "")
+                .trim()
+
+            if (base.length >= 2) {
+                val exactByName = courses.firstOrNull {
+                    it.courseName.trim().equals(base, ignoreCase = true)
+                }
+                if (exactByName != null) {
+                    return exactByName.courseName.trim()
+                }
+                val prefixMatches = courses
+                    .map { it.courseName.trim() }
+                    .filter { it.isNotBlank() && it.length > base.length && it.startsWith(base, ignoreCase = true) }
+                    .distinct()
+                if (prefixMatches.size == 1 || (wasTruncated && prefixMatches.isNotEmpty())) {
+                    return prefixMatches.first()
+                }
+            }
+
+            if (base.isBlank()) return "超星课程"
+            return if (wasTruncated) "$base…" else base
+        }
+
+        fun enrichTodoCourseNames(
+            todos: List<UnifiedTodo>,
+            courses: List<ChaoXingCourse>
+        ): List<UnifiedTodo> {
+            if (courses.isEmpty()) return todos
+            return todos.map { todo ->
+                if (todo.platform != LearningPlatform.CHAOXING) return@map todo
+                val currentName = todo.courseName.ifBlank { todo.cleanCourseName }
+                val resolved = resolveTodoCourseName(
+                    rawHtmlCourseName = currentName,
+                    courseId = todo.originalCourseId,
+                    classId = todo.originalClassId,
+                    courses = courses
+                )
+                if (resolved.isNotBlank() &&
+                    resolved != "超星课程" &&
+                    (resolved != todo.cleanCourseName || resolved != todo.courseName)
+                ) {
+                    todo.copy(courseName = resolved, cleanCourseName = resolved)
+                } else {
+                    todo
+                }
+            }
+        }
+
         private val sessionRequests = SharedRequest<Result<Boolean>>(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
         )
@@ -817,6 +898,7 @@ class ChaoXingClient(private val context: Context) {
                     return@withContext Result.failure(Exception("超星待办页面未确认成功或格式无法识别，已保留原缓存"))
                 }
                 var recognizedItems = 0
+                val cachedCourses = prefs.getCachedCourses(account)
 
                 for (el in items) {
                     var title = el.select("div[role='option'] > p, p.title, .title, .item-title, h3").firstOrNull()?.text()?.trim().orEmpty()
@@ -832,26 +914,33 @@ class ChaoXingClient(private val context: Context) {
                     if (title.isBlank()) continue
                     recognizedItems++
 
-                    var courseName = el.select(".course-name, .course, span.course-name").text().trim()
+                    val dataUrl = el.attr("data").ifBlank { el.select("a").attr("href") }.replace("&amp;", "&")
+                    val workId = Regex("""(?:workId|workid|taskrefId)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1)
+                        ?: Regex("""[0-9]+""").find(el.attr("id"))?.value
+                        ?: System.currentTimeMillis().toString()
+                    val courseId = Regex("""(?:courseId|courseid)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1) ?: "0"
+                    val classId = Regex("""(?:classId|clazzId|clazzid)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1)
+
+                    var courseName = el.select(".course-name, .course, span.course-name").firstOrNull()?.let { node ->
+                        node.attr("title").trim().ifBlank { node.text().trim() }
+                    }.orEmpty()
                     if (courseName.isBlank()) {
                         val spans = el.select("div[role='option'] > span, span")
                         for (sp in spans) {
-                            val txt = sp.text().trim()
-                            if (txt.startsWith("《") || txt.endsWith("》")) {
+                            val titleAttr = sp.attr("title").trim()
+                            val txt = titleAttr.ifBlank { sp.text().trim() }
+                            if (txt.startsWith("《") || txt.endsWith("》") || titleAttr.isNotBlank()) {
                                 courseName = txt
                                 break
                             }
                         }
                     }
-                    val cleanCourse = courseName
-                        .replace("《", "")
-                        .replace("》", "")
-                        .replace("...", "")
-                        .replace("…", "")
-                        .replace(Regex("""^\(.*?\)"""), "")
-                        .trim()
-                    if (courseName.isBlank()) courseName = "超星课程"
-                    val finalCourseName = cleanCourse.ifBlank { "超星课程" }
+                    val finalCourseName = resolveTodoCourseName(
+                        rawHtmlCourseName = courseName,
+                        courseId = courseId,
+                        classId = classId,
+                        courses = cachedCourses
+                    )
 
                     var timeStr = el.select(".time, .end-time, .status-time, span.time").text().trim()
                     if (timeStr.isBlank()) {
@@ -876,13 +965,6 @@ class ChaoXingClient(private val context: Context) {
 
                     // 核心过滤：过滤掉已过期的作业，不进入待办
                     if (isItemLocked) continue
-
-                    val dataUrl = el.attr("data").ifBlank { el.select("a").attr("href") }.replace("&amp;", "&")
-                    val workId = Regex("""(?:workId|workid|taskrefId)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1)
-                        ?: Regex("""[0-9]+""").find(el.attr("id"))?.value
-                        ?: System.currentTimeMillis().toString()
-                    val courseId = Regex("""(?:courseId|courseid)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1) ?: "0"
-                    val classId = Regex("""(?:classId|clazzId|clazzid)=([0-9]+)""").find(dataUrl)?.groupValues?.get(1)
 
                     if (ddlMillis == null) {
                         val cacheMgr = cn.edu.usst.jwgl.data.local.TronClassDataCacheManager.getInstance(context)
