@@ -102,6 +102,11 @@
 
 ## 📝 版本更新历史 (Changelog)
 
+### v1.3.3 (2026-12-02)
+- **作业撤回与学习通解析优化**：一网畅学作业新增撤回提交与草稿/撤回状态识别；优化超星学习通待办课程名匹配还原（解决省略号截断问题），并过滤题干与 HTML 中的网页端控件图标及识别噪点，避免误渲染为题目附图。
+- **冷启动同步与更新体验升级**：将校历调休提醒与可选扩展模块更新探测统一调整为每次冷启动并发探测一次（不再受每日首次同步限制）；支持可选扩展模块的远程版本检查与 SHA-256 校验直链下载安装。
+- **稳定性与细节修复**：修复平板横屏模式下成绩页递归获取 Context 导致的崩溃，修复雷达签到弹窗定位模式监听丢失问题，并完善设置项与单元测试覆盖。
+
 ### v1.3.2 (2026-11-28)
 - **设置页重构**：重构「我的与设置」为分组卡片式列表，支持个人档案折叠展开与平板双栏自适应，精简设置与提示文案。
 - **课件自定义存储与多媒体增强**：新增课件/附件存储管理（支持系统下载目录、应用私有目录与自定义 SAF 文件夹及按课程归档）；完善超星附件原生下载与类型识别，视频播放器支持备用线路切换与下载到本地，内置 PDF 阅读器新增保存至下载目录与规范分享命名。
@@ -147,11 +152,11 @@
 
 ## 📥 下载与安装
 
-- **GitHub Releases**：[v1.3.2 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.3.2)
-- **APK 直链**：[app-release.apk (v1.3.2)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.3.2/app-release.apk)
+- **GitHub Releases**：[v1.3.3 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.3.3)
+- **APK 直链**：[app-release.apk (v1.3.3)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.3.3/app-release.apk)
 - **系统要求**：Android 7.0 (API 24) 及以上，`arm64-v8a` 设备。
 
-> **升级提示**：如从 `v1.2.2` 或更早版本升级，建议更新至最新 `v1.3.2` 安装包，已修复跨版本缓存兼容与冷启动学期定位问题。
+> **升级提示**：如从 `v1.2.2` 或更早版本升级，建议更新至最新 `v1.3.3` 安装包，已修复跨版本缓存兼容与冷启动学期定位问题。
 
 ---
 
