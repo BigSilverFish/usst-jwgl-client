@@ -3,8 +3,11 @@ package cn.edu.usst.jwgl.util
 import cn.edu.usst.jwgl.data.model.DateRange
 import cn.edu.usst.jwgl.data.model.AppConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
+import cn.edu.usst.jwgl.data.model.DevpackConfig
+import cn.edu.usst.jwgl.data.model.DevpackVersionInfo
 import cn.edu.usst.jwgl.data.model.ScheduleAdjustment
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,5 +102,42 @@ class RemoteConfigManagerTest {
         assertTrue(RemoteConfigManager.isUpdateAvailable(4))
         assertFalse(RemoteConfigManager.isUpdateAvailable(5))
         assertFalse(RemoteConfigManager.isUpdateAvailable(6))
+    }
+
+    @Test
+    fun testDevpackConfigParsingAndUpdateCheck() {
+        val json = """
+            {
+              "devpack_version": {
+                "version_code": 2,
+                "version_name": "1.0.1",
+                "dev_api_version": 1,
+                "min_host_version_code": 10,
+                "release_date": "2026-12-01",
+                "release_notes": "Bug fixes",
+                "download_url": "https://example.com/addon/releases/tag/v1.0.1",
+                "apk_url": "https://mirror.example.com/addon/releases/download/v1.0.1/dev-addon-release.apk",
+                "sha256": "abc123",
+                "force_update": false
+              }
+            }
+        """.trimIndent()
+        val parsed = Gson().fromJson(json, DevpackConfig::class.java)
+        val devpackField = RemoteConfigManager::class.java.getDeclaredField("cachedDevpackConfig")
+        devpackField.isAccessible = true
+        devpackField.set(RemoteConfigManager, parsed)
+
+        assertEquals(
+            "https://mirror.example.com/addon/releases/download/v1.0.1/dev-addon-release.apk",
+            parsed.devpackVersion.getDirectApkUrl()
+        )
+
+        assertTrue(RemoteConfigManager.isDevpackCompatible(parsed.devpackVersion, hostVersionCode = 13, hostApiVersion = 1))
+        assertFalse(RemoteConfigManager.isDevpackCompatible(parsed.devpackVersion, hostVersionCode = 9, hostApiVersion = 1))
+        assertFalse(RemoteConfigManager.isDevpackCompatible(parsed.devpackVersion, hostVersionCode = 13, hostApiVersion = 2))
+
+        assertTrue(RemoteConfigManager.isDevpackUpdateAvailable(installedVersionCode = 1L, hostVersionCode = 13, isInstalled = true, hostApiVersion = 1))
+        assertFalse(RemoteConfigManager.isDevpackUpdateAvailable(installedVersionCode = 2L, hostVersionCode = 13, isInstalled = true, hostApiVersion = 1))
+        assertFalse(RemoteConfigManager.isDevpackUpdateAvailable(installedVersionCode = 1L, hostVersionCode = 13, isInstalled = false, hostApiVersion = 1))
     }
 }

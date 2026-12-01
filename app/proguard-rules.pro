@@ -49,6 +49,7 @@
 -keep class kotlin.Triple { *; }
 -keep class kotlin.Result { *; }
 -keep class kotlin.Result$Failure { *; }
+-keep class kotlin.ResultKt { *; }
 -keep class kotlin.Function { *; }
 -keep class kotlin.jvm.functions.** { *; }
 -keep class kotlin.jvm.internal.FunctionBase { *; }

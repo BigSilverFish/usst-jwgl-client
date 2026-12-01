@@ -5,7 +5,10 @@ import android.content.SharedPreferences
 import android.util.Log
 import cn.edu.usst.jwgl.data.model.AppConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
+import cn.edu.usst.jwgl.data.model.DevpackConfig
+import cn.edu.usst.jwgl.data.model.DevpackVersionInfo
 import cn.edu.usst.jwgl.data.model.SemesterRemoteConfig
+import cn.edu.usst.jwgl.devapi.DevApiConstants
 import cn.edu.usst.jwgl.util.SemesterHelper
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +22,7 @@ object RemoteConfigManager {
     private const val TAG = "RemoteConfigManager"
     private const val PREF_NAME = "usst_remote_config"
     private const val KEY_CACHED_JSON = "cached_config_json"
+    private const val KEY_CACHED_DEVPACK_JSON = "cached_devpack_config_json"
     private const val KEY_LAST_SYNC_TIME = "last_sync_time"
     private const val KEY_LAST_DAILY_SYNC_DATE = "last_daily_sync_date"
 
@@ -38,6 +42,7 @@ object RemoteConfigManager {
         .build()
 
     private var cachedConfig: AppConfig = AppConfig()
+    private var cachedDevpackConfig: DevpackConfig = DevpackConfig()
     private var isInitialized = false
 
     fun init(context: Context) {
@@ -55,15 +60,67 @@ object RemoteConfigManager {
         } else {
             cachedConfig = AppConfig()
         }
+        val devpackJson = prefs.getString(KEY_CACHED_DEVPACK_JSON, null)
+        if (!devpackJson.isNullOrEmpty()) {
+            try {
+                cachedDevpackConfig = gson.fromJson(devpackJson, DevpackConfig::class.java) ?: DevpackConfig()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to parse cached devpack config, using default", e)
+                cachedDevpackConfig = DevpackConfig()
+            }
+        } else {
+            cachedDevpackConfig = DevpackConfig()
+        }
         isInitialized = true
     }
 
     suspend fun fetchConfig(context: Context): Result<AppConfig> = withContext(Dispatchers.IO) {
         init(context)
+        val fetchResult = fetchFromMirrors(CONFIG_URLS) { bodyStr ->
+            val newConfig = gson.fromJson(bodyStr, AppConfig::class.java)
+            if (newConfig != null && newConfig.semesters.isNotEmpty()) {
+                cachedConfig = newConfig
+                saveToCache(context, bodyStr)
+                newConfig
+            } else {
+                null
+            }
+        }
+        fetchResult ?: Result.success(cachedConfig)
+    }
+
+    suspend fun fetchDevpackConfig(
+        context: Context,
+        configUrls: List<String>
+    ): Result<DevpackConfig> = withContext(Dispatchers.IO) {
+        init(context)
+        if (configUrls.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("当前扩展包未声明更新配置地址"))
+        }
+        val fetchResult = fetchFromMirrors(configUrls) { bodyStr ->
+            val newConfig = gson.fromJson(bodyStr, DevpackConfig::class.java)
+            if (newConfig != null &&
+                newConfig.devpackVersion.versionCode > 0 &&
+                newConfig.devpackVersion.versionName.isNotBlank()
+            ) {
+                cachedDevpackConfig = newConfig
+                saveDevpackToCache(context, bodyStr)
+                newConfig
+            } else {
+                null
+            }
+        }
+        fetchResult ?: Result.failure(IllegalStateException("无法获取有效的扩展包更新配置"))
+    }
+
+    private fun <T> fetchFromMirrors(
+        urls: List<String>,
+        parseAndCache: (String) -> T?
+    ): Result<T>? {
         var lastError: Exception? = null
         val timestamp = System.currentTimeMillis()
 
-        for (baseUrl in CONFIG_URLS) {
+        for (baseUrl in urls) {
             val urlWithNoCache = if (baseUrl.contains("?")) "$baseUrl&_t=$timestamp" else "$baseUrl?_t=$timestamp"
             try {
                 val request = Request.Builder()
@@ -72,38 +129,35 @@ object RemoteConfigManager {
                     .header("Cache-Control", "no-cache, no-store, must-revalidate")
                     .header("Pragma", "no-cache")
                     .build()
-                val response = httpClient.newCall(request).execute()
-                if (response.isSuccessful) {
-                    val bodyStr = response.body?.string()
-                    if (!bodyStr.isNullOrEmpty()) {
-                        try {
-                            val newConfig = gson.fromJson(bodyStr, AppConfig::class.java)
-                            if (newConfig != null && newConfig.semesters.isNotEmpty()) {
-                                cachedConfig = newConfig
-                                saveToCache(context, bodyStr)
-                                Log.d(TAG, "Successfully fetched and cached remote config from $baseUrl")
-                                return@withContext Result.success(newConfig)
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val bodyStr = response.body?.string()
+                        if (!bodyStr.isNullOrEmpty()) {
+                            try {
+                                val parsed = parseAndCache(bodyStr)
+                                if (parsed != null) {
+                                    Log.d(TAG, "Successfully fetched and cached remote config from $baseUrl")
+                                    return Result.success(parsed)
+                                }
+                            } catch (parseEx: Exception) {
+                                Log.e(TAG, "JSON Syntax error in remote config from $baseUrl: ${parseEx.message}", parseEx)
+                                lastError = parseEx
                             }
-                        } catch (parseEx: Exception) {
-                            Log.e(TAG, "JSON Syntax error in remote config from $baseUrl: ${parseEx.message}", parseEx)
-                            lastError = parseEx
-                            // Continue trying other URLs or fail
                         }
+                    } else {
+                        Log.w(TAG, "HTTP ${response.code} from $baseUrl")
                     }
-                } else {
-                    Log.w(TAG, "HTTP ${response.code} from $baseUrl")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to fetch remote config from $baseUrl: ${e.message}")
                 lastError = e
             }
         }
-        // If all remote URLs fail or parsing failed, return error or fallback
         if (lastError != null) {
             Log.e(TAG, "All remote config sources failed. Last error: ${lastError.message}")
-            return@withContext Result.failure(lastError)
+            return Result.failure(lastError)
         }
-        Result.success(cachedConfig)
+        return null
     }
 
     private fun saveToCache(context: Context, json: String) {
@@ -111,6 +165,13 @@ object RemoteConfigManager {
         prefs.edit()
             .putString(KEY_CACHED_JSON, json)
             .putLong(KEY_LAST_SYNC_TIME, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun saveDevpackToCache(context: Context, json: String) {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_CACHED_DEVPACK_JSON, json)
             .apply()
     }
 
@@ -122,6 +183,31 @@ object RemoteConfigManager {
 
     fun isUpdateAvailable(currentVersionCode: Int): Boolean {
         return cachedConfig.appVersion.versionCode > currentVersionCode
+    }
+
+    fun getLatestDevpackVersion(): DevpackVersionInfo = cachedDevpackConfig.devpackVersion
+
+    fun isDevpackCompatible(
+        versionInfo: DevpackVersionInfo = cachedDevpackConfig.devpackVersion,
+        hostVersionCode: Int,
+        hostApiVersion: Int = DevApiConstants.DEV_API_VERSION
+    ): Boolean {
+        if (versionInfo.versionCode <= 0 || versionInfo.versionName.isBlank()) return false
+        if (versionInfo.devApiVersion != hostApiVersion) return false
+        if (versionInfo.minHostVersionCode > 0 && hostVersionCode < versionInfo.minHostVersionCode) return false
+        return true
+    }
+
+    fun isDevpackUpdateAvailable(
+        installedVersionCode: Long,
+        hostVersionCode: Int,
+        isInstalled: Boolean = true,
+        hostApiVersion: Int = DevApiConstants.DEV_API_VERSION
+    ): Boolean {
+        if (!isInstalled) return false
+        val latest = cachedDevpackConfig.devpackVersion
+        if (!isDevpackCompatible(latest, hostVersionCode, hostApiVersion)) return false
+        return latest.versionCode.toLong() > installedVersionCode
     }
 
     fun getCurrentWeek(cal: Calendar = SemesterHelper.getToday()): Int {

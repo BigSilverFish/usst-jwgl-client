@@ -129,6 +129,10 @@ object DevAddonManager {
         }
     }
 
+    internal fun getInstalledSnapshot(context: Context): DevAddonLoader.PackageSnapshot {
+        return DevAddonLoader.inspectPackageSnapshot(context.applicationContext)
+    }
+
     fun getStatusInfo(context: Context): DevAddonStatusInfo {
         if (!initialized) {
             initialize(context)

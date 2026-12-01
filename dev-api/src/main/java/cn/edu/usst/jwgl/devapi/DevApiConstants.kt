@@ -6,6 +6,7 @@ object DevApiConstants {
 
     const val META_API_VERSION = "cn.edu.usst.jwgl.DEV_API_VERSION"
     const val META_ENTRY_CLASS = "cn.edu.usst.jwgl.DEV_ENTRY_CLASS"
+    const val META_UPDATE_CONFIG_URLS = "cn.edu.usst.jwgl.DEV_UPDATE_CONFIG_URLS"
 
     const val TRONCLASS_BASE_URL = "https://1906.usst.edu.cn"
 

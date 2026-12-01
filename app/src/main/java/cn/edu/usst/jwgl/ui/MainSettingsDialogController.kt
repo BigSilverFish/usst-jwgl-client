@@ -17,6 +17,8 @@ import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.devaddon.DevAddonManager
+import cn.edu.usst.jwgl.devapi.DevAddonStatus
+import cn.edu.usst.jwgl.devapi.DevApiConstants
 import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.DeveloperModeManager
@@ -26,6 +28,8 @@ import cn.edu.usst.jwgl.util.ThemeManager
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -34,6 +38,10 @@ import kotlinx.coroutines.launch
 internal class MainSettingsDialogController(
     private val activity: MainActivity
 ) {
+    companion object {
+        @Volatile
+        private var lastNotifiedAdjustmentKeyInSession: String? = null
+    }
     private val binding get() = activity.binding
     private val db get() = activity.db
     private var currentTable
@@ -295,11 +303,26 @@ internal class MainSettingsDialogController(
         }
 
         isSyncingConfig = true
-        val wasDailySyncPending = RemoteConfigManager.shouldPerformDailySync(activity)
         activity.lifecycleScope.launch {
             try {
-                val result = RemoteConfigManager.fetchConfig(activity)
-                result.onSuccess { config ->
+                val addonSnapshot = DevAddonManager.getInstalledSnapshot(activity)
+                val addonStatusInfo = DevAddonManager.getStatusInfo(activity)
+                val shouldProbeDevpack = addonSnapshot.installed &&
+                    addonSnapshot.updateConfigUrls.isNotEmpty() &&
+                    addonStatusInfo.status != DevAddonStatus.SIGNATURE_MISMATCH
+
+                val (configResult, devpackResult) = coroutineScope {
+                    val configDeferred = async { RemoteConfigManager.fetchConfig(activity) }
+                    val devpackDeferred = if (shouldProbeDevpack) {
+                        async { RemoteConfigManager.fetchDevpackConfig(activity, addonSnapshot.updateConfigUrls) }
+                    } else {
+                        null
+                    }
+                    Pair(configDeferred.await(), devpackDeferred?.await())
+                }
+
+                val configSuccess = configResult.isSuccess
+                configResult.onSuccess { config ->
                     RemoteConfigManager.markDailySyncCompleted(activity)
                     activity.notifyProfileSettingsChanged()
 
@@ -321,31 +344,53 @@ internal class MainSettingsDialogController(
 
                     // Update reminders according to holidays & adjustments
                     CourseReminderManager.scheduleUpcomingReminders(activity)
-
-                    if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)) {
-                        showUpdateDialog(config.appVersion, isManual = isManual)
-                    } else if (isManual) {
-                        Toast.makeText(activity, "当前已是最新版本，校历与调休配置已同步", Toast.LENGTH_SHORT).show()
-                    } else if (wasDailySyncPending) {
-                        // Daily first launch check: if there is an adjustment today, give a friendly reminder
-                        val todayStr = RemoteConfigManager.getTodayDateString()
-                        val todayAdjustments = RemoteConfigManager.getAdjustmentsForDate(todayStr)
-                        if (todayAdjustments.isNotEmpty()) {
-                            val adj = todayAdjustments.first()
-                            val msg = if (adj.type == "HOLIDAY_OFF") "今日【${adj.name}】放假停课" else "今日调休: ${adj.remark}"
-                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
                 }.onFailure { error ->
                     Log.e("MainActivity", "Remote config sync failed", error)
-                    if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
+                }
+
+                val hasAppUpdate = if (configSuccess) {
+                    RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)
+                } else {
+                    RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
                         RemoteConfigManager.getLatestVersion().forceUpdate
-                    ) {
-                        showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = false)
-                    } else if (isManual) {
-                        val msg = if (error is com.google.gson.JsonSyntaxException) "云端配置文件格式错误(JSON语法)" else "同步云端配置失败: ${error.message ?: "请检查网络"}"
+                }
+
+                val devpackFetched = devpackResult?.isSuccess == true
+                val devpackAvailable = shouldProbeDevpack && RemoteConfigManager.isDevpackUpdateAvailable(
+                    installedVersionCode = addonSnapshot.versionCode,
+                    hostVersionCode = BuildConfig.VERSION_CODE,
+                    isInstalled = true
+                )
+                val hasDevpackUpdate = if (devpackFetched) {
+                    devpackAvailable
+                } else {
+                    devpackAvailable && RemoteConfigManager.getLatestDevpackVersion().forceUpdate
+                }
+
+                if (hasAppUpdate) {
+                    showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = isManual)
+                } else if (hasDevpackUpdate) {
+                    UpdateDialogHelper.showDevpackUpdateDialog(
+                        activity = activity,
+                        devpackInfo = RemoteConfigManager.getLatestDevpackVersion(),
+                        forceShow = isManual
+                    )
+                } else if (isManual) {
+                    if (configSuccess) {
+                        Toast.makeText(activity, "当前已是最新版本，校历与调休配置已同步", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val error = configResult.exceptionOrNull()
+                        val msg = if (error is com.google.gson.JsonSyntaxException) {
+                            "云端配置文件格式错误(JSON语法)"
+                        } else {
+                            "同步云端配置失败: ${error?.message ?: "请检查网络"}"
+                        }
                         Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                     }
+                }
+
+                if (!isManual) {
+                    notifyTodayAdjustmentIfNeeded()
                 }
             } finally {
                 isSyncingConfig = false
@@ -353,8 +398,68 @@ internal class MainSettingsDialogController(
         }
     }
 
+    private fun notifyTodayAdjustmentIfNeeded() {
+        val todayStr = RemoteConfigManager.getTodayDateString()
+        val todayAdjustments = RemoteConfigManager.getAdjustmentsForDate(todayStr)
+        if (todayAdjustments.isEmpty()) return
+        val adj = todayAdjustments.first()
+        val msg = if (adj.type == "HOLIDAY_OFF") "今日【${adj.name}】放假停课" else "今日调休: ${adj.remark}"
+        val sessionKey = "$todayStr|$msg"
+        if (lastNotifiedAdjustmentKeyInSession != sessionKey) {
+            lastNotifiedAdjustmentKeyInSession = sessionKey
+            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun showUpdateDialog(versionInfo: AppVersionInfo, isManual: Boolean = false) {
         UpdateDialogHelper.showUpdateDialog(activity, versionInfo, forceShow = isManual)
+    }
+
+    fun checkDevpackUpdateForAction() {
+        if (isSyncingConfig) return
+        isSyncingConfig = true
+        activity.lifecycleScope.launch {
+            try {
+                val statusInfo = DevAddonManager.getStatusInfo(activity)
+                val snapshot = DevAddonManager.getInstalledSnapshot(activity)
+                if (snapshot.updateConfigUrls.isEmpty()) {
+                    Toast.makeText(activity, "当前扩展包未声明更新配置地址", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                RemoteConfigManager.fetchDevpackConfig(activity, snapshot.updateConfigUrls)
+                    .onSuccess { devpackConfig ->
+                        val latest = devpackConfig.devpackVersion
+                        if (!RemoteConfigManager.isDevpackCompatible(latest, BuildConfig.VERSION_CODE)) {
+                            Toast.makeText(
+                                activity,
+                                "暂无匹配当前主程序接口版本 (API v${DevApiConstants.DEV_API_VERSION}) 的扩展包",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@onSuccess
+                        }
+                        val needsReinstallForApi = statusInfo.status == DevAddonStatus.INCOMPATIBLE_API ||
+                            statusInfo.status == DevAddonStatus.LOAD_ERROR
+                        if (!snapshot.installed || needsReinstallForApi || latest.versionCode.toLong() > snapshot.versionCode) {
+                            UpdateDialogHelper.showDevpackUpdateDialog(activity, latest, forceShow = true)
+                        } else {
+                            Toast.makeText(
+                                activity,
+                                "当前扩展包已是最新版本 (v${snapshot.versionName ?: latest.versionName})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    .onFailure { error ->
+                        Toast.makeText(
+                            activity,
+                            "获取扩展包更新失败: ${error.message ?: "请检查网络"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            } finally {
+                isSyncingConfig = false
+            }
+        }
     }
 
     fun MaterialAlertDialogBuilder.safeShow() {

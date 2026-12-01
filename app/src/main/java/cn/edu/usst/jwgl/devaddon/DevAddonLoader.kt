@@ -22,7 +22,8 @@ internal object DevAddonLoader {
         val installed: Boolean,
         val versionName: String? = null,
         val versionCode: Long = 0L,
-        val lastUpdateTime: Long = 0L
+        val lastUpdateTime: Long = 0L,
+        val updateConfigUrls: List<String> = emptyList()
     )
 
     data class LoadResult(
@@ -44,15 +45,26 @@ internal object DevAddonLoader {
         return addonVersion == hostVersion
     }
 
+    internal fun parseUpdateConfigUrls(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(Regex("[\\s,;]+"))
+            .map { it.trim() }
+            .filter { it.startsWith("https://") }
+            .distinct()
+    }
+
     fun inspectPackageSnapshot(context: Context): PackageSnapshot {
         return try {
             val pm = context.packageManager
             val info = getPackageInfoCompat(pm, DevApiConstants.ADDON_PACKAGE_NAME, withSignatures = false)
+            val metaData = info.applicationInfo?.metaData
+            val updateUrls = parseUpdateConfigUrls(metaData?.getString(DevApiConstants.META_UPDATE_CONFIG_URLS))
             PackageSnapshot(
                 installed = true,
                 versionName = info.versionName,
                 versionCode = getVersionCodeCompat(info),
-                lastUpdateTime = info.lastUpdateTime
+                lastUpdateTime = info.lastUpdateTime,
+                updateConfigUrls = updateUrls
             )
         } catch (_: PackageManager.NameNotFoundException) {
             PackageSnapshot(installed = false)

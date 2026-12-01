@@ -710,10 +710,27 @@ class MainActivity : AppCompatActivity() {
                 ApkDownloadHelper.installApk(this, apk)
             }
         }
+        val addonSnapshot = cn.edu.usst.jwgl.devaddon.DevAddonManager.getInstalledSnapshot(this)
+        val addonStatusInfo = cn.edu.usst.jwgl.devaddon.DevAddonManager.getStatusInfo(this)
         if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
             RemoteConfigManager.getLatestVersion().forceUpdate
         ) {
             showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = false)
+        } else if (addonSnapshot.installed &&
+            addonSnapshot.updateConfigUrls.isNotEmpty() &&
+            addonStatusInfo.status != cn.edu.usst.jwgl.devapi.DevAddonStatus.SIGNATURE_MISMATCH &&
+            RemoteConfigManager.isDevpackUpdateAvailable(
+                installedVersionCode = addonSnapshot.versionCode,
+                hostVersionCode = BuildConfig.VERSION_CODE,
+                isInstalled = true
+            ) &&
+            RemoteConfigManager.getLatestDevpackVersion().forceUpdate
+        ) {
+            UpdateDialogHelper.showDevpackUpdateDialog(
+                activity = this,
+                devpackInfo = RemoteConfigManager.getLatestDevpackVersion(),
+                forceShow = false
+            )
         } else if (RemoteConfigManager.shouldPerformDailySync(this)) {
             syncRemoteConfig(isManual = false)
         }
@@ -1945,6 +1962,7 @@ class MainActivity : AppCompatActivity() {
 
     internal fun showAuthorDisclaimerDialog(allowDismiss: Boolean = false) = settingsDialogController.showAuthorDisclaimerDialog(allowDismiss)
     internal fun syncRemoteConfig(isManual: Boolean, force: Boolean = false) = settingsDialogController.syncRemoteConfig(isManual, force)
+    internal fun checkDevpackUpdate() = settingsDialogController.checkDevpackUpdateForAction()
     private fun showUpdateDialog(versionInfo: AppVersionInfo, isManual: Boolean = false) = settingsDialogController.showUpdateDialog(versionInfo, isManual)
 
     // ==========================================

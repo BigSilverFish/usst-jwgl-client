@@ -563,14 +563,11 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             SettingsItemId.DISCLAIMER -> act.showAuthorDisclaimerDialog(allowDismiss = true)
             SettingsItemId.DEV_ADDON_STATUS -> {
                 val addonInfo = cn.edu.usst.jwgl.devaddon.DevAddonManager.getStatusInfo(act)
-                val msg = when (addonInfo.status) {
-                    cn.edu.usst.jwgl.devapi.DevAddonStatus.SIGNATURE_MISMATCH ->
-                        "开发者扩展包与主程序签名不一致，请安装同签名版本"
-                    cn.edu.usst.jwgl.devapi.DevAddonStatus.LOAD_ERROR ->
-                        "加载失败: ${addonInfo.errorMessage ?: "请重启或升级主程序/扩展包"}"
-                    else -> "请下载并安装与当前主程序接口版本匹配的开发者扩展包 APK"
+                if (addonInfo.status == cn.edu.usst.jwgl.devapi.DevAddonStatus.SIGNATURE_MISMATCH) {
+                    Toast.makeText(act, "开发者扩展包与主程序签名不一致，请卸载后安装同签名版本", Toast.LENGTH_LONG).show()
+                } else {
+                    act.checkDevpackUpdate()
                 }
-                Toast.makeText(act, msg, Toast.LENGTH_LONG).show()
             }
             else -> {}
         }

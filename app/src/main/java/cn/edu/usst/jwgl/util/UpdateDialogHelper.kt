@@ -6,13 +6,29 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
+import cn.edu.usst.jwgl.data.model.DevpackVersionInfo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.lang.ref.WeakReference
 
 object UpdateDialogHelper {
 
-    private var dismissedVersionCodeInSession: Int = -1
+    private val dismissedVersionCodesByKey = mutableMapOf<String, Int>()
     private var activeDialogRef: WeakReference<AlertDialog>? = null
+
+    fun showDevpackUpdateDialog(
+        activity: Activity,
+        devpackInfo: DevpackVersionInfo,
+        forceShow: Boolean = false
+    ) {
+        showUpdateDialog(
+            activity = activity,
+            versionInfo = devpackInfo.toAppVersionInfo(),
+            forceShow = forceShow,
+            titlePrefix = "发现开发者扩展包新版本",
+            apkFilePrefix = "usst_jwgl_devpack",
+            downloadTitlePrefix = "正在下载扩展包"
+        )
+    }
 
     /**
      * Shows the version update dialog with a direct APK download option and a release webpage option.
@@ -24,7 +40,10 @@ object UpdateDialogHelper {
     fun showUpdateDialog(
         activity: Activity,
         versionInfo: AppVersionInfo,
-        forceShow: Boolean = false
+        forceShow: Boolean = false,
+        titlePrefix: String = "发现新版本",
+        apkFilePrefix: String = "usst_jwgl",
+        downloadTitlePrefix: String = "正在下载新版本"
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
@@ -35,7 +54,8 @@ object UpdateDialogHelper {
         }
 
         // If the user already tapped "Later" for this version during the current app session, don't nag unless forced
-        if (!forceShow && !versionInfo.forceUpdate && versionInfo.versionCode <= dismissedVersionCodeInSession) {
+        val dismissedVersionCode = dismissedVersionCodesByKey[apkFilePrefix] ?: -1
+        if (!forceShow && !versionInfo.forceUpdate && versionInfo.versionCode <= dismissedVersionCode) {
             return
         }
 
@@ -44,7 +64,7 @@ object UpdateDialogHelper {
         val webReleaseUrl = versionInfo.downloadUrl
 
         val dialogBuilder = MaterialAlertDialogBuilder(activity)
-            .setTitle("发现新版本 v${versionInfo.versionName}")
+            .setTitle("$titlePrefix v${versionInfo.versionName}")
             .setMessage("检测到新版本发布 (发布日期: ${versionInfo.releaseDate})$notes")
             .setPositiveButton("直链直接下载") { _, _ ->
                 if (directApkUrl.isNotBlank()) {
@@ -54,7 +74,14 @@ object UpdateDialogHelper {
                             openWebUrl(activity, webReleaseUrl)
                         }
                     } else {
-                        ApkDownloadHelper.downloadAndInstall(activity, directApkUrl, versionInfo.versionName, versionInfo.sha256)
+                        ApkDownloadHelper.downloadAndInstall(
+                            activity = activity,
+                            downloadUrl = directApkUrl,
+                            versionName = versionInfo.versionName,
+                            expectedSha256 = versionInfo.sha256,
+                            filePrefix = apkFilePrefix,
+                            titlePrefix = downloadTitlePrefix
+                        )
                     }
                 } else if (webReleaseUrl.isNotBlank()) {
                     openWebUrl(activity, webReleaseUrl)
@@ -72,7 +99,7 @@ object UpdateDialogHelper {
 
         if (!versionInfo.forceUpdate) {
             dialogBuilder.setNegativeButton("稍后再说") { dialog, _ ->
-                dismissedVersionCodeInSession = versionInfo.versionCode
+                dismissedVersionCodesByKey[apkFilePrefix] = versionInfo.versionCode
                 dialog.dismiss()
             }
         } else {

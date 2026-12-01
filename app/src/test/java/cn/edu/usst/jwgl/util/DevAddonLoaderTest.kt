@@ -42,4 +42,18 @@ class DevAddonLoaderTest {
         assertFalse(NoOpDevAddonEntry.autoBrushExtension.isAutoBrushAvailable())
         assertFalse(NoOpDevAddonEntry.liveScreenExtension.isLiveScreenAvailable())
     }
+
+    @Test
+    fun `parseUpdateConfigUrls parses distinct https mirrors cleanly`() {
+        val raw = "https://mirror1.example.com/cfg.json, https://mirror2.example.com/cfg.json;\nhttp://insecure.example.com/cfg.json\nhttps://mirror1.example.com/cfg.json"
+        assertEquals(
+            listOf(
+                "https://mirror1.example.com/cfg.json",
+                "https://mirror2.example.com/cfg.json"
+            ),
+            DevAddonLoader.parseUpdateConfigUrls(raw)
+        )
+        assertTrue(DevAddonLoader.parseUpdateConfigUrls(null).isEmpty())
+        assertTrue(DevAddonLoader.parseUpdateConfigUrls("   ").isEmpty())
+    }
 }
