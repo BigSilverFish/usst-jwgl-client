@@ -5,7 +5,6 @@ import cn.edu.usst.jwgl.data.model.AppConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.model.ScheduleAdjustment
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
-import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
