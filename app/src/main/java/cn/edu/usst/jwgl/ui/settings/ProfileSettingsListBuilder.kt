@@ -32,7 +32,6 @@ object ProfileSettingsListBuilder {
                 studentName = cleanName,
                 roleBadge = state.roleBadge.ifBlank { "本科生 · 在读" },
                 summary = summaryParts.joinToString(" · "),
-                showSwitchAccount = false,
                 isArchiveExpanded = state.isArchiveExpanded,
                 college = state.college.ifBlank { "未知学院" },
                 major = state.major.ifBlank { "未知专业" },
@@ -59,9 +58,25 @@ object ProfileSettingsListBuilder {
                     SettingsRowModel.ActionRow(
                         id = SettingsItemId.PHONE_NAV_MODE,
                         title = "导航栏模式",
-                        subtitle = if (state.isBottomBarMode) "底部四栏导航" else "左侧抽屉导航",
+                        subtitle = when {
+                            !state.isBottomBarMode -> "左侧抽屉导航"
+                            state.isGradesFoldedIntoMoreEnabled -> "底部四栏导航"
+                            else -> "底部五栏导航"
+                        },
                         valueText = state.phoneNavModeLabel,
                         iconRes = R.drawable.ic_layers,
+                        iconTone = IconTone.BLUE
+                    )
+                )
+            }
+            if (!state.isGuestMode && !state.isTabletLandscape && state.isBottomBarMode) {
+                add(
+                    SettingsRowModel.SwitchRow(
+                        id = SettingsItemId.FOLD_GRADES_INTO_MORE,
+                        title = "将成绩查询收入更多功能",
+                        subtitle = "隐藏底栏成绩入口，改为在「更多功能」中与成绩证明合并",
+                        isChecked = state.isGradesFoldedIntoMoreEnabled,
+                        iconRes = R.drawable.ic_nav_grades,
                         iconTone = IconTone.BLUE
                     )
                 )
@@ -273,8 +288,7 @@ object ProfileSettingsListBuilder {
         appendGroup(out, "reliability", "提醒保障与诊断", reliabilityItems)
 
         // 5. 系统与关于
-        val systemItems = mutableListOf<SettingsRowModel>()
-        systemItems += listOf(
+        val systemItems = listOf(
             SettingsRowModel.ActionRow(
                 id = SettingsItemId.CHECK_UPDATE,
                 title = "检查更新与同步校历",

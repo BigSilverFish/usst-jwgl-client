@@ -22,7 +22,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
-import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
@@ -374,12 +373,12 @@ class RollcallAlertActivity : AppCompatActivity() {
             TYPE_CHAOXING_SIGN, TYPE_CHAOXING_LOCATION -> {
                 val displayType = chaoXingSignTypeName?.takeIf { it.isNotBlank() } ?: "位置签到"
                 tvRollcallTypeBadge.text = "学习通 · $displayType"
-                tvRollcallStatusTip.text = "检测到超星学习通签到，请及时前往完成"
+                tvRollcallStatusTip.text = "检测到超星学习通签到，将打开官方网页完成验证"
                 layoutNumberSection.visibility = View.GONE
                 layoutLocationSection.visibility = View.GONE
                 layoutGenericSection.visibility = View.VISIBLE
-                tvGenericMessage.text = "课程【${courseName ?: "当前课堂"}】正在进行 $displayType，点击下方按钮立即处理"
-                btnConfirmSign.text = "立即前往签到"
+                tvGenericMessage.text = "课程【${courseName ?: "当前课堂"}】正在进行 $displayType，点击下方按钮前往内置网页完成签到与人机验证"
+                btnConfirmSign.text = "前往网页签到"
             }
             else -> {
                 tvRollcallTypeBadge.text = "课堂签到"

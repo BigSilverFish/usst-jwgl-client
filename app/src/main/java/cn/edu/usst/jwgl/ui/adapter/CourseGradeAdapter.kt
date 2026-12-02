@@ -1,6 +1,5 @@
 package cn.edu.usst.jwgl.ui.adapter
 
-import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -38,9 +37,22 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
     }
 
     class ViewHolder(private val binding: ItemCourseGradeBinding) : RecyclerView.ViewHolder(binding.root) {
-        fun bind(item: CourseGrade) {
-            val context = binding.root.context
+        private val context = binding.root.context
+        private val badgeDrawable = GradientDrawable().apply {
+            cornerRadius = 8f * context.resources.displayMetrics.density
+        }
+        private val tierRed = ContextCompat.getColor(context, R.color.grade_red_bg) to ContextCompat.getColor(context, R.color.grade_red_text)
+        private val tierOrange = ContextCompat.getColor(context, R.color.grade_orange_bg) to ContextCompat.getColor(context, R.color.grade_orange_text)
+        private val tierPurple = ContextCompat.getColor(context, R.color.grade_purple_bg) to ContextCompat.getColor(context, R.color.grade_purple_text)
+        private val tierBlue = ContextCompat.getColor(context, R.color.grade_blue_bg) to ContextCompat.getColor(context, R.color.grade_blue_text)
+        private val tierGreen = ContextCompat.getColor(context, R.color.grade_green_bg) to ContextCompat.getColor(context, R.color.grade_green_text)
+        private val tierDefault = ContextCompat.getColor(context, R.color.surface_variant) to ContextCompat.getColor(context, R.color.text_primary)
 
+        init {
+            binding.layoutScoreBadge.background = badgeDrawable
+        }
+
+        fun bind(item: CourseGrade) {
             binding.tvCourseName.text = item.courseName.ifEmpty { "未命名课程" }
             binding.tvCourseCode.text = if (item.courseId.isNotEmpty()) item.courseId else "未知代码"
             val examTypeText = when {
@@ -51,7 +63,7 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             binding.tvCourseCredit.text = "${item.credit} 学分"
             binding.tvSemesterTitle.text = item.semesterTitle.ifEmpty { "其他学期" }
 
-            val (bgColor, textColor) = getScoreTierColors(context, item.overallScore)
+            val (bgColor, textColor) = getScoreTierColors(item.overallScore)
             val scoreText = if (item.overallScore.isNotEmpty()) {
                 if (item.overallScore.toDoubleOrNull() != null) "${item.overallScore}分" else item.overallScore
             } else "--"
@@ -61,11 +73,7 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             binding.tvGpa.text = String.format("GPA %.2f", item.gpa)
             binding.tvGpa.setTextColor(textColor)
 
-            val badgeDrawable = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = 24f // 8dp
-            }
-            binding.layoutScoreBadge.background = badgeDrawable
+            badgeDrawable.setColor(bgColor)
 
             val psRatioStr = if (item.regularRatio.isNotEmpty() && item.regularRatio != "0") " (${item.regularRatio}%)" else ""
             val psScoreStr = if (item.regularScore.isNotEmpty()) "${item.regularScore}分" else "--"
@@ -76,22 +84,22 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             binding.tvFinalScore.text = "期末: $qmScoreStr$qmRatioStr"
         }
 
-        private fun getScoreTierColors(context: Context, scoreStr: String): Pair<Int, Int> {
+        private fun getScoreTierColors(scoreStr: String): Pair<Int, Int> {
             val score = scoreStr.toDoubleOrNull()
             return when {
                 score != null -> when {
-                    score < 60.0 -> Pair(ContextCompat.getColor(context, R.color.grade_red_bg), ContextCompat.getColor(context, R.color.grade_red_text))
-                    score < 70.0 -> Pair(ContextCompat.getColor(context, R.color.grade_orange_bg), ContextCompat.getColor(context, R.color.grade_orange_text))
-                    score < 80.0 -> Pair(ContextCompat.getColor(context, R.color.grade_purple_bg), ContextCompat.getColor(context, R.color.grade_purple_text))
-                    score < 90.0 -> Pair(ContextCompat.getColor(context, R.color.grade_blue_bg), ContextCompat.getColor(context, R.color.grade_blue_text))
-                    else -> Pair(ContextCompat.getColor(context, R.color.grade_green_bg), ContextCompat.getColor(context, R.color.grade_green_text))
+                    score < 60.0 -> tierRed
+                    score < 70.0 -> tierOrange
+                    score < 80.0 -> tierPurple
+                    score < 90.0 -> tierBlue
+                    else -> tierGreen
                 }
-                scoreStr.contains("不及格") || scoreStr.contains("不合格") -> Pair(ContextCompat.getColor(context, R.color.grade_red_bg), ContextCompat.getColor(context, R.color.grade_red_text))
-                scoreStr.contains("及格") || scoreStr.contains("合格") -> Pair(ContextCompat.getColor(context, R.color.grade_orange_bg), ContextCompat.getColor(context, R.color.grade_orange_text))
-                scoreStr.contains("中等") -> Pair(ContextCompat.getColor(context, R.color.grade_purple_bg), ContextCompat.getColor(context, R.color.grade_purple_text))
-                scoreStr.contains("良好") -> Pair(ContextCompat.getColor(context, R.color.grade_blue_bg), ContextCompat.getColor(context, R.color.grade_blue_text))
-                scoreStr.contains("优秀") -> Pair(ContextCompat.getColor(context, R.color.grade_green_bg), ContextCompat.getColor(context, R.color.grade_green_text))
-                else -> Pair(ContextCompat.getColor(context, R.color.surface_variant), ContextCompat.getColor(context, R.color.text_primary))
+                scoreStr.contains("不及格") || scoreStr.contains("不合格") -> tierRed
+                scoreStr.contains("及格") || scoreStr.contains("合格") -> tierOrange
+                scoreStr.contains("中等") -> tierPurple
+                scoreStr.contains("良好") -> tierBlue
+                scoreStr.contains("优秀") -> tierGreen
+                else -> tierDefault
             }
         }
     }

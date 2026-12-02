@@ -17,13 +17,20 @@ import java.util.concurrent.ConcurrentHashMap
 class TronClassDataCacheManager(private val context: Context) {
 
     private val appContext = context.applicationContext
-    private val gson = Gson()
+    private val gson = sharedGson
     private val prefs: SharedPreferences = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private val tcPrefs: TronClassPreferences by lazy {
+        if (this === instance) TronClassPreferences.getInstance(appContext) else TronClassPreferences(appContext)
+    }
 
     init {
-        // These four legacy keys duplicated the account-scoped Preferences cache.
-        prefs.edit().remove(KEY_COURSES).remove(KEY_COURSES_TIME)
-            .remove(KEY_TODOS).remove(KEY_TODOS_TIME).apply()
+        if (prefs.contains(KEY_COURSES) || prefs.contains(KEY_COURSES_TIME) ||
+            prefs.contains(KEY_TODOS) || prefs.contains(KEY_TODOS_TIME)
+        ) {
+            // These four legacy keys duplicated the account-scoped Preferences cache.
+            prefs.edit().remove(KEY_COURSES).remove(KEY_COURSES_TIME)
+                .remove(KEY_TODOS).remove(KEY_TODOS_TIME).apply()
+        }
     }
 
     // --- 内存一级快速缓存（全部以 "${studentId}_${id}" 分桶隔离） ---
@@ -93,6 +100,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
         @Volatile
         private var instance: TronClassDataCacheManager? = null
+        private val sharedGson = Gson()
 
         fun getInstance(context: Context): TronClassDataCacheManager {
             return instance ?: synchronized(this) {
@@ -217,25 +225,35 @@ class TronClassDataCacheManager(private val context: Context) {
 
     // --- 1. 我的课程缓存 ---
     fun saveCourses(courses: List<TronClassCourse>, studentId: String? = null) {
-        TronClassPreferences(appContext).saveCachedCourses(courses, studentId)
+        tcPrefs.saveCachedCourses(courses, studentId)
     }
 
     fun getCachedCourses(studentId: String? = null): List<TronClassCourse> {
-        return TronClassPreferences(appContext).getCachedCourses(studentId)
+        return tcPrefs.getCachedCourses(studentId)
     }
 
-    fun getCoursesCacheTime(): Long = TronClassPreferences(appContext).getCoursesCacheTime()
+    fun getCoursesCacheTime(): Long = tcPrefs.getCoursesCacheTime()
 
     // --- 2. 待办事项缓存 ---
     fun saveTodos(todos: List<TronClassTodo>, studentId: String? = null) {
-        TronClassPreferences(appContext).saveCachedTodos(todos, studentId)
+        tcPrefs.saveCachedTodos(todos, studentId)
     }
 
     fun getCachedTodos(studentId: String? = null): List<TronClassTodo> {
-        return TronClassPreferences(appContext).getCachedTodos(studentId)
+        return tcPrefs.getCachedTodos(studentId)
     }
 
-    fun getTodosCacheTime(): Long = TronClassPreferences(appContext).getTodosCacheTime()
+    fun getTodosCacheTime(): Long = tcPrefs.getTodosCacheTime()
+
+    fun warmUpHomeCache(studentId: String? = null) {
+        try {
+            getCachedCourses(studentId)
+            getCachedTodos(studentId)
+            getCachedHomeBulletins(studentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "warmUpHomeCache failed", e)
+        }
+    }
 
     // --- 3. 课程章节目录 (Modules) 缓存 ---
     fun saveCourseModules(courseId: Long, modules: List<TronClassModule>, studentId: String? = null) {
@@ -614,11 +632,11 @@ class TronClassDataCacheManager(private val context: Context) {
     fun getDataCacheCount(): Int {
         return prefs.all.count {
             (it.key.contains("tc_cache_") || it.key.contains("cx_cache_")) && !it.key.endsWith("_time")
-        } + TronClassPreferences(appContext).getLearningCacheCount()
+        } + tcPrefs.getLearningCacheCount()
     }
 
     fun getDataCacheSizeBytes(): Long {
-        return TronClassPreferences(appContext).getLearningCacheSize() + prefs.all.entries
+        return tcPrefs.getLearningCacheSize() + prefs.all.entries
             .filter { it.key.contains("tc_cache_") || it.key.contains("cx_cache_") }
             .sumOf { (it.value as? String)?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 8L }
     }
@@ -661,7 +679,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
     fun clearDataCache(): Long {
         val size = getDataCacheSizeBytes()
-        TronClassPreferences(appContext).clearLearningCache()
+        tcPrefs.clearLearningCache()
         clearMemoryCache()
         prefs.edit().clear().apply()
         return size

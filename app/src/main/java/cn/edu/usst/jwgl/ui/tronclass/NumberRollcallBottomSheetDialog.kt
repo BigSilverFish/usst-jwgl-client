@@ -336,9 +336,10 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         layoutKeypad.isEnabled = false
 
         val client = TronClassClient(ctx.applicationContext)
+        val courseIdHint = target?.courseId ?: 0L
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val res = client.answerNumberRollcall(targetRollcallId, code)
+            val res = client.answerNumberRollcall(targetRollcallId, code, courseIdHint = courseIdHint)
             if (!canShowResult()) return@launch
             val directResult = res.getOrNull()
 

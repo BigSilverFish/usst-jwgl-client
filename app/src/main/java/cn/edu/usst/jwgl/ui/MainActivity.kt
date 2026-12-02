@@ -59,13 +59,17 @@ import cn.edu.usst.jwgl.ui.settings.ProfileSettingsFragment
 import cn.edu.usst.jwgl.ui.wakeup.AddCourseActivity
 import cn.edu.usst.jwgl.ui.wakeup.ScheduleManagerBottomSheet
 import cn.edu.usst.jwgl.ui.wakeup.SchedulePagerAdapter
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.TronClassCourse
 import cn.edu.usst.jwgl.ui.tronclass.TronClassFragment
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
+import cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler
 import android.app.ProgressDialog
 import android.widget.EditText
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import cn.edu.usst.jwgl.util.ApkDownloadHelper
 import cn.edu.usst.jwgl.util.CalendarExportHelper
 import android.Manifest
@@ -533,7 +537,13 @@ class MainActivity : AppCompatActivity() {
         mb.rowMoreCourseSearch.setOnClickListener { switchTab(MainTab.COURSE_SEARCH) }
         mb.rowMoreFreeClassroom.setOnClickListener { switchTab(MainTab.FREE_CLASSROOM) }
         mb.rowMoreExamQuery.setOnClickListener { switchTab(MainTab.EXAM_QUERY) }
-        mb.rowMoreGradeReports.setOnClickListener { switchTab(MainTab.GRADE_REPORTS) }
+        mb.rowMoreGradeReports.setOnClickListener {
+            if (isGradesFoldedIntoMoreActive()) {
+                switchTab(MainTab.GRADES)
+            } else {
+                switchTab(MainTab.GRADE_REPORTS)
+            }
+        }
         mb.rowMoreWidgetConfig.setOnClickListener {
             startActivity(Intent(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetConfigActivity::class.java))
         }
@@ -575,29 +585,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleStaggeredWarmup() {
-        // 第一阶段错峰预热：启动 1.5 秒后（避开冷启动首屏后台 I/O 和用户刚进界面的黄金交互期）预热成绩页
-        binding.root.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            val fm = supportFragmentManager
-            if (fm.findFragmentByTag("GradesFragment") == null) {
-                fm.beginTransaction()
-                    .add(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
-                    .commitAllowingStateLoss()
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            // 第一阶段后台预热：启动 250ms 后顺序完成轻量缓存与 Keystore 预热，避免多路并发抢占 keystore2
+            delay(250L)
+            if (!isGuestMode) {
+                val activeSid = try {
+                    AuthPreferences.currentStudentId(appCtx)
+                } catch (_: Exception) {
+                    ""
+                }
+                if (activeSid.isNotBlank()) {
+                    try {
+                        DataCacheManager.getInstance(appCtx).warmUpGradesCache(activeSid)
+                    } catch (_: Exception) {}
+                    try {
+                        TronClassDataCacheManager.getInstance(appCtx).warmUpHomeCache(activeSid)
+                    } catch (_: Exception) {}
+                    try {
+                        val tcPrefs = TronClassPreferences.getInstance(appCtx)
+                        tcPrefs.warmUp(activeSid)
+                        if (tcPrefs.isDualPlatformModeEnabled()) {
+                            ChaoXingPreferences.getInstance(appCtx).warmUp(activeSid)
+                        }
+                    } catch (_: Exception) {}
+                }
             }
-        }, 1500L)
 
-        // 第二阶段错峰预热：启动 3.0 秒后在单独帧预热一网畅学页 & 同步桌面微件数据
-        binding.root.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            val fm = supportFragmentManager
-            if (fm.findFragmentByTag("TronClassFragment") == null) {
-                fm.beginTransaction()
-                    .add(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
-                    .commitAllowingStateLoss()
-            }
-            cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler.scheduleOrUpdate(this)
-            cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler.triggerImmediateSync(this)
-        }, 3000L)
+            // 第二阶段后台调度：约 2.5s 后按需同步桌面微件周期任务（无微件时不拉起 WorkManager）
+            delay(2250L)
+            try {
+                if (WidgetFeedSyncScheduler.needsWorkManagerSync(appCtx)) {
+                    WidgetFeedSyncScheduler.scheduleOrUpdate(appCtx)
+                    WidgetFeedSyncScheduler.triggerImmediateSync(appCtx)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     internal var lastNavBarBottomInsetPx: Int = 0
@@ -608,6 +631,7 @@ class MainActivity : AppCompatActivity() {
     fun getStatusBarTop(): Int = lastStatusBarTopPx.takeIf { it > 0 } ?: (24 * resources.displayMetrics.density).toInt()
     fun getBottomInset(): Int = lastNavBarBottomInsetPx
     fun isBottomBarModeActive(): Boolean = isPhoneBottomBarMode()
+    fun isGradesFoldedIntoMoreActive(): Boolean = adaptiveLayoutController.isGradesFoldedIntoMore()
     fun isGuestModeActive(): Boolean = isGuestMode
     fun isTabletLandscapeModeActive(): Boolean = isTabletLandscapeMode
     fun getEffectiveCurrentWeekNumber(): Int = getEffectiveCurrentWeek()
@@ -1339,9 +1363,7 @@ class MainActivity : AppCompatActivity() {
             MainTab.GRADES -> {
                 val gf = supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment
                 if (gf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
                 } else {
                     gf.syncDrawerButtonVisibility()
                 }
@@ -1349,9 +1371,7 @@ class MainActivity : AppCompatActivity() {
             MainTab.TRONCLASS -> {
                 val tf = supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment
                 if (tf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
                 } else {
                     tf.onTabSelected()
                 }
@@ -1365,43 +1385,88 @@ class MainActivity : AppCompatActivity() {
             }
             MainTab.COURSE_SEARCH -> {
                 if (supportFragmentManager.findFragmentByTag("SchoolCourseSearchFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerCourseSearch, cn.edu.usst.jwgl.ui.school.SchoolCourseSearchFragment.newInstance(), "SchoolCourseSearchFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerCourseSearch,
+                        cn.edu.usst.jwgl.ui.school.SchoolCourseSearchFragment.newInstance(),
+                        "SchoolCourseSearchFragment"
+                    )
                 }
             }
             MainTab.FREE_CLASSROOM -> {
                 if (supportFragmentManager.findFragmentByTag("FreeClassroomFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerFreeClassroom, cn.edu.usst.jwgl.ui.school.FreeClassroomFragment.newInstance(), "FreeClassroomFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerFreeClassroom,
+                        cn.edu.usst.jwgl.ui.school.FreeClassroomFragment.newInstance(),
+                        "FreeClassroomFragment"
+                    )
                 }
             }
             MainTab.EXAM_QUERY -> {
                 if (supportFragmentManager.findFragmentByTag("ExamQueryFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerExamQuery, cn.edu.usst.jwgl.ui.exam.ExamQueryFragment.newInstance(), "ExamQueryFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerExamQuery,
+                        cn.edu.usst.jwgl.ui.exam.ExamQueryFragment.newInstance(),
+                        "ExamQueryFragment"
+                    )
                 }
             }
             MainTab.GRADE_REPORTS -> {
                 if (supportFragmentManager.findFragmentByTag("GradeReportsFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerGradeReports, cn.edu.usst.jwgl.ui.school.GradeReportsFragment.newInstance(), "GradeReportsFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerGradeReports,
+                        cn.edu.usst.jwgl.ui.school.GradeReportsFragment.newInstance(),
+                        "GradeReportsFragment"
+                    )
                 }
             }
             MainTab.PROFILE -> {
                 val pf = getProfileSettingsFragment()
                 if (pf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerProfile, ProfileSettingsFragment.newInstance(), "ProfileSettingsFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerProfile, ProfileSettingsFragment.newInstance(), "ProfileSettingsFragment")
                 } else {
                     pf.onTabSelected()
                 }
             }
         }
+        syncActiveTabBlurAutoUpdate(tab)
+    }
+
+    private fun replaceTabFragmentImmediately(
+        containerId: Int,
+        fragment: androidx.fragment.app.Fragment,
+        tag: String
+    ) {
+        if (!supportFragmentManager.isStateSaved) {
+            try {
+                supportFragmentManager.beginTransaction()
+                    .replace(containerId, fragment, tag)
+                    .commitNowAllowingStateLoss()
+                return
+            } catch (_: IllegalStateException) {
+                // Fall back to async commit if FragmentManager is already executing transactions
+            }
+        }
+        supportFragmentManager.beginTransaction()
+            .replace(containerId, fragment, tag)
+            .commitAllowingStateLoss()
+    }
+
+    private fun syncActiveTabBlurAutoUpdate(tab: MainTab) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                if (isTopBarBlurInitialized) {
+                    binding.blurViewTopBar.setBlurAutoUpdate(tab == MainTab.TIMETABLE)
+                }
+                if (isMoreFeaturesBlurInitialized) {
+                    moreFeaturesBinding?.blurViewMoreFeatures?.setBlurAutoUpdate(tab == MainTab.MORE_FEATURES)
+                }
+            } catch (_: Exception) {}
+        }
+        (supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)
+            ?.setHeaderBlurAutoUpdate(tab == MainTab.GRADES)
+        (supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment)
+            ?.setHeaderBlurAutoUpdate(tab == MainTab.TRONCLASS)
+        getProfileSettingsFragment()?.setHeaderBlurAutoUpdate(tab == MainTab.PROFILE)
     }
 
     private fun updateBottomNavActiveTab(tab: MainTab) = adaptiveLayoutController.updateBottomNavActiveTab(tab)
@@ -1811,7 +1876,8 @@ class MainActivity : AppCompatActivity() {
                         currentTab == MainTab.COURSE_SEARCH ||
                         currentTab == MainTab.FREE_CLASSROOM ||
                         currentTab == MainTab.EXAM_QUERY ||
-                        currentTab == MainTab.GRADE_REPORTS
+                        currentTab == MainTab.GRADE_REPORTS ||
+                        (isGradesFoldedIntoMoreActive() && currentTab == MainTab.GRADES)
                     )) {
                     switchTab(MainTab.MORE_FEATURES)
                 } else if (currentTab != MainTab.TIMETABLE) {
@@ -1824,7 +1890,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // Custom 5-Tab Bottom Navigation Bar (Phone Bottom Mode)
+        // Custom 4/5-Tab Bottom Navigation Bar (Phone Bottom Mode)
         binding.tabBottomTimetable.setOnClickListener {
             switchTab(MainTab.TIMETABLE)
         }

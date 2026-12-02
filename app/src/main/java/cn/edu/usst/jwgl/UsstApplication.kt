@@ -2,10 +2,16 @@ package cn.edu.usst.jwgl
 
 import android.app.Application
 import android.content.Context
+import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.DataCacheManager
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
 import cn.edu.usst.jwgl.util.RollcallOverlayAlert
 import cn.edu.usst.jwgl.util.ThemeManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class UsstApplication : Application() {
     companion object {
@@ -25,6 +31,16 @@ class UsstApplication : Application() {
         try {
             NotificationDiagnosticHelper.initNotificationChannels(this)
         } catch (_: Exception) {
+        }
+
+        // 进程创建即异步预热成绩缓存（独立使用硬件 Keystore AES-GCM，绕开 Tink 锁竞争）
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val activeSid = AuthPreferences.currentStudentId(this@UsstApplication)
+                if (activeSid.isNotBlank()) {
+                    DataCacheManager.getInstance(this@UsstApplication).warmUpGradesCache(activeSid)
+                }
+            } catch (_: Exception) {}
         }
     }
 

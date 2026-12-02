@@ -36,6 +36,7 @@ class RollcallMonitorService : Service() {
     private var pollJob: Job? = null
     @Volatile
     private var activeSession: ScheduledClassSession? = null
+    private val inFlightRollcalls = ConcurrentHashMap.newKeySet<Long>()
     private val tronClassClient by lazy { TronClassClient(this) }
     private val chaoXingClient by lazy { ChaoXingClient(this) }
     private val prefs by lazy { TronClassPreferences.getInstance(this) }
@@ -323,7 +324,7 @@ class RollcallMonitorService : Service() {
             val normType = rollcall.getNormalizedType()
             val cName = rollcall.courseName ?: session.courseName
 
-            // 仅监听模式：立即标记已处理并通知用户手动签到
+            // 仅提醒模式：立即标记已处理并通知用户手动签到
             prefs.markRollcallHandled(rollcallId)
             Log.i(TAG, "Notifying user for manual rollcall: id=$rollcallId, type=$normType")
             when (normType) {
@@ -340,7 +341,8 @@ class RollcallMonitorService : Service() {
                         rollcallId = rollcallId,
                         courseName = cName,
                         building = null,
-                        message = "已检测到课堂雷达签到，点击手动选择点位签到",
+                        success = false,
+                        message = "已检测到课堂雷达签到，点击使用本机定位签到",
                         classroom = room,
                         latitude = rollcall.latitude,
                         longitude = rollcall.longitude,
