@@ -25,6 +25,7 @@ object DeveloperModeManager {
 
     private var currentStep = 0
     private var lastClickTime = 0L
+    private var lastTotalTabs = 5
 
     private var isSequenceArmed = false
     private var armedTimestamp = 0L
@@ -61,20 +62,20 @@ object DeveloperModeManager {
     }
 
     /**
-     * 监听底栏 5 个 Tab 的点击（0..4）
-     * 依次为：0:课表, 1:成绩, 2:课程门户, 3:更多功能, 4:个人设置
+     * 监听底栏从左到右各 Tab 的顺序点击（支持 5 栏或隐藏成绩后的 4 栏模式）
      */
-    fun onBottomTabClicked(context: Context, tabIndex: Int, onArmed: (() -> Unit)? = null) {
+    fun onBottomTabClicked(context: Context, tabIndex: Int, totalTabs: Int = 5, onArmed: (() -> Unit)? = null) {
         val now = System.currentTimeMillis()
-        if (now - lastClickTime > STEP_TIMEOUT_MS) {
+        if (now - lastClickTime > STEP_TIMEOUT_MS || totalTabs != lastTotalTabs) {
             currentStep = 0
+            lastTotalTabs = totalTabs
         }
         lastClickTime = now
 
         if (tabIndex == currentStep) {
             currentStep++
-            if (currentStep == 5) {
-                // 成功按序完成 0..4 点击！
+            if (currentStep == totalTabs) {
+                // 成功按序完成全底栏点击！
                 isSequenceArmed = true
                 armedTimestamp = now
                 currentStep = 0

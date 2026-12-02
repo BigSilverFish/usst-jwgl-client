@@ -564,41 +564,30 @@ class LiveUsstClient(private val context: Context) {
     }
 
     /**
-     * 机位智能降级选择算法
+     * 机位智能排序选择算法
      * 1. 优先：机位 5 (PPT采集卡大屏)
-     * 2. 无则降级：合成通道 (7) / 电影模式 (6) + 教师视角 (2/1)
-     * 3. 严格过滤无投影的学生视角 (3/4)
+     * 2. 备用：合成通道 (7) / 电子白板 (6) -> 教师视角 (2/1)
+     * 保留备用机位，以便 PPT 采集卡出现“信号丢失”蓝屏或黑屏时自动熔断降级。
      */
     fun selectOptimalCandidateViews(views: List<LiveDeviceViewDto>): List<LiveDeviceViewDto> {
         if (views.isEmpty()) return emptyList()
 
-        // 1. 检查是否存在课件 PPT 采集卡
-        val pptView = views.firstOrNull {
-            it.deviViewNum == LiveCameraConstant.VIEW_PPT && !it.chanNameMainPlayUrl.isNullOrBlank()
-        }
-        if (pptView != null) {
-            Log.i(TAG, "Found dedicated PPT stream (viewNum=5)")
-            return listOf(pptView)
-        }
-
-        // 2. 无 PPT 采集卡时，按优先级降级选择备用机位
         val candidates = mutableListOf<LiveDeviceViewDto>()
+        val priorityOrder = listOf(
+            LiveCameraConstant.VIEW_PPT,
+            LiveCameraConstant.VIEW_COMPOSITE,
+            LiveCameraConstant.VIEW_MOVIE,
+            LiveCameraConstant.VIEW_TEACHER_2,
+            LiveCameraConstant.VIEW_TEACHER_1
+        )
 
-        // 导播合成画面 (7 / 6)
-        val compositeView = views.firstOrNull {
-            (it.deviViewNum == LiveCameraConstant.VIEW_COMPOSITE || it.deviViewNum == LiveCameraConstant.VIEW_MOVIE) &&
-                    !it.chanNameMainPlayUrl.isNullOrBlank()
+        for (viewNum in priorityOrder) {
+            views.firstOrNull {
+                it.deviViewNum == viewNum && !it.chanNameMainPlayUrl.isNullOrBlank()
+            }?.let { candidates.add(it) }
         }
-        compositeView?.let { candidates.add(it) }
 
-        // 教师特写或全景机位 (2 / 1)
-        val teacherView = views.firstOrNull {
-            (it.deviViewNum == LiveCameraConstant.VIEW_TEACHER_2 || it.deviViewNum == LiveCameraConstant.VIEW_TEACHER_1) &&
-                    !it.chanNameMainPlayUrl.isNullOrBlank()
-        }
-        teacherView?.let { candidates.add(it) }
-
-        Log.i(TAG, "No PPT stream found, fallback to candidate views: ${candidates.map { it.viewName }}")
+        Log.i(TAG, "Selected ordered candidate views: ${candidates.map { "${it.viewName}(${it.deviViewNum})" }}")
         return candidates
     }
 }

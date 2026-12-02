@@ -134,7 +134,7 @@ internal class MainSettingsDialogController(
     fun showPhoneNavModeDialog() {
         val options = arrayOf(
             "侧栏模式 (左滑/双击课表空白处呼出)",
-            "底栏模式 (底部常驻四栏导航)"
+            "底栏模式 (底部常驻导航栏)"
         )
         val currentMode = TimetableSettingHelper.getPhoneNavMode(activity)
 

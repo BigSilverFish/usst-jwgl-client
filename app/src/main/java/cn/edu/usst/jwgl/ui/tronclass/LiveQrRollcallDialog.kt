@@ -52,6 +52,7 @@ internal class LiveQrRollcallDialog(
     private var dialog: Dialog? = null
     private var discoveredViews: List<LiveDeviceViewDto> = emptyList()
     private var selectedViewIndex: Int = -1
+    private var currentActiveViewNum: Int? = null
     private var lastBatchResults: List<MultiAccountRollcallResult> = emptyList()
 
     private val isChaoXingMode: Boolean
@@ -202,9 +203,15 @@ internal class LiveQrRollcallDialog(
                 topMargin = dpPx(14)
             }
         }
+        val btnSwitchView = Button(activity).apply {
+            text = "切换通道"
+            isEnabled = false
+            setTextColor(accentBlue)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
         val btnAction = Button(activity).apply {
-            text = if (isTestMode) "切换机位" else "相机扫码"
-            isEnabled = !isTestMode
+            text = "相机扫码"
+            visibility = if (isTestMode) View.GONE else View.VISIBLE
             setTextColor(primaryColor)
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -213,6 +220,7 @@ internal class LiveQrRollcallDialog(
             setTextColor(textSecondary)
             setBackgroundColor(Color.TRANSPARENT)
         }
+        btnRow.addView(btnSwitchView)
         btnRow.addView(btnAction)
         btnRow.addView(btnClose)
         root.addView(btnRow)
@@ -238,15 +246,27 @@ internal class LiveQrRollcallDialog(
             dlg.dismiss()
         }
 
-        if (isTestMode) {
-            btnAction.setOnClickListener {
-                if (discoveredViews.isEmpty()) return@setOnClickListener
-                selectedViewIndex = (selectedViewIndex + 1) % discoveredViews.size
+        btnSwitchView.setOnClickListener {
+            if (discoveredViews.isEmpty()) return@setOnClickListener
+            selectedViewIndex = if (selectedViewIndex == -1) {
+                val nextOtherIdx = discoveredViews.indexOfFirst { it.deviViewNum != currentActiveViewNum }
+                if (nextOtherIdx >= 0) nextOtherIdx else 0
+            } else if (selectedViewIndex + 1 >= discoveredViews.size) {
+                -1
+            } else {
+                selectedViewIndex + 1
+            }
+            if (selectedViewIndex == -1) {
+                tvBadge.text = "自动通道"
+                tvDetailLog.text = "已切回自动智能通道（PPT优先，蓝屏自动切摄像机）"
+            } else {
                 val selected = discoveredViews[selectedViewIndex]
                 tvBadge.text = selected.viewName
-                tvDetailLog.text = "已切换至【${selected.viewName}】，等待下一帧采样..."
+                tvDetailLog.text = "已手动切换至【${selected.viewName}】，等待下一帧采样..."
             }
-        } else {
+        }
+
+        if (!isTestMode) {
             btnAction.setOnClickListener {
                 monitorJob?.cancel()
                 dlg.dismiss()
@@ -294,20 +314,21 @@ internal class LiveQrRollcallDialog(
                     preferredViewNumProvider = {
                         val views = discoveredViews
                         val idx = selectedViewIndex
-                        if (isTestMode && idx in views.indices) views[idx].deviViewNum else null
+                        if (idx in views.indices) views[idx].deviViewNum else null
                     },
                     onViewsDiscovered = { views ->
                         if (!dlg.isShowing) return@monitorAndAutoSign
                         discoveredViews = views
-                        if (isTestMode && views.isNotEmpty()) {
-                            val pptIdx = views.indexOfFirst { it.deviViewNum == 5 }
-                            selectedViewIndex = if (pptIdx >= 0) pptIdx else 0
-                            btnAction.isEnabled = views.size > 1
-                            btnAction.text = "切换机位 (${views.size})"
+                        if (views.isNotEmpty()) {
+                            btnSwitchView.isEnabled = views.size > 1
+                            btnSwitchView.text = if (views.size > 1) "切换通道 (${views.size})" else "切换通道"
                         }
                     },
                     onFrameCaptured = { obs ->
                         if (!dlg.isShowing) return@monitorAndAutoSign
+                        if (obs.viewNum > 0) {
+                            currentActiveViewNum = obs.viewNum
+                        }
                         if (obs.bitmap != null) {
                             loadingOverlay.visibility = View.GONE
                             ivPreview.setImageBitmap(obs.bitmap)

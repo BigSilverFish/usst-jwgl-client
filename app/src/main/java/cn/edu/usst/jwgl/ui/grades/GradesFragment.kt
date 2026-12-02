@@ -183,7 +183,12 @@ class GradesFragment : Fragment() {
         }
 
         binding.btnOpenDrawerGrades.setOnClickListener {
-            (activity as? MainActivity)?.openNavDrawer()
+            val act = activity as? MainActivity ?: return@setOnClickListener
+            if (act.isGradesFoldedIntoMoreActive()) {
+                act.switchTab(MainActivity.MainTab.MORE_FEATURES)
+            } else {
+                act.openNavDrawer()
+            }
         }
 
         // 动态计算毛玻璃 Header 高度并避让（延迟到当前 layout 完成后再更新，避免 layout 期间非法 requestLayout）
@@ -832,12 +837,10 @@ class GradesFragment : Fragment() {
             if (useConcat) {
                 glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                     override fun getSpanSize(position: Int): Int {
-                        val total = bindingOrNull?.rvGrades?.adapter?.itemCount ?: 0
                         return GradesLayoutPerfHelper.spanSizeForPosition(
                             position = position,
-                            totalCount = total,
                             spanCount = spanCount,
-                            hasHeaderAndFooter = true
+                            hasHeader = true
                         )
                     }
                 }
@@ -852,12 +855,10 @@ class GradesFragment : Fragment() {
                 ) {
                     val position = parent.getChildAdapterPosition(view)
                     if (position == RecyclerView.NO_POSITION) return
-                    val total = parent.adapter?.itemCount ?: 0
                     val column = GradesLayoutPerfHelper.gridColumnForPosition(
                         position = position,
-                        totalCount = total,
                         spanCount = spanCount,
-                        hasHeaderAndFooter = useConcat
+                        hasHeader = useConcat
                     )
                     if (column < 0) return
                     outRect.left = column * spacingPx / spanCount
@@ -926,16 +927,31 @@ class GradesFragment : Fragment() {
     }
 
     /**
-     * 根据当前导航模式与布局同步侧栏按钮显示状态
+     * 根据当前导航模式与布局同步左上角返回 / 侧栏按钮状态
      */
     fun syncDrawerButtonVisibility() {
+        if (_binding == null) return
         val act = activity as? MainActivity
-        val showDrawerBtn = if (act != null) {
-            !act.isBottomBarModeActive() && !act.isGuestModeActive() && !act.isTabletLandscapeModeActive()
-        } else {
-            false
+        val foldedInMore = act?.isGradesFoldedIntoMoreActive() == true
+        val showDrawerBtn = act != null &&
+            !act.isBottomBarModeActive() &&
+            !act.isGuestModeActive() &&
+            !act.isTabletLandscapeModeActive()
+        when {
+            foldedInMore -> {
+                binding.btnOpenDrawerGrades.setImageResource(R.drawable.ic_arrow_back)
+                binding.btnOpenDrawerGrades.contentDescription = "返回更多功能"
+                binding.btnOpenDrawerGrades.visibility = View.VISIBLE
+            }
+            showDrawerBtn -> {
+                binding.btnOpenDrawerGrades.setImageResource(R.drawable.ic_menu)
+                binding.btnOpenDrawerGrades.contentDescription = "打开侧栏"
+                binding.btnOpenDrawerGrades.visibility = View.VISIBLE
+            }
+            else -> {
+                binding.btnOpenDrawerGrades.visibility = View.GONE
+            }
         }
-        updateDrawerButtonVisibility(showDrawerBtn)
     }
 
     /**

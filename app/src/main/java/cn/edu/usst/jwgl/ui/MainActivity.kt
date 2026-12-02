@@ -538,7 +538,13 @@ class MainActivity : AppCompatActivity() {
         mb.rowMoreCourseSearch.setOnClickListener { switchTab(MainTab.COURSE_SEARCH) }
         mb.rowMoreFreeClassroom.setOnClickListener { switchTab(MainTab.FREE_CLASSROOM) }
         mb.rowMoreExamQuery.setOnClickListener { switchTab(MainTab.EXAM_QUERY) }
-        mb.rowMoreGradeReports.setOnClickListener { switchTab(MainTab.GRADE_REPORTS) }
+        mb.rowMoreGradeReports.setOnClickListener {
+            if (isGradesFoldedIntoMoreActive()) {
+                switchTab(MainTab.GRADES)
+            } else {
+                switchTab(MainTab.GRADE_REPORTS)
+            }
+        }
         mb.rowMoreWidgetConfig.setOnClickListener {
             startActivity(Intent(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetConfigActivity::class.java))
         }
@@ -626,6 +632,7 @@ class MainActivity : AppCompatActivity() {
     fun getStatusBarTop(): Int = lastStatusBarTopPx.takeIf { it > 0 } ?: (24 * resources.displayMetrics.density).toInt()
     fun getBottomInset(): Int = lastNavBarBottomInsetPx
     fun isBottomBarModeActive(): Boolean = isPhoneBottomBarMode()
+    fun isGradesFoldedIntoMoreActive(): Boolean = adaptiveLayoutController.isGradesFoldedIntoMore()
     fun isGuestModeActive(): Boolean = isGuestMode
     fun isTabletLandscapeModeActive(): Boolean = isTabletLandscapeMode
     fun getEffectiveCurrentWeekNumber(): Int = getEffectiveCurrentWeek()
@@ -1872,7 +1879,8 @@ class MainActivity : AppCompatActivity() {
                         currentTab == MainTab.COURSE_SEARCH ||
                         currentTab == MainTab.FREE_CLASSROOM ||
                         currentTab == MainTab.EXAM_QUERY ||
-                        currentTab == MainTab.GRADE_REPORTS
+                        currentTab == MainTab.GRADE_REPORTS ||
+                        (isGradesFoldedIntoMoreActive() && currentTab == MainTab.GRADES)
                     )) {
                     switchTab(MainTab.MORE_FEATURES)
                 } else if (currentTab != MainTab.TIMETABLE) {
@@ -1885,17 +1893,22 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // Custom 5-Tab Bottom Navigation Bar (Phone Bottom Mode)
+        // Custom 4/5-Tab Bottom Navigation Bar (Phone Bottom Mode)
         binding.tabBottomTimetable.setOnClickListener {
-            DeveloperModeManager.onBottomTabClicked(this, 0)
+            val totalTabs = if (isGradesFoldedIntoMoreActive()) 4 else 5
+            DeveloperModeManager.onBottomTabClicked(this, 0, totalTabs)
             switchTab(MainTab.TIMETABLE)
         }
         binding.tabBottomGrades.setOnClickListener {
-            DeveloperModeManager.onBottomTabClicked(this, 1)
+            val totalTabs = if (isGradesFoldedIntoMoreActive()) 4 else 5
+            DeveloperModeManager.onBottomTabClicked(this, 1, totalTabs)
             switchTab(MainTab.GRADES)
         }
         binding.tabBottomTronClass.setOnClickListener {
-            DeveloperModeManager.onBottomTabClicked(this, 2)
+            val folded = isGradesFoldedIntoMoreActive()
+            val visibleIndex = if (folded) 1 else 2
+            val totalTabs = if (folded) 4 else 5
+            DeveloperModeManager.onBottomTabClicked(this, visibleIndex, totalTabs)
             if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.hasBackStack() == true) {
                 clearTronClassBackStack()
             } else {
@@ -1903,11 +1916,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.tabBottomMore.setOnClickListener {
-            DeveloperModeManager.onBottomTabClicked(this, 3)
+            val folded = isGradesFoldedIntoMoreActive()
+            val visibleIndex = if (folded) 2 else 3
+            val totalTabs = if (folded) 4 else 5
+            DeveloperModeManager.onBottomTabClicked(this, visibleIndex, totalTabs)
             switchTab(MainTab.MORE_FEATURES)
         }
         binding.tabBottomProfile.setOnClickListener {
-            DeveloperModeManager.onBottomTabClicked(this, 4)
+            val folded = isGradesFoldedIntoMoreActive()
+            val visibleIndex = if (folded) 3 else 4
+            val totalTabs = if (folded) 4 else 5
+            DeveloperModeManager.onBottomTabClicked(this, visibleIndex, totalTabs)
             switchTab(MainTab.PROFILE)
         }
 

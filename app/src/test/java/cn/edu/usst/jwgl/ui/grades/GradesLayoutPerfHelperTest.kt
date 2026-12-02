@@ -17,29 +17,28 @@ class GradesLayoutPerfHelperTest {
     }
 
     @Test
-    fun spanSizeForPosition_givesFullSpanToHeaderAndFooterOnlyInConcatMode() {
-        // totalCount = 1 (header) + 4 (courses) + 1 (footer) = 6
-        assertEquals(2, GradesLayoutPerfHelper.spanSizeForPosition(0, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(1, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(4, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(2, GradesLayoutPerfHelper.spanSizeForPosition(5, 6, 2, hasHeaderAndFooter = true))
+    fun spanSizeForPosition_givesFullSpanOnlyToHeaderInPortraitMode() {
+        // Portrait mode: pos 0 = header, pos 1..4 = courses (no footer watermark)
+        assertEquals(2, GradesLayoutPerfHelper.spanSizeForPosition(0, 2, hasHeader = true))
+        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(1, 2, hasHeader = true))
+        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(4, 2, hasHeader = true))
 
-        // Tablet landscape (no header/footer) always spans 1
-        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(0, 4, 2, hasHeaderAndFooter = false))
-        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(3, 4, 2, hasHeaderAndFooter = false))
+        // Tablet landscape (no header) always spans 1
+        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(0, 2, hasHeader = false))
+        assertEquals(1, GradesLayoutPerfHelper.spanSizeForPosition(3, 2, hasHeader = false))
     }
 
     @Test
-    fun gridColumnForPosition_skipsHeaderFooterAndOffsetsBodyColumns() {
-        // Portrait concat mode with 2 columns: pos 0 = header (-1), pos 1..4 = body, pos 5 = footer (-1)
-        assertEquals(-1, GradesLayoutPerfHelper.gridColumnForPosition(0, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(1, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(1, GradesLayoutPerfHelper.gridColumnForPosition(2, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(3, 6, 2, hasHeaderAndFooter = true))
-        assertEquals(-1, GradesLayoutPerfHelper.gridColumnForPosition(5, 6, 2, hasHeaderAndFooter = true))
+    fun gridColumnForPosition_skipsHeaderAndOffsetsBodyColumns() {
+        // Portrait mode with 2 columns: pos 0 = header (-1), pos 1..4 = body columns
+        assertEquals(-1, GradesLayoutPerfHelper.gridColumnForPosition(0, 2, hasHeader = true))
+        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(1, 2, hasHeader = true))
+        assertEquals(1, GradesLayoutPerfHelper.gridColumnForPosition(2, 2, hasHeader = true))
+        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(3, 2, hasHeader = true))
+        assertEquals(1, GradesLayoutPerfHelper.gridColumnForPosition(4, 2, hasHeader = true))
 
-        // Landscape mode (no header/footer)
-        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(0, 4, 2, hasHeaderAndFooter = false))
-        assertEquals(1, GradesLayoutPerfHelper.gridColumnForPosition(1, 4, 2, hasHeaderAndFooter = false))
+        // Landscape mode (no header)
+        assertEquals(0, GradesLayoutPerfHelper.gridColumnForPosition(0, 2, hasHeader = false))
+        assertEquals(1, GradesLayoutPerfHelper.gridColumnForPosition(1, 2, hasHeader = false))
     }
 }

@@ -411,6 +411,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             isDeveloperMode = DeveloperModeManager.isDeveloperMode(ctx),
             darkModeLabel = ThemeManager.getThemeModeName(ThemeManager.getThemeMode(ctx)),
             phoneNavModeLabel = phoneNavShortLabel,
+            isGradesFoldedIntoMoreEnabled = TimetableSettingHelper.isGradesFoldedIntoMoreEnabled(ctx),
             isDoubleTapDrawerEnabled = TimetableSettingHelper.isDoubleTapOpenDrawerEnabled(ctx),
             isDrawerProfileHeaderEnabled = TimetableSettingHelper.isDrawerProfileHeaderEnabled(ctx),
             timetableFontSizeLabel = ProfileSettingsListBuilder.formatFontSizeLabel(act?.currentTable?.itemHeight),
@@ -590,6 +591,11 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val tcPrefs = TronClassPreferences.getInstance(ctx)
 
         when (id) {
+            SettingsItemId.FOLD_GRADES_INTO_MORE -> {
+                TimetableSettingHelper.setGradesFoldedIntoMoreEnabled(ctx, isChecked)
+                act?.applyPhoneNavigationMode()
+                refreshSettingsState()
+            }
             SettingsItemId.DOUBLE_TAP_DRAWER -> {
                 TimetableSettingHelper.setDoubleTapOpenDrawerEnabled(ctx, isChecked)
                 refreshSettingsState()

@@ -46,6 +46,10 @@ internal class MainAdaptiveLayoutController(
                 TimetableSettingHelper.getPhoneNavMode(activity) == TimetableSettingHelper.NAV_MODE_BOTTOM
     }
 
+    fun isGradesFoldedIntoMore(): Boolean {
+        return isPhoneBottomBarMode() && TimetableSettingHelper.isGradesFoldedIntoMoreEnabled(activity)
+    }
+
     fun applyContentBottomPadding() {
         val density = activity.resources.displayMetrics.density
         val isBottomMode = isPhoneBottomBarMode()
@@ -81,6 +85,16 @@ internal class MainAdaptiveLayoutController(
         } else {
             View.GONE
         }
+        val foldGrades = isGradesFoldedIntoMore()
+        if (foldGrades) {
+            mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_nav_grades)
+            mb.tvMoreGradeReportsTitle.text = "成绩与证明"
+            mb.tvMoreGradeReportsSubtitle.text = "成绩绩点查询 · 证明下载"
+        } else {
+            mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_download)
+            mb.tvMoreGradeReportsTitle.text = "成绩单与证明"
+            mb.tvMoreGradeReportsSubtitle.text = "中英文成绩与排名证明"
+        }
     }
 
     fun applyPhoneNavigationMode() {
@@ -111,18 +125,20 @@ internal class MainAdaptiveLayoutController(
             closeNavDrawer()
             binding.drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
             binding.blurViewBottomNav.visibility = View.VISIBLE
+            binding.tabBottomGrades.visibility = if (isGradesFoldedIntoMore()) View.GONE else View.VISIBLE
             activity.ensureBottomNavBlur()
 
-            // Hide top-left drawer hamburger icons on the main bottom-bar pages
+            // Hide top-left drawer hamburger icons on the main bottom-bar pages (or show back when grades folded)
             binding.btnOpenDrawerTimetable.visibility = View.GONE
-            (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)?.updateDrawerButtonVisibility(false)
+            (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)?.syncDrawerButtonVisibility()
             (activity.supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment)?.updateDrawerButtonVisibility(false)
         } else {
             binding.drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
             binding.blurViewBottomNav.visibility = View.GONE
+            binding.tabBottomGrades.visibility = View.VISIBLE
 
             binding.btnOpenDrawerTimetable.visibility = View.VISIBLE
-            (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)?.updateDrawerButtonVisibility(true)
+            (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)?.syncDrawerButtonVisibility()
             (activity.supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment)?.updateDrawerButtonVisibility(true)
 
             if (currentTab == MainTab.MORE_FEATURES) {
@@ -132,6 +148,7 @@ internal class MainAdaptiveLayoutController(
 
         activity.getProfileSettingsFragment()?.syncAdaptiveState()
         activity.moreFeaturesBinding?.let { syncMoreFeaturesPageAdaptiveState(it) }
+        currentTab?.let { updateBottomNavActiveTab(it) }
         applyContentBottomPadding()
     }
 
@@ -378,11 +395,13 @@ internal class MainAdaptiveLayoutController(
             }
         }
 
+        val foldGrades = isGradesFoldedIntoMore()
         val isMoreSection = tab == MainTab.MORE_FEATURES ||
                 tab == MainTab.COURSE_SEARCH ||
                 tab == MainTab.FREE_CLASSROOM ||
                 tab == MainTab.EXAM_QUERY ||
-                tab == MainTab.GRADE_REPORTS
+                tab == MainTab.GRADE_REPORTS ||
+                (foldGrades && tab == MainTab.GRADES)
 
         setBottomTabStyle(
             binding.flBottomPillTimetable,
@@ -394,7 +413,7 @@ internal class MainAdaptiveLayoutController(
             binding.flBottomPillGrades,
             binding.ivBottomGrades,
             binding.tvBottomGrades,
-            tab == MainTab.GRADES
+            !foldGrades && tab == MainTab.GRADES
         )
         setBottomTabStyle(
             binding.flBottomPillTronClass,

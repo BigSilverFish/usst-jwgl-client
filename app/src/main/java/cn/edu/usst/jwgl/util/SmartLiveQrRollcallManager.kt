@@ -36,6 +36,102 @@ internal class SmartLiveQrRollcallManager(
 
     companion object {
         private const val TAG = "SmartLiveQrRollcall"
+        private const val SIGNAL_LOSS_COOLDOWN_MS = 25_000L
+        private const val STREAM_ERROR_COOLDOWN_MS = 15_000L
+
+        internal enum class FrameSignalState {
+            VALID,
+            BLUE_NO_SIGNAL,
+            DARK_NO_SIGNAL
+        }
+
+        internal fun classifySampledPixels(argbPixels: IntArray): FrameSignalState {
+            if (argbPixels.isEmpty()) return FrameSignalState.VALID
+            var blueCount = 0
+            var darkCount = 0
+            for (pixel in argbPixels) {
+                val r = (pixel ushr 16) and 0xFF
+                val g = (pixel ushr 8) and 0xFF
+                val b = pixel and 0xFF
+                if (b >= 150 && (b - r) >= 90 && (b - g) >= 70) {
+                    blueCount++
+                } else if (r <= 24 && g <= 24 && b <= 24) {
+                    darkCount++
+                }
+            }
+            val total = argbPixels.size.toDouble()
+            return when {
+                blueCount / total >= 0.82 -> FrameSignalState.BLUE_NO_SIGNAL
+                darkCount / total >= 0.94 -> FrameSignalState.DARK_NO_SIGNAL
+                else -> FrameSignalState.VALID
+            }
+        }
+
+        internal fun detectFrameSignalState(bitmap: Bitmap): FrameSignalState {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return FrameSignalState.VALID
+            val cols = 32
+            val rows = 18
+            val startY = (h * 0.12).toInt().coerceIn(0, h - 1)
+            val endY = (h * 0.92).toInt().coerceIn(startY + 1, h)
+            val spanY = (endY - startY).coerceAtLeast(1)
+            val sampled = IntArray(cols * rows)
+            var idx = 0
+            for (r in 0 until rows) {
+                val y = (startY + (r + 0.5) * spanY / rows).toInt().coerceIn(0, h - 1)
+                for (c in 0 until cols) {
+                    val x = ((c + 0.5) * w / cols).toInt().coerceIn(0, w - 1)
+                    sampled[idx++] = bitmap.getPixel(x, y)
+                }
+            }
+            return classifySampledPixels(sampled)
+        }
+    }
+
+    internal class LiveViewScheduler(private val candidates: List<LiveDeviceViewDto>) {
+        private val cooldownUntil = mutableMapOf<Int, Long>()
+        private val consecutiveNoQr = mutableMapOf<Int, Int>()
+        private var roundRobinCursor = 0
+
+        fun nextView(preferredView: LiveDeviceViewDto?, nowMs: Long): LiveDeviceViewDto {
+            if (preferredView != null) return preferredView
+            if (candidates.size <= 1) return candidates.first()
+
+            val activeCandidates = candidates.filter { (cooldownUntil[it.deviViewNum] ?: 0L) <= nowMs }
+            if (activeCandidates.isEmpty()) {
+                return candidates.minByOrNull { cooldownUntil[it.deviViewNum] ?: 0L } ?: candidates.first()
+            }
+
+            val primary = activeCandidates.first()
+            val noQrCount = consecutiveNoQr[primary.deviViewNum] ?: 0
+            if (noQrCount >= 2 && activeCandidates.size > 1) {
+                roundRobinCursor = (roundRobinCursor + 1) % activeCandidates.size
+                val rotated = activeCandidates[roundRobinCursor]
+                if (rotated.deviViewNum != primary.deviViewNum) {
+                    consecutiveNoQr[primary.deviViewNum] = 0
+                    return rotated
+                }
+            }
+            return primary
+        }
+
+        fun hasAlternativeReady(currentViewNum: Int, nowMs: Long): Boolean =
+            candidates.any { it.deviViewNum != currentViewNum && (cooldownUntil[it.deviViewNum] ?: 0L) <= nowMs }
+
+        fun reportSignalLoss(viewNum: Int, nowMs: Long, cooldownMs: Long = SIGNAL_LOSS_COOLDOWN_MS) {
+            cooldownUntil[viewNum] = nowMs + cooldownMs
+            consecutiveNoQr[viewNum] = 0
+        }
+
+        fun reportStreamFailure(viewNum: Int, nowMs: Long, cooldownMs: Long = STREAM_ERROR_COOLDOWN_MS) {
+            cooldownUntil[viewNum] = nowMs + cooldownMs
+            consecutiveNoQr[viewNum] = 0
+        }
+
+        fun reportValidNoQr(viewNum: Int) {
+            consecutiveNoQr[viewNum] = (consecutiveNoQr[viewNum] ?: 0) + 1
+        }
     }
 
     private val appContext = context.applicationContext
@@ -55,7 +151,8 @@ internal class SmartLiveQrRollcallManager(
         val viewName: String,
         val bitmap: Bitmap?,
         val detectedQr: String?,
-        val message: String
+        val message: String,
+        val viewNum: Int = 0
     )
 
     suspend fun tryAutoSignFromLive(
@@ -136,24 +233,20 @@ internal class SmartLiveQrRollcallManager(
             }
 
             val candidates = liveClient.selectOptimalCandidateViews(playableViews).ifEmpty { playableViews }
+            val scheduler = LiveViewScheduler(candidates)
             val startTime = System.currentTimeMillis()
             var frameCounter = 0
-            var candidateIndex = 0
             val triedQrTokens = mutableSetOf<String>()
             var lastBatchResults: List<MultiAccountRollcallResult> = emptyList()
 
             while (isActive && (System.currentTimeMillis() - startTime) < maxDurationSeconds * 1000L) {
                 frameCounter++
+                val now = System.currentTimeMillis()
                 val preferredViewNum = preferredViewNumProvider?.invoke()
-                val targetView = if (preferredViewNum != null) {
-                    playableViews.firstOrNull { it.deviViewNum == preferredViewNum }
-                        ?: candidates[candidateIndex % candidates.size]
-                } else if (candidates.size == 1) {
-                    candidates[0]
-                } else {
-                    candidates[candidateIndex % candidates.size]
+                val preferredView = preferredViewNum?.let { num ->
+                    playableViews.firstOrNull { it.deviViewNum == num }
                 }
-                candidateIndex++
+                val targetView = scheduler.nextView(preferredView, now)
 
                 val viewUrl = targetView.getFullPlayUrl()
                 if (viewUrl.isNullOrBlank()) {
@@ -173,12 +266,49 @@ internal class SmartLiveQrRollcallManager(
                 val decodedFrame = attempt.frame
 
                 if (decodedFrame != null) {
+                    val signalState = detectFrameSignalState(decodedFrame.bitmap)
+                    if (signalState != FrameSignalState.VALID && preferredView == null) {
+                        val checkTime = System.currentTimeMillis()
+                        val hasAlt = scheduler.hasAlternativeReady(targetView.deviViewNum, checkTime)
+                        scheduler.reportSignalLoss(targetView.deviViewNum, checkTime)
+                        val lossHint = if (signalState == FrameSignalState.BLUE_NO_SIGNAL) {
+                            "检测到【${targetView.viewName}】蓝屏信号丢失" +
+                                if (hasAlt) "，已自动切换备用机位..." else ""
+                        } else {
+                            "检测到【${targetView.viewName}】黑屏无信号" +
+                                if (hasAlt) "，已自动切换备用机位..." else ""
+                        }
+                        withContext(Dispatchers.Main) {
+                            onFrameCaptured(
+                                FrameObservation(
+                                    frameIndex = frameCounter,
+                                    viewName = targetView.viewName,
+                                    bitmap = decodedFrame.bitmap,
+                                    detectedQr = null,
+                                    message = lossHint,
+                                    viewNum = targetView.deviViewNum
+                                )
+                            )
+                        }
+                        if (hasAlt) {
+                            delay(150L)
+                            continue
+                        }
+                        delay(intervalMs)
+                        continue
+                    }
+
                     val scanRes = scanQrFromBitmap(decodedFrame.bitmap)
                     val qr = scanRes.getOrNull()
                     val scannerErr = scanRes.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                    if (qr.isNullOrBlank()) {
+                        scheduler.reportValidNoQr(targetView.deviViewNum)
+                    }
                     val observationMsg = when {
                         !qr.isNullOrBlank() && testOnlyNoSubmit -> describeDetectedQrForTest(qr)
                         !qr.isNullOrBlank() -> "成功捕获到二维码"
+                        signalState == FrameSignalState.BLUE_NO_SIGNAL -> "当前机位蓝屏信号丢失，可点击切换通道"
+                        signalState == FrameSignalState.DARK_NO_SIGNAL -> "当前机位黑屏无信号，可点击切换通道"
                         scannerErr != null -> "已获取 ${decodedFrame.width}x${decodedFrame.height} 画面帧（识码器不可用: $scannerErr）"
                         else -> "已获取 ${decodedFrame.width}x${decodedFrame.height} 画面帧，未检测到二维码"
                     }
@@ -190,7 +320,8 @@ internal class SmartLiveQrRollcallManager(
                                 viewName = targetView.viewName,
                                 bitmap = decodedFrame.bitmap,
                                 detectedQr = qr,
-                                message = observationMsg
+                                message = observationMsg,
+                                viewNum = targetView.deviViewNum
                             )
                         )
                     }
@@ -322,6 +453,11 @@ internal class SmartLiveQrRollcallManager(
                         }
                     }
                 } else {
+                    val checkTime = System.currentTimeMillis()
+                    val hasAlt = preferredView == null && scheduler.hasAlternativeReady(targetView.deviViewNum, checkTime)
+                    if (preferredView == null) {
+                        scheduler.reportStreamFailure(targetView.deviViewNum, checkTime)
+                    }
                     withContext(Dispatchers.Main) {
                         onFrameCaptured(
                             FrameObservation(
@@ -329,9 +465,14 @@ internal class SmartLiveQrRollcallManager(
                                 viewName = targetView.viewName,
                                 bitmap = null,
                                 detectedQr = null,
-                                message = attempt.errorReason ?: "第 $frameCounter 帧解码等待中..."
+                                message = attempt.errorReason ?: "第 $frameCounter 帧解码等待中...",
+                                viewNum = targetView.deviViewNum
                             )
                         )
+                    }
+                    if (hasAlt) {
+                        delay(250L)
+                        continue
                     }
                 }
 
