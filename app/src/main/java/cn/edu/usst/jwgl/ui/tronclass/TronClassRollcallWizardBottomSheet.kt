@@ -15,8 +15,9 @@ import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.databinding.DialogTronclassRollcallWizardBinding
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
 import cn.edu.usst.jwgl.ui.common.NotificationDiagnosticBottomSheet
+import cn.edu.usst.jwgl.util.AutoSignCoordinator
+import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
 import cn.edu.usst.jwgl.util.RollcallPermissionGuide
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
@@ -196,7 +197,7 @@ class TronClassRollcallWizardBottomSheet : BottomSheetDialogFragment() {
                 Toast.makeText(ctx, "自动签到功能需要先开启上课签到后台监听", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            DevAddonManager.getEntry(ctx).autoSignExtension.showStrategyConfigDialog(requireActivity()) {
+            AutoSignCoordinator.showStrategyConfigDialog(requireActivity()) {
                 updateSwitchStates(prefs)
             }
         }
@@ -258,8 +259,8 @@ class TronClassRollcallWizardBottomSheet : BottomSheetDialogFragment() {
             else -> "已开启 · 仅锁定当前课程 50~60s 低频探测，发现即弹窗"
         }
 
-        // 自动提交项（受开发者扩展包管控：未激活时隐藏）
-        val isDev = DevAddonManager.getEntry(ctx).autoSignExtension.isAutoSignAvailable()
+        // 自动提交项（受开发者模式管控：未激活时隐藏）
+        val isDev = DeveloperModeManager.isDeveloperMode(ctx)
         binding.layoutAutoSignRow.visibility = if (isDev) View.VISIBLE else View.GONE
         binding.dividerAutoSign.visibility = if (isDev) View.VISIBLE else View.GONE
         binding.layoutMultiAccountSignRow.visibility = if (isDev) View.VISIBLE else View.GONE

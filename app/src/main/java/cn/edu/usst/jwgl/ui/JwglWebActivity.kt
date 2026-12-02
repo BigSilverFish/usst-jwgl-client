@@ -46,14 +46,14 @@ import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.LiveWebBannerHost
-import cn.edu.usst.jwgl.devapi.LiveWebSessionHandle
 import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityWebViewBinding
 import cn.edu.usst.jwgl.ui.tronclass.ChaoXingNavigator
 import cn.edu.usst.jwgl.util.CookieSyncHelper
+import cn.edu.usst.jwgl.util.DeveloperModeManager
+import android.view.Menu
+import android.view.MenuItem
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -95,6 +95,12 @@ class JwglWebActivity : AppCompatActivity() {
         const val RESULT_EXTRA_CHAOXING_SIGN_COMPLETED = "result_cx_sign_completed"
         const val RESULT_EXTRA_CHAOXING_SIGN_COURSE_ID = "result_cx_sign_course_id"
         const val RESULT_EXTRA_CHAOXING_SIGN_CLASS_ID = "result_cx_sign_class_id"
+
+        private const val MENU_TOGGLE_SCREEN_SIGNIN = Menu.FIRST + 101
+        private const val MENU_CAPTURE_SCREEN_NOW = Menu.FIRST + 102
+        private const val MENU_TOGGLE_CHASE_FRAME = Menu.FIRST + 103
+        private const val MENU_SYNC_LIVE_NOW = Menu.FIRST + 104
+        private const val MENU_TEST_FRAME_GRAB = Menu.FIRST + 105
 
         fun createChaoXingSignIntent(
             context: Context,
@@ -183,7 +189,12 @@ class JwglWebActivity : AppCompatActivity() {
     private var pendingCameraPhotoUri: Uri? = null
     private var pendingCameraPhotoFile: File? = null
 
-    private var liveWebSessionHandle: LiveWebSessionHandle? = null
+    private var liveRollcallController: LiveRollcallWebController? = null
+    private var liveChaseController: LiveStreamChaseController? = null
+    private var liveBannerHost: LiveWebBannerHost? = null
+    private var liveMenuItems: List<MenuItem> = emptyList()
+    private var itemToggleScreenSignIn: MenuItem? = null
+    private var itemToggleChaseFrame: MenuItem? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -480,86 +491,132 @@ class JwglWebActivity : AppCompatActivity() {
         }
 
         val isNumberFabMode = intent.getBooleanExtra(EXTRA_ENABLE_LIVE_NUMBER_FAB, false)
+        liveBannerHost = bannerHost
 
-        if (!isChaoXingSignMode) {
-            liveWebSessionHandle = DevAddonManager.getEntry(this).liveScreenExtension.attachWebLiveSession(
+        if (!isChaoXingSignMode && DeveloperModeManager.isDeveloperMode(this)) {
+            val rollcallCtrl = LiveRollcallWebController(
                 activity = this,
                 webView = binding.webView,
-                toolbarMenu = binding.toolbar.menu,
                 bannerHost = bannerHost,
                 isNumberFabMode = isNumberFabMode,
-                onSetupNumberFab = ::setupNumberRollcallFab
+                scope = lifecycleScope,
+                onSetupNumberRollcallFab = ::setupNumberRollcallFab
             )
+            val chaseCtrl = LiveStreamChaseController(this, binding.webView)
+            liveRollcallController = rollcallCtrl
+            liveChaseController = chaseCtrl
 
-            liveWebSessionHandle?.onPageFinished(targetUrl.contains("live.usst.edu.cn"))
+            val toolbarMenu = binding.toolbar.menu
+            val toggleSign = toolbarMenu.add(Menu.NONE, MENU_TOGGLE_SCREEN_SIGNIN, 100, "🎯 大屏自动签到 (已开启)")
+            val captureNow = toolbarMenu.add(Menu.NONE, MENU_CAPTURE_SCREEN_NOW, 101, "⚡ 立即识别大屏二维码签到")
+            val toggleChase = toolbarMenu.add(Menu.NONE, MENU_TOGGLE_CHASE_FRAME, 102, "🚀 直播低延迟追帧 (已开启)")
+            val syncNow = toolbarMenu.add(Menu.NONE, MENU_SYNC_LIVE_NOW, 103, "⚡ 立即追赶至最新画面")
+            val testGrab = toolbarMenu.add(Menu.NONE, MENU_TEST_FRAME_GRAB, 104, "🧪 诊断多机位视频流")
+
+            val allItems = listOf(toggleSign, captureNow, toggleChase, syncNow, testGrab)
+            allItems.forEach {
+                it.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                it.isVisible = false
+            }
+            itemToggleScreenSignIn = toggleSign
+            itemToggleChaseFrame = toggleChase
+            liveMenuItems = allItems
+
+            binding.webView.addJavascriptInterface(rollcallCtrl.createJsBridge(), "AndroidLiveQrTest")
         }
 
-
+        if (!isChaoXingSignMode) {
+            updateLiveSessionForPage(targetUrl.contains("live.usst.edu.cn"))
+        }
 
         // 悬浮横幅关闭按钮
-
         binding.btnRollcallBannerClose.setOnClickListener {
-
             binding.cardRollcallBanner.visibility = View.GONE
-
         }
-
-
 
         binding.toolbar.setOnMenuItemClickListener { item ->
-
             when (item.itemId) {
-
                 R.id.action_refresh -> {
-
                     binding.webView.reload()
-
                     true
-
                 }
-
                 R.id.action_toggle_desktop -> {
-
                     isDesktopMode = !isDesktopMode
-
                     applyUserAgent(binding.webView.url ?: targetUrl)
-
                     updateDesktopMenuItemTitle()
-
                     binding.webView.reload()
-
                     val toastText = if (isDesktopMode) "已切换至电脑版视图" else "已切换至手机版视图"
-
                     Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
-
                     true
-
                 }
-
                 R.id.action_open_external -> {
-
                     val currentUrl = binding.webView.url ?: targetUrl
-
                     try {
-
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
-
                     } catch (e: Exception) {
-
                         Toast.makeText(this, "无法调用外部浏览器打开", Toast.LENGTH_SHORT).show()
-
                     }
-
                     true
-
                 }
-
-                else -> liveWebSessionHandle?.onMenuItemSelected(item.itemId, item) ?: false
-
+                MENU_TOGGLE_SCREEN_SIGNIN -> {
+                    val rollcallCtrl = liveRollcallController ?: return@setOnMenuItemClickListener false
+                    rollcallCtrl.isScreenAutoSignInEnabled = !rollcallCtrl.isScreenAutoSignInEnabled
+                    item.title = if (rollcallCtrl.isScreenAutoSignInEnabled) {
+                        "大屏自动签到 (已开启)"
+                    } else {
+                        "大屏自动签到 (已暂停)"
+                    }
+                    if (rollcallCtrl.isScreenAutoSignInEnabled) {
+                        rollcallCtrl.startLiveRollcallWatcher()
+                        Toast.makeText(this, "已开启大屏签到感知：捕捉到老师发起签到时将自动从大屏扫码", Toast.LENGTH_SHORT).show()
+                    } else {
+                        rollcallCtrl.stopLiveRollcallWatcher()
+                        liveBannerHost?.hideBanner()
+                        Toast.makeText(this, "已暂停大屏签到感知", Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
+                MENU_CAPTURE_SCREEN_NOW -> {
+                    liveRollcallController?.capturePptFrameNow() ?: return@setOnMenuItemClickListener false
+                    true
+                }
+                MENU_TOGGLE_CHASE_FRAME -> {
+                    liveChaseController?.toggleLiveChaseFrame(item) ?: return@setOnMenuItemClickListener false
+                    true
+                }
+                MENU_SYNC_LIVE_NOW -> {
+                    liveChaseController?.triggerManualSyncLiveNow() ?: return@setOnMenuItemClickListener false
+                    true
+                }
+                MENU_TEST_FRAME_GRAB -> {
+                    val rollcallCtrl = liveRollcallController ?: return@setOnMenuItemClickListener false
+                    Toast.makeText(this, "正在抓取视频帧与延迟数据...", Toast.LENGTH_SHORT).show()
+                    rollcallCtrl.injectFrameGrabTestJs()
+                    true
+                }
+                else -> false
             }
-
         }
+    }
 
+    private fun updateLiveSessionForPage(isLiveUrl: Boolean) {
+        val rollcallCtrl = liveRollcallController ?: return
+        val chaseCtrl = liveChaseController ?: return
+        liveMenuItems.forEach { it.isVisible = isLiveUrl }
+        itemToggleScreenSignIn?.title = if (rollcallCtrl.isScreenAutoSignInEnabled) {
+            "大屏自动签到 (已开启)"
+        } else {
+            "大屏自动签到 (已暂停)"
+        }
+        itemToggleChaseFrame?.title = if (chaseCtrl.isLiveChaseFrameEnabled) {
+            "直播低延迟追帧 (已开启)"
+        } else {
+            "直播低延迟追帧 (已暂停)"
+        }
+        if (isLiveUrl) {
+            rollcallCtrl.startLiveRollcallWatcher()
+            chaseCtrl.startLiveChaseFrameGuard()
+        }
     }
 
 
@@ -951,7 +1008,7 @@ class JwglWebActivity : AppCompatActivity() {
 
                 val isLivePage = url != null && url.contains("live.usst.edu.cn")
                 if (!isChaoXingSignMode) {
-                    liveWebSessionHandle?.onPageFinished(isLivePage)
+                    updateLiveSessionForPage(isLivePage)
                 }
 
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
@@ -1531,8 +1588,10 @@ class JwglWebActivity : AppCompatActivity() {
     override fun onDestroy() {
         chaoXingSignProbeJob?.cancel()
         chaoXingSignProbeJob = null
-        liveWebSessionHandle?.onDestroy()
-        liveWebSessionHandle = null
+        liveRollcallController?.stopLiveRollcallWatcher()
+        liveRollcallController = null
+        liveChaseController = null
+        liveBannerHost = null
         if (customVideoView != null) {
             binding.webView.webChromeClient?.onHideCustomView()
         }

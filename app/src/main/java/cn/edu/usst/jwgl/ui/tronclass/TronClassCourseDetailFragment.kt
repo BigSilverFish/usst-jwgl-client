@@ -22,8 +22,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.HostActivityBrief
 import java.util.Locale
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -1135,36 +1133,15 @@ class TronClassCourseDetailFragment : Fragment() {
     private fun showInteractionDetailDialog(act: TronClassActivityItem) = discussionHelper.showInteractionDetailDialog(act) { showActivityUploadsSheet(it) }
     private fun showTopicDetailBottomSheet(discussion: TronClassDiscussion) = discussionHelper.showTopicDetailBottomSheet(discussion)
     private fun showCreateTopicDialog(defaultCategoryId: Long? = null, defaultActivityId: Long? = null) = discussionHelper.showCreateTopicDialog(defaultCategoryId, defaultActivityId)
-    private fun startAutoBrushProgress() {
-        val context = context ?: return
-        val autoBrushExt = DevAddonManager.getEntry(context).autoBrushExtension
-        if (!autoBrushExt.isAutoBrushAvailable()) {
-            Toast.makeText(context, "请先安装并启用开发者扩展包", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (courseId <= 0L || cachedActivities.isEmpty()) {
-            Toast.makeText(context, "自动刷课仅支持一网畅学课程活动", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val briefs = cachedActivities.map { act ->
-            val isVideoCategory = act.getCategory() == TronClassActivityCategory.ONLINE_VIDEO ||
-                act.isRecordedLessonActivity()
-            HostActivityBrief(
-                id = act.id,
-                type = if (isVideoCategory) "online_video" else (act.type ?: "material"),
-                completeness = act.completeness,
-                videoDuration = act.getVideoDuration(),
-                uploadIds = act.getAllUploads().map { it.id }
-            )
-        }
-        autoBrushExt.startAutoBrush(requireActivity(), courseId, briefs) {
-            if (isAdded) {
-                loadCourseData(forceRefresh = true)
-            }
-        }
-    }
-
+    private fun startAutoBrushProgress() {
+        val context = context ?: return
+        AutoBrushHelper.startAutoBrush(requireActivity(), client, courseId, cachedActivities) {
+            if (isAdded) {
+                loadCourseData(forceRefresh = true)
+            }
+        }
+    }
+
     private fun buildCourseStructure(
         modules: List<TronClassModule>,
         activities: List<TronClassActivityItem>,

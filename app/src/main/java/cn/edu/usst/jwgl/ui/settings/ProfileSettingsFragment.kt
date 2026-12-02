@@ -72,6 +72,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
     private var isTabletLandscapeMode = false
     private var lastHeaderHeightPx = 0
     private var lastBottomPaddingPx = 0
+    private var isHeaderBlurActive = true
     private var pendingReminderType: ReminderType? = null
 
     private val requestNotificationPermissionLauncher = registerForActivityResult(
@@ -157,12 +158,16 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         applyWindowInsets()
         setupListeners()
 
-        binding.llProfileHeaderContainer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        binding.llProfileHeaderContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
             val h = bottom - top
             val oldH = oldBottom - oldTop
-            if (h > 0 && (h != oldH || h != lastHeaderHeightPx)) {
-                lastHeaderHeightPx = h
-                applyPanePaddings()
+            if (h > 0 && h != oldH && h != lastHeaderHeightPx) {
+                v.post {
+                    if (_binding != null && h != lastHeaderHeightPx) {
+                        lastHeaderHeightPx = h
+                        applyPanePaddings()
+                    }
+                }
             }
         }
         binding.llProfileHeaderContainer.post {
@@ -188,7 +193,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
 
     override fun onResume() {
         super.onResume()
-        context?.let { cn.edu.usst.jwgl.devaddon.DevAddonManager.refreshIfPackageChanged(it) }
         syncAdaptiveState()
         refreshSettingsState()
     }
@@ -218,7 +222,17 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             binding.blurViewProfile.setupWith(rootView, RenderEffectBlur())
                 .setFrameClearDrawable(decorView.background)
                 .setBlurRadius(20f)
+                .setBlurAutoUpdate(isHeaderBlurActive)
         } catch (_: Exception) {}
+    }
+
+    fun setHeaderBlurAutoUpdate(enabled: Boolean) {
+        isHeaderBlurActive = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && _binding != null) {
+            try {
+                binding.blurViewProfile.setBlurAutoUpdate(enabled)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun applyWindowInsets() {
@@ -381,7 +395,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val semesterSummary = "${semConfig.currentSemester} · 第 1 周 ${semConfig.week1Monday}"
         val diagnosticSnapshot = NotificationDiagnosticHelper.inspectRollcallPermissions(ctx)
 
-        val addonInfo = cn.edu.usst.jwgl.devaddon.DevAddonManager.getStatusInfo(ctx)
         val state = ProfileSettingsState(
             studentName = studentName,
             studentId = studentId,
@@ -396,11 +409,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             isTabletLandscape = isTablet,
             isBottomBarMode = isBottomMode,
             isDeveloperMode = DeveloperModeManager.isDeveloperMode(ctx),
-            devAddonStatus = addonInfo.status,
-            devAddonVersionName = addonInfo.versionName,
-            isDevAddonUserEnabled = addonInfo.isUserEnabled,
-            devAddonRequiresRestart = addonInfo.requiresRestart,
-            devAddonErrorMessage = addonInfo.errorMessage,
             darkModeLabel = ThemeManager.getThemeModeName(ThemeManager.getThemeMode(ctx)),
             phoneNavModeLabel = phoneNavShortLabel,
             isDoubleTapDrawerEnabled = TimetableSettingHelper.isDoubleTapOpenDrawerEnabled(ctx),
@@ -561,14 +569,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
                 }
             }
             SettingsItemId.DISCLAIMER -> act.showAuthorDisclaimerDialog(allowDismiss = true)
-            SettingsItemId.DEV_ADDON_STATUS -> {
-                val addonInfo = cn.edu.usst.jwgl.devaddon.DevAddonManager.getStatusInfo(act)
-                if (addonInfo.status == cn.edu.usst.jwgl.devapi.DevAddonStatus.SIGNATURE_MISMATCH) {
-                    Toast.makeText(act, "开发者扩展包与主程序签名不一致，请卸载后安装同签名版本", Toast.LENGTH_LONG).show()
-                } else {
-                    act.checkDevpackUpdate()
-                }
-            }
             else -> {}
         }
     }
@@ -699,15 +699,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             }
             SettingsItemId.POWERFUL_REMINDER -> {
                 CourseReminderManager.setPowerfulReminderEnabled(ctx, isChecked)
-                refreshSettingsState()
-            }
-            SettingsItemId.DEV_ADDON_STATUS -> {
-                cn.edu.usst.jwgl.devaddon.DevAddonManager.setUserEnabled(ctx, isChecked)
-                Toast.makeText(
-                    ctx,
-                    if (isChecked) "开发者扩展包已启用" else "开发者扩展包已停用",
-                    Toast.LENGTH_SHORT
-                ).show()
                 refreshSettingsState()
             }
             else -> {}

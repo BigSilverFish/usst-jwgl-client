@@ -16,10 +16,9 @@ import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.DevAddonStatus
-import cn.edu.usst.jwgl.devapi.DevApiConstants
 import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
+import cn.edu.usst.jwgl.ui.tronclass.LiveFrameTestHelper
+import cn.edu.usst.jwgl.util.AutoSignCoordinator
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
@@ -28,8 +27,6 @@ import cn.edu.usst.jwgl.util.ThemeManager
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -264,21 +261,21 @@ internal class MainSettingsDialogController(
             .safeShow()
     }
 
-    fun showRollcallAutoSignDelayDialog() {
-        DevAddonManager.getEntry(activity).autoSignExtension.showStrategyConfigDialog(activity) {
-            activity.notifyProfileSettingsChanged()
-        }
-    }
-
+    fun showRollcallAutoSignDelayDialog() {
+        AutoSignCoordinator.showStrategyConfigDialog(activity) {
+            activity.notifyProfileSettingsChanged()
+        }
+    }
+
     fun showNotificationSettingsDialog() {
         val bottomSheet = cn.edu.usst.jwgl.ui.common.NotificationDiagnosticBottomSheet()
         bottomSheet.show(activity.supportFragmentManager, "NotificationDiagnostic")
     }
 
-    fun showLiveFrameTestDialog(keyword: String = "") {
-        DevAddonManager.getEntry(activity).liveScreenExtension.showLiveFrameTestDialog(activity, keyword)
-    }
-
+    fun showLiveFrameTestDialog(keyword: String = "") {
+        LiveFrameTestHelper.showLiveFrameTestDialog(activity, keyword)
+    }
+
     fun showAuthorDisclaimerDialog(allowDismiss: Boolean = false) {
         val existing = activity.supportFragmentManager.findFragmentByTag(AuthorDisclaimerBottomSheet.TAG) as? AuthorDisclaimerBottomSheet
         existing?.dismiss()
@@ -305,22 +302,7 @@ internal class MainSettingsDialogController(
         isSyncingConfig = true
         activity.lifecycleScope.launch {
             try {
-                val addonSnapshot = DevAddonManager.getInstalledSnapshot(activity)
-                val addonStatusInfo = DevAddonManager.getStatusInfo(activity)
-                val shouldProbeDevpack = addonSnapshot.installed &&
-                    addonSnapshot.updateConfigUrls.isNotEmpty() &&
-                    addonStatusInfo.status != DevAddonStatus.SIGNATURE_MISMATCH
-
-                val (configResult, devpackResult) = coroutineScope {
-                    val configDeferred = async { RemoteConfigManager.fetchConfig(activity) }
-                    val devpackDeferred = if (shouldProbeDevpack) {
-                        async { RemoteConfigManager.fetchDevpackConfig(activity, addonSnapshot.updateConfigUrls) }
-                    } else {
-                        null
-                    }
-                    Pair(configDeferred.await(), devpackDeferred?.await())
-                }
-
+                val configResult = RemoteConfigManager.fetchConfig(activity)
                 val configSuccess = configResult.isSuccess
                 configResult.onSuccess { config ->
                     RemoteConfigManager.markDailySyncCompleted(activity)
@@ -355,26 +337,8 @@ internal class MainSettingsDialogController(
                         RemoteConfigManager.getLatestVersion().forceUpdate
                 }
 
-                val devpackFetched = devpackResult?.isSuccess == true
-                val devpackAvailable = shouldProbeDevpack && RemoteConfigManager.isDevpackUpdateAvailable(
-                    installedVersionCode = addonSnapshot.versionCode,
-                    hostVersionCode = BuildConfig.VERSION_CODE,
-                    isInstalled = true
-                )
-                val hasDevpackUpdate = if (devpackFetched) {
-                    devpackAvailable
-                } else {
-                    devpackAvailable && RemoteConfigManager.getLatestDevpackVersion().forceUpdate
-                }
-
                 if (hasAppUpdate) {
                     showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = isManual)
-                } else if (hasDevpackUpdate) {
-                    UpdateDialogHelper.showDevpackUpdateDialog(
-                        activity = activity,
-                        devpackInfo = RemoteConfigManager.getLatestDevpackVersion(),
-                        forceShow = isManual
-                    )
                 } else if (isManual) {
                     if (configSuccess) {
                         Toast.makeText(activity, "当前已是最新版本，校历与调休配置已同步", Toast.LENGTH_SHORT).show()
@@ -413,53 +377,6 @@ internal class MainSettingsDialogController(
 
     fun showUpdateDialog(versionInfo: AppVersionInfo, isManual: Boolean = false) {
         UpdateDialogHelper.showUpdateDialog(activity, versionInfo, forceShow = isManual)
-    }
-
-    fun checkDevpackUpdateForAction() {
-        if (isSyncingConfig) return
-        isSyncingConfig = true
-        activity.lifecycleScope.launch {
-            try {
-                val statusInfo = DevAddonManager.getStatusInfo(activity)
-                val snapshot = DevAddonManager.getInstalledSnapshot(activity)
-                if (snapshot.updateConfigUrls.isEmpty()) {
-                    Toast.makeText(activity, "当前扩展包未声明更新配置地址", Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                RemoteConfigManager.fetchDevpackConfig(activity, snapshot.updateConfigUrls)
-                    .onSuccess { devpackConfig ->
-                        val latest = devpackConfig.devpackVersion
-                        if (!RemoteConfigManager.isDevpackCompatible(latest, BuildConfig.VERSION_CODE)) {
-                            Toast.makeText(
-                                activity,
-                                "暂无匹配当前主程序接口版本 (API v${DevApiConstants.DEV_API_VERSION}) 的扩展包",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            return@onSuccess
-                        }
-                        val needsReinstallForApi = statusInfo.status == DevAddonStatus.INCOMPATIBLE_API ||
-                            statusInfo.status == DevAddonStatus.LOAD_ERROR
-                        if (!snapshot.installed || needsReinstallForApi || latest.versionCode.toLong() > snapshot.versionCode) {
-                            UpdateDialogHelper.showDevpackUpdateDialog(activity, latest, forceShow = true)
-                        } else {
-                            Toast.makeText(
-                                activity,
-                                "当前扩展包已是最新版本 (v${snapshot.versionName ?: latest.versionName})",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                    .onFailure { error ->
-                        Toast.makeText(
-                            activity,
-                            "获取扩展包更新失败: ${error.message ?: "请检查网络"}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-            } finally {
-                isSyncingConfig = false
-            }
-        }
     }
 
     fun MaterialAlertDialogBuilder.safeShow() {

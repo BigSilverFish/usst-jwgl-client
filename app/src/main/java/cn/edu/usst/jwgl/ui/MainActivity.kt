@@ -54,18 +54,23 @@ import cn.edu.usst.jwgl.data.wakeup.WakeupScheduleImporter
 import cn.edu.usst.jwgl.databinding.ActivityMainBinding
 import cn.edu.usst.jwgl.databinding.LayoutPageMoreFeaturesBinding
 import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
+import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.ui.grades.GradesFragment
 import cn.edu.usst.jwgl.ui.settings.ProfileSettingsFragment
 import cn.edu.usst.jwgl.ui.wakeup.AddCourseActivity
 import cn.edu.usst.jwgl.ui.wakeup.ScheduleManagerBottomSheet
 import cn.edu.usst.jwgl.ui.wakeup.SchedulePagerAdapter
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.TronClassCourse
 import cn.edu.usst.jwgl.ui.tronclass.TronClassFragment
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
+import cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler
 import android.app.ProgressDialog
 import android.widget.EditText
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import cn.edu.usst.jwgl.util.ApkDownloadHelper
 import cn.edu.usst.jwgl.util.CalendarExportHelper
 import android.Manifest
@@ -575,29 +580,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleStaggeredWarmup() {
-        // 第一阶段错峰预热：启动 1.5 秒后（避开冷启动首屏后台 I/O 和用户刚进界面的黄金交互期）预热成绩页
-        binding.root.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            val fm = supportFragmentManager
-            if (fm.findFragmentByTag("GradesFragment") == null) {
-                fm.beginTransaction()
-                    .add(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
-                    .commitAllowingStateLoss()
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            // 第一阶段后台预热：启动 250ms 后顺序完成轻量缓存与 Keystore 预热，避免多路并发抢占 keystore2
+            delay(250L)
+            if (!isGuestMode) {
+                val activeSid = try {
+                    AuthPreferences.currentStudentId(appCtx)
+                } catch (_: Exception) {
+                    ""
+                }
+                if (activeSid.isNotBlank()) {
+                    try {
+                        DataCacheManager.getInstance(appCtx).warmUpGradesCache(activeSid)
+                    } catch (_: Exception) {}
+                    try {
+                        TronClassDataCacheManager.getInstance(appCtx).warmUpHomeCache(activeSid)
+                    } catch (_: Exception) {}
+                    try {
+                        val tcPrefs = TronClassPreferences.getInstance(appCtx)
+                        tcPrefs.warmUp(activeSid)
+                        if (tcPrefs.isDualPlatformModeEnabled()) {
+                            ChaoXingPreferences.getInstance(appCtx).warmUp(activeSid)
+                        }
+                    } catch (_: Exception) {}
+                }
             }
-        }, 1500L)
 
-        // 第二阶段错峰预热：启动 3.0 秒后在单独帧预热一网畅学页 & 同步桌面微件数据
-        binding.root.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            val fm = supportFragmentManager
-            if (fm.findFragmentByTag("TronClassFragment") == null) {
-                fm.beginTransaction()
-                    .add(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
-                    .commitAllowingStateLoss()
-            }
-            cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler.scheduleOrUpdate(this)
-            cn.edu.usst.jwgl.worker.WidgetFeedSyncScheduler.triggerImmediateSync(this)
-        }, 3000L)
+            // 第二阶段后台调度：约 2.5s 后按需同步桌面微件周期任务（无微件时不拉起 WorkManager）
+            delay(2250L)
+            try {
+                if (WidgetFeedSyncScheduler.needsWorkManagerSync(appCtx)) {
+                    WidgetFeedSyncScheduler.scheduleOrUpdate(appCtx)
+                    WidgetFeedSyncScheduler.triggerImmediateSync(appCtx)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     internal var lastNavBarBottomInsetPx: Int = 0
@@ -702,7 +720,6 @@ class MainActivity : AppCompatActivity() {
         if (!isFirstResume) {
             reloadTimetableFromDb()
         }
-        cn.edu.usst.jwgl.devaddon.DevAddonManager.refreshIfPackageChanged(this)
         notifyProfileSettingsChanged()
         ApkDownloadHelper.pendingInstallApkFile?.let { apk ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
@@ -710,27 +727,10 @@ class MainActivity : AppCompatActivity() {
                 ApkDownloadHelper.installApk(this, apk)
             }
         }
-        val addonSnapshot = cn.edu.usst.jwgl.devaddon.DevAddonManager.getInstalledSnapshot(this)
-        val addonStatusInfo = cn.edu.usst.jwgl.devaddon.DevAddonManager.getStatusInfo(this)
         if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
             RemoteConfigManager.getLatestVersion().forceUpdate
         ) {
             showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = false)
-        } else if (addonSnapshot.installed &&
-            addonSnapshot.updateConfigUrls.isNotEmpty() &&
-            addonStatusInfo.status != cn.edu.usst.jwgl.devapi.DevAddonStatus.SIGNATURE_MISMATCH &&
-            RemoteConfigManager.isDevpackUpdateAvailable(
-                installedVersionCode = addonSnapshot.versionCode,
-                hostVersionCode = BuildConfig.VERSION_CODE,
-                isInstalled = true
-            ) &&
-            RemoteConfigManager.getLatestDevpackVersion().forceUpdate
-        ) {
-            UpdateDialogHelper.showDevpackUpdateDialog(
-                activity = this,
-                devpackInfo = RemoteConfigManager.getLatestDevpackVersion(),
-                forceShow = false
-            )
         } else if (RemoteConfigManager.shouldPerformDailySync(this)) {
             syncRemoteConfig(isManual = false)
         }
@@ -1357,9 +1357,7 @@ class MainActivity : AppCompatActivity() {
             MainTab.GRADES -> {
                 val gf = supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment
                 if (gf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerGrades, GradesFragment.newInstance(), "GradesFragment")
                 } else {
                     gf.syncDrawerButtonVisibility()
                 }
@@ -1367,9 +1365,7 @@ class MainActivity : AppCompatActivity() {
             MainTab.TRONCLASS -> {
                 val tf = supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment
                 if (tf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerTronclass, TronClassFragment.newInstance(), "TronClassFragment")
                 } else {
                     tf.onTabSelected()
                 }
@@ -1383,43 +1379,88 @@ class MainActivity : AppCompatActivity() {
             }
             MainTab.COURSE_SEARCH -> {
                 if (supportFragmentManager.findFragmentByTag("SchoolCourseSearchFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerCourseSearch, cn.edu.usst.jwgl.ui.school.SchoolCourseSearchFragment.newInstance(), "SchoolCourseSearchFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerCourseSearch,
+                        cn.edu.usst.jwgl.ui.school.SchoolCourseSearchFragment.newInstance(),
+                        "SchoolCourseSearchFragment"
+                    )
                 }
             }
             MainTab.FREE_CLASSROOM -> {
                 if (supportFragmentManager.findFragmentByTag("FreeClassroomFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerFreeClassroom, cn.edu.usst.jwgl.ui.school.FreeClassroomFragment.newInstance(), "FreeClassroomFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerFreeClassroom,
+                        cn.edu.usst.jwgl.ui.school.FreeClassroomFragment.newInstance(),
+                        "FreeClassroomFragment"
+                    )
                 }
             }
             MainTab.EXAM_QUERY -> {
                 if (supportFragmentManager.findFragmentByTag("ExamQueryFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerExamQuery, cn.edu.usst.jwgl.ui.exam.ExamQueryFragment.newInstance(), "ExamQueryFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerExamQuery,
+                        cn.edu.usst.jwgl.ui.exam.ExamQueryFragment.newInstance(),
+                        "ExamQueryFragment"
+                    )
                 }
             }
             MainTab.GRADE_REPORTS -> {
                 if (supportFragmentManager.findFragmentByTag("GradeReportsFragment") == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerGradeReports, cn.edu.usst.jwgl.ui.school.GradeReportsFragment.newInstance(), "GradeReportsFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(
+                        R.id.containerGradeReports,
+                        cn.edu.usst.jwgl.ui.school.GradeReportsFragment.newInstance(),
+                        "GradeReportsFragment"
+                    )
                 }
             }
             MainTab.PROFILE -> {
                 val pf = getProfileSettingsFragment()
                 if (pf == null) {
-                    supportFragmentManager.beginTransaction()
-                        .replace(R.id.containerProfile, ProfileSettingsFragment.newInstance(), "ProfileSettingsFragment")
-                        .commitAllowingStateLoss()
+                    replaceTabFragmentImmediately(R.id.containerProfile, ProfileSettingsFragment.newInstance(), "ProfileSettingsFragment")
                 } else {
                     pf.onTabSelected()
                 }
             }
         }
+        syncActiveTabBlurAutoUpdate(tab)
+    }
+
+    private fun replaceTabFragmentImmediately(
+        containerId: Int,
+        fragment: androidx.fragment.app.Fragment,
+        tag: String
+    ) {
+        if (!supportFragmentManager.isStateSaved) {
+            try {
+                supportFragmentManager.beginTransaction()
+                    .replace(containerId, fragment, tag)
+                    .commitNowAllowingStateLoss()
+                return
+            } catch (_: IllegalStateException) {
+                // Fall back to async commit if FragmentManager is already executing transactions
+            }
+        }
+        supportFragmentManager.beginTransaction()
+            .replace(containerId, fragment, tag)
+            .commitAllowingStateLoss()
+    }
+
+    private fun syncActiveTabBlurAutoUpdate(tab: MainTab) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                if (isTopBarBlurInitialized) {
+                    binding.blurViewTopBar.setBlurAutoUpdate(tab == MainTab.TIMETABLE)
+                }
+                if (isMoreFeaturesBlurInitialized) {
+                    moreFeaturesBinding?.blurViewMoreFeatures?.setBlurAutoUpdate(tab == MainTab.MORE_FEATURES)
+                }
+            } catch (_: Exception) {}
+        }
+        (supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)
+            ?.setHeaderBlurAutoUpdate(tab == MainTab.GRADES)
+        (supportFragmentManager.findFragmentByTag("TronClassFragment") as? TronClassFragment)
+            ?.setHeaderBlurAutoUpdate(tab == MainTab.TRONCLASS)
+        getProfileSettingsFragment()?.setHeaderBlurAutoUpdate(tab == MainTab.PROFILE)
     }
 
     private fun updateBottomNavActiveTab(tab: MainTab) = adaptiveLayoutController.updateBottomNavActiveTab(tab)
@@ -1846,12 +1887,15 @@ class MainActivity : AppCompatActivity() {
 
         // Custom 5-Tab Bottom Navigation Bar (Phone Bottom Mode)
         binding.tabBottomTimetable.setOnClickListener {
+            DeveloperModeManager.onBottomTabClicked(this, 0)
             switchTab(MainTab.TIMETABLE)
         }
         binding.tabBottomGrades.setOnClickListener {
+            DeveloperModeManager.onBottomTabClicked(this, 1)
             switchTab(MainTab.GRADES)
         }
         binding.tabBottomTronClass.setOnClickListener {
+            DeveloperModeManager.onBottomTabClicked(this, 2)
             if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.hasBackStack() == true) {
                 clearTronClassBackStack()
             } else {
@@ -1859,9 +1903,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.tabBottomMore.setOnClickListener {
+            DeveloperModeManager.onBottomTabClicked(this, 3)
             switchTab(MainTab.MORE_FEATURES)
         }
         binding.tabBottomProfile.setOnClickListener {
+            DeveloperModeManager.onBottomTabClicked(this, 4)
             switchTab(MainTab.PROFILE)
         }
 
@@ -1962,7 +2008,6 @@ class MainActivity : AppCompatActivity() {
 
     internal fun showAuthorDisclaimerDialog(allowDismiss: Boolean = false) = settingsDialogController.showAuthorDisclaimerDialog(allowDismiss)
     internal fun syncRemoteConfig(isManual: Boolean, force: Boolean = false) = settingsDialogController.syncRemoteConfig(isManual, force)
-    internal fun checkDevpackUpdate() = settingsDialogController.checkDevpackUpdateForAction()
     private fun showUpdateDialog(versionInfo: AppVersionInfo, isManual: Boolean = false) = settingsDialogController.showUpdateDialog(versionInfo, isManual)
 
     // ==========================================

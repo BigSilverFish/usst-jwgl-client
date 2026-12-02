@@ -3,6 +3,7 @@ package cn.edu.usst.jwgl.data.network
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import cn.edu.usst.jwgl.data.local.RollcallSubmissionStore
+import cn.edu.usst.jwgl.data.model.RollcallSubmitResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -135,5 +136,119 @@ class RollcallVerificationTest {
 
         TronClassAuthApi.invalidateVerifiedSession("2435055230")
         assertFalse(TronClassAuthApi.isSessionVerified("2435055230", "sid-1"))
+    }
+
+    @Test
+    fun parseStudentRollcallsVerification_matchesTargetUserIdWhenUserNoMissingOrDifferent() {
+        val byUserIdBody = """
+            {
+              "student_rollcalls": [
+                {"user_id": 987654, "status": "on_call_fine"}
+              ]
+            }
+        """.trimIndent()
+        assertEquals(
+            RollcallVerificationState.CONFIRMED,
+            parseStudentRollcallsVerification(byUserIdBody, "2435055230", targetUserId = 987654L)
+        )
+        assertEquals(
+            RollcallVerificationState.UNAVAILABLE,
+            parseStudentRollcallsVerification(byUserIdBody, "2435055230", targetUserId = 111111L)
+        )
+    }
+
+    @Test
+    fun releaseUnconfirmedToRejected_demotesUnknownAndConfirmedAndAllowsRetry() {
+        val store = RollcallSubmissionStore(FakeAppContext())
+        assertTrue(store.claim("2435055230", 2001L))
+        assertEquals("unknown", store.state("2435055230", 2001L))
+
+        assertTrue(store.releaseUnconfirmedToRejected("2435055230", 2001L))
+        assertEquals("rejected", store.state("2435055230", 2001L))
+        assertFalse(store.claim("2435055230", 2001L, allowRejectedRetry = false))
+        assertTrue(store.claim("2435055230", 2001L, allowRejectedRetry = true))
+
+        assertTrue(store.record("2435055230", 2001L, "confirmed"))
+        assertTrue(store.releaseUnconfirmedToRejected("2435055230", 2001L))
+        assertEquals("rejected", store.state("2435055230", 2001L))
+    }
+
+    @Test
+    fun resolveVerifiedSubmissionOutcome_preventsFailOpenFakeSuccess() {
+        val writeOk = RollcallSubmitResult(true, "已确认签到状态：已到", "已到", distance = 5.0)
+
+        // 1. CONFIRMED -> marks confirmed and returns success=true
+        val store1 = RollcallSubmissionStore(FakeAppContext())
+        assertTrue(store1.claim("2435055230", 3001L))
+        val resConfirmed = resolveVerifiedSubmissionOutcome(
+            store1, "2435055230", 3001L, writeOk, RollcallVerificationState.CONFIRMED
+        )
+        assertTrue(resConfirmed.success)
+        assertEquals("confirmed", store1.state("2435055230", 3001L))
+
+        // 2. NOT_CONFIRMED -> demotes "unknown" to "rejected" (unlocking retry) and returns success=false
+        val store2 = RollcallSubmissionStore(FakeAppContext())
+        assertTrue(store2.claim("2435055230", 3002L))
+        val resNotConfirmed = resolveVerifiedSubmissionOutcome(
+            store2, "2435055230", 3002L, writeOk, RollcallVerificationState.NOT_CONFIRMED
+        )
+        assertFalse(resNotConfirmed.success)
+        assertEquals("rejected", store2.state("2435055230", 3002L))
+
+        // 3. UNAVAILABLE -> never promotes to confirmed, keeps "unknown" lock, returns success=false
+        val store3 = RollcallSubmissionStore(FakeAppContext())
+        assertTrue(store3.claim("2435055230", 3003L))
+        val resUnavailable = resolveVerifiedSubmissionOutcome(
+            store3, "2435055230", 3003L, writeOk, RollcallVerificationState.UNAVAILABLE
+        )
+        assertFalse(resUnavailable.success)
+        assertEquals("unknown", store3.state("2435055230", 3003L))
+    }
+
+    @Test
+    fun parseRollcallAttendanceStats_matchesMultiIdFieldsAndStudentStatus() {
+        val body = """
+            {
+              "student_rollcalls": [
+                {"user_id": 987654, "student_status": "on_call_fine"},
+                {"student_id": "2435055888", "rollcall_status": "on_call_arrive_late"},
+                {"user_no": "2435055999", "status": "absent"}
+              ]
+            }
+        """.trimIndent()
+
+        val matchedByUserId = parseRollcallAttendanceStats(
+            rollcallId = 4001L,
+            body = body,
+            targetStudentId = "2435055230",
+            targetUserId = 987654L,
+            fallbackAccountId = "2435055230"
+        )
+        requireNotNull(matchedByUserId)
+        assertEquals(1, matchedByUserId.presentCount)
+        assertEquals(1, matchedByUserId.lateCount)
+        assertEquals(1, matchedByUserId.absentCount)
+        assertEquals(3, matchedByUserId.totalCount)
+        assertEquals("on_call_fine", matchedByUserId.myStatus)
+
+        val matchedByStudentId = parseRollcallAttendanceStats(
+            rollcallId = 4001L,
+            body = body,
+            targetStudentId = "2435055888",
+            targetUserId = 0L,
+            fallbackAccountId = "2435055888"
+        )
+        requireNotNull(matchedByStudentId)
+        assertEquals("on_call_arrive_late", matchedByStudentId.myStatus)
+
+        val unmatched = parseRollcallAttendanceStats(
+            rollcallId = 4001L,
+            body = body,
+            targetStudentId = "2435050000",
+            targetUserId = 111111L,
+            fallbackAccountId = "2435050000"
+        )
+        requireNotNull(unmatched)
+        assertNull(unmatched.myStatus)
     }
 }

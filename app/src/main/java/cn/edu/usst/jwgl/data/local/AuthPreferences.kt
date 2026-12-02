@@ -56,6 +56,9 @@ class AuthPreferences(private val context: Context) {
         private fun createSecurePrefs(context: Context): SharedPreferences {
             return try {
                 createEncryptedPrefsInternal(context)
+            } catch (firstErr: LinkageError) {
+                Log.w(TAG, "Hardware keystore unavailable in runtime; using volatile RAM-only store", firstErr)
+                volatileMemoryFallback
             } catch (firstEx: Exception) {
                 Log.w(TAG, "EncryptedSharedPreferences init failed, resetting corrupted keyset and retrying", firstEx)
                 try {

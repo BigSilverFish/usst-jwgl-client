@@ -4,14 +4,25 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.Spinner
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -19,15 +30,19 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.TronClassPreferences
+import cn.edu.usst.jwgl.data.model.MultiAccountRollcallResult
+import cn.edu.usst.jwgl.data.network.RollcallBatchEngine
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.DialogRadarRollcallBinding
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.HostLocation
-import cn.edu.usst.jwgl.devapi.RadarDialogAddonHandle
-import cn.edu.usst.jwgl.devapi.RadarDialogHost
 import cn.edu.usst.jwgl.util.CoordinateSystem
+import cn.edu.usst.jwgl.util.CoordinateUtils
+import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.util.RadarLocationSelection
 import cn.edu.usst.jwgl.util.RollcallLocation
+import cn.edu.usst.jwgl.util.TrilaterationSolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -44,6 +59,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
 
     private var rollcallId: Long = 0L
+    private var courseId: Long = 0L
     private var courseName: String? = null
     private var classroom: String? = null
     private var teacherLat: Double? = null
@@ -52,7 +68,18 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private var chaoXingCourseId: String? = null
     private var chaoXingClassId: String? = null
     private var locationAddress: String? = null
-    private var radarAddonHandle: RadarDialogAddonHandle? = null
+    private var isDevModeEnabled: Boolean = false
+    private var rbTeacherBeacon: RadioButton? = null
+    private var rbTrilateration: RadioButton? = null
+    private var rbBuilding: RadioButton? = null
+    private var spinnerBuildings: Spinner? = null
+    private var tvTrilaterationStatus: TextView? = null
+    private var btnStartTrilateration: Button? = null
+    private var trilaterationPanel: LinearLayout? = null
+    private var buildingPanel: LinearLayout? = null
+    private var solvedTrilaterationLocation: RollcallLocation? = null
+    private var trilaterationJob: Job? = null
+    private val batchEngine by lazy { RollcallBatchEngine(requireContext().applicationContext) }
 
     private val isChaoXingMode: Boolean
         get() = !chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()
@@ -77,8 +104,8 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             fetchDeviceLocation()
         } else {
             val b = _binding ?: return@registerForActivityResult
-            if (radarAddonHandle?.onGpsPermissionDenied() == true) {
-                b.tvGpsStatus.text = "定位权限被拒绝，已自动回退到扩展包默认基准"
+            if (isDevModeEnabled && switchToBuildingFallbackOnPermissionDenied()) {
+                b.tvGpsStatus.text = "定位权限被拒绝，已自动回退到教学楼基准"
                 updateModeVisibility()
             } else {
                 b.tvGpsStatus.text = "定位权限被拒绝，请在系统设置中允许定位权限"
@@ -91,6 +118,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         super.onCreate(savedInstanceState)
         arguments?.let {
             rollcallId = it.getLong(ARG_ROLLCALL_ID, 0L)
+            courseId = it.getLong(ARG_COURSE_ID, 0L)
             courseName = it.getString(ARG_COURSE_NAME)
             classroom = it.getString(ARG_CLASSROOM)
             if (it.containsKey(ARG_TEACHER_LAT)) {
@@ -159,104 +187,16 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             binding.tvRadarAttendanceStats.visibility = View.GONE
         }
 
-        // 挂载开发者扩展包点位模式与多账号选项（未安装/未启用时自动折叠隐藏）
-        val host = object : RadarDialogHost {
-            override val rgLocationMode get() = binding.rgLocationMode
-            override val extraPanelSlot get() = binding.devRadarExtraContainer
-            override val batchSlot get() = binding.devRadarBatchContainer
-            override val gpsRadioButtonId get() = R.id.rbModeCurrentGps
-            override val rollcallIdProvider: () -> Long = { rollcallId }
-            override val courseName: String? get() = this@RadarRollcallBottomSheetDialog.courseName
-            override val classroom: String? get() = this@RadarRollcallBottomSheetDialog.classroom
-            override val isChaoXingMode: Boolean get() = this@RadarRollcallBottomSheetDialog.isChaoXingMode
-            override val teacherLat: Double? get() = this@RadarRollcallBottomSheetDialog.teacherLat
-            override val teacherLng: Double? get() = this@RadarRollcallBottomSheetDialog.teacherLng
-            override val teacherScope: Double? get() = this@RadarRollcallBottomSheetDialog.teacherScope
-            override val locationAddress: String? get() = this@RadarRollcallBottomSheetDialog.locationAddress
-
-            override fun onSelectVirtualLocation(location: HostLocation, displayTitle: String, accuracyTip: String) {
-                if (_binding == null || !isAdded) return
-                stopDeviceLocationUpdates()
-                selectedLatitude = location.latitude
-                selectedLongitude = location.longitude
-                selectedAccuracy = location.accuracyMeters
-                selectedAddress = location.source.ifBlank {
-                    this@RadarRollcallBottomSheetDialog.locationAddress?.takeIf { it.isNotBlank() } ?: "上海理工大学"
-                }
-                locationSelection.select(
-                    RadarLocationSelection.Mode.TEACHER,
-                    RollcallLocation(
-                        latitude = selectedLatitude,
-                        longitude = selectedLongitude,
-                        coordinateSystem = CoordinateSystem.GCJ02,
-                        source = location.source,
-                        accuracyMeters = selectedAccuracy
-                    )
-                )
-                binding.tvCoordinatesDisplay.text = if (selectedLatitude == 0.0 && selectedLongitude == 0.0) {
-                    "等待三点测距反解..."
-                } else {
-                    String.format(
-                        Locale.CHINA,
-                        "纬度: %.6f, 经度: %.6f",
-                        selectedLatitude,
-                        selectedLongitude
-                    )
-                }
-                binding.tvSelectedBuildingCampus.text = displayTitle
-                binding.tvAccuracyTip.text = accuracyTip
-                updateModeVisibility()
-            }
-
-            override fun onSelectGpsMode() {
-                if (_binding == null || !isAdded) return
-                updateModeVisibility()
-                checkLocationPermissionAndFetch()
-            }
-
-            override fun onSetSubmitEnabled(enabled: Boolean) {
-                val b = _binding ?: return
-                b.btnSubmitRadar.isEnabled = enabled
-                b.btnSubmitRadar.text = if (enabled) {
-                    if (isChaoXingMode) "立即位置签到" else "立即雷达签到"
-                } else ""
-                b.progressRadarSubmitting.visibility = if (enabled) View.GONE else View.VISIBLE
-                b.btnCancelRadar.isEnabled = enabled
-            }
-
-            override fun onSignSucceeded() {
-                onSignSuccessListener?.invoke()
-            }
-
-            override fun onDismiss() {
-                if (isAdded) dismiss()
-            }
-
-            override fun ensureRollcallId(onReady: (Long) -> Unit) {
-                if (rollcallId > 0L) {
-                    onReady(rollcallId)
-                } else {
-                    promptForRollcallId(onReady)
-                }
-            }
-
-            override fun getCurrentGpsLocation(): HostLocation? {
-                val loc = locationSelection.snapshotForSubmission(System.currentTimeMillis()) ?: return null
-                return HostLocation(
-                    latitude = loc.latitude,
-                    longitude = loc.longitude,
-                    accuracyMeters = loc.accuracyMeters ?: 15.0,
-                    source = loc.source
-                )
-            }
-        }
-        radarAddonHandle = DevAddonManager.getEntry(requireContext()).radarRollcallExtension
-            .mountRadarDialogSlots(requireActivity(), host)
-
-        binding.tvLocationModeTitle.text = if (radarAddonHandle != null) {
-            "选择签到定位基准"
+        isDevModeEnabled = DeveloperModeManager.isDeveloperMode(requireContext())
+        if (isDevModeEnabled) {
+            setupDeveloperRadarModes()
+            binding.tvLocationModeTitle.text = "选择签到定位基准"
         } else {
-            "签到定位基准：手机本机真实定位"
+            binding.devRadarExtraContainer.removeAllViews()
+            binding.devRadarExtraContainer.visibility = View.GONE
+            binding.devRadarBatchContainer.removeAllViews()
+            binding.devRadarBatchContainer.visibility = View.GONE
+            binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
         }
 
         // 默认签到方式设为本机定位模式 (手机原生 GPS / 基站定位)
@@ -266,7 +206,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     private fun setupListeners() {
-        if (radarAddonHandle == null) {
+        if (!isDevModeEnabled) {
             binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
                 updateModeVisibility()
                 if (checkedId == R.id.rbModeCurrentGps) {
@@ -288,8 +228,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
     }
 
+    private fun isVirtualModeSelected(): Boolean =
+        (rbTeacherBeacon?.isChecked == true) ||
+            (rbBuilding?.isChecked == true) ||
+            (rbTrilateration?.isChecked == true)
+
     private fun updateModeVisibility() {
-        val isVirtual = radarAddonHandle?.isVirtualModeSelected() == true
+        val isVirtual = isVirtualModeSelected()
         binding.layoutGpsStatus.visibility = if (isVirtual) View.GONE else View.VISIBLE
     }
 
@@ -448,8 +393,11 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 activeLocationListener = null
                 if (locationSelection.snapshotForSubmission(System.currentTimeMillis()) == null) {
                     locationSelection.cancelDeviceRequest()
-                    _binding?.tvGpsStatus?.text = radarAddonHandle?.onGpsTimeoutHint()
-                        ?: "本机定位超时 (20s) 或精度不足 (>100m)，请移至窗边后点击刷新重试"
+                    _binding?.tvGpsStatus?.text = if (isDevModeEnabled) {
+                        "本机定位超时 (20s)，请点击刷新重试或切换教学楼基准"
+                    } else {
+                        "本机定位超时 (20s) 或精度不足 (>100m)，请移至窗边后点击刷新重试"
+                    }
                 }
             }
         }
@@ -481,8 +429,10 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         b.tvAccuracyTip.text = String.format(Locale.CHINA, "定位精度: ±%.0fm (%s)", selectedAccuracy, providerName)
         b.tvSelectedBuildingCampus.text = "来源: 移动设备传感器实时定位 ($providerName · 已纠偏至GCJ-02)"
 
-        // 同步通知扩展包最近一次真实 GPS 位置（如教学楼自动吸附）
-        radarAddonHandle?.onGpsLocationUpdated(rawLoc.latitude, rawLoc.longitude)
+        // 若在开发者模式且启用了教学楼列表，按真实 GPS 位置自动吸附最近教学楼
+        if (isDevModeEnabled) {
+            onGpsLocationUpdatedForBuildings(rawLoc.latitude, rawLoc.longitude)
+        }
     }
 
     private fun promptForRollcallId(onReady: (Long) -> Unit) {
@@ -509,7 +459,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     }
 
     private fun submitRadarRollcall() {
-        val isVirtualMode = radarAddonHandle?.isVirtualModeSelected() == true
+        val isVirtualMode = isVirtualModeSelected()
         if (!isVirtualMode) {
             val snapshot = locationSelection.snapshotForSubmission(System.currentTimeMillis())
             if (snapshot == null) {
@@ -533,7 +483,16 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             return
         }
 
-        if (radarAddonHandle?.handleCustomSubmit(rollcallId, selectedLatitude, selectedLongitude, selectedAccuracy) == true) {
+        if (isDevModeEnabled && rbTrilateration?.isChecked == true && solvedTrilaterationLocation == null) {
+            startTrilaterationProbe(rollcallId, autoSubmitAfterSolve = true)
+            return
+        }
+
+        if (shouldBatchSign()) {
+            val lat = solvedTrilaterationLocation?.latitude ?: selectedLatitude
+            val lng = solvedTrilaterationLocation?.longitude ?: selectedLongitude
+            val acc = solvedTrilaterationLocation?.accuracyMeters ?: selectedAccuracy
+            executeBatchRadarSubmit(rollcallId, lat, lng, acc)
             return
         }
 
@@ -586,7 +545,8 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 rollcallId = rollcallId,
                 latitude = selectedLatitude,
                 longitude = selectedLongitude,
-                accuracy = selectedAccuracy
+                accuracy = selectedAccuracy,
+                courseIdHint = courseId
             )
 
             if (!isAdded) return@launch
@@ -614,14 +574,490 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
     }
 
+    private fun shouldBatchSign(): Boolean =
+        isDevModeEnabled &&
+            !isChaoXingMode &&
+            TronClassPreferences.getInstance(requireContext()).isRollcallMultiAccountSignEnabled() &&
+            batchEngine.getTargetAccountsOrdered().size > 1
+
+    private fun setSubmitEnabled(enabled: Boolean) {
+        val b = _binding ?: return
+        b.btnSubmitRadar.isEnabled = enabled
+        b.btnSubmitRadar.text = if (enabled) {
+            if (isChaoXingMode) "立即位置签到" else "立即雷达签到"
+        } else ""
+        b.progressRadarSubmitting.visibility = if (enabled) View.GONE else View.VISIBLE
+        b.btnCancelRadar.isEnabled = enabled
+    }
+
+    private fun applyVirtualLocation(location: RollcallLocation, displayTitle: String, accuracyTip: String) {
+        if (_binding == null || !isAdded) return
+        stopDeviceLocationUpdates()
+        selectedLatitude = location.latitude
+        selectedLongitude = location.longitude
+        selectedAccuracy = location.accuracyMeters ?: 15.0
+        selectedAddress = location.source.ifBlank {
+            locationAddress?.takeIf { it.isNotBlank() } ?: "上海理工大学"
+        }
+        locationSelection.select(RadarLocationSelection.Mode.TEACHER, location)
+        binding.tvCoordinatesDisplay.text = if (selectedLatitude == 0.0 && selectedLongitude == 0.0) {
+            "等待三点测距反解..."
+        } else {
+            String.format(Locale.CHINA, "纬度: %.6f, 经度: %.6f", selectedLatitude, selectedLongitude)
+        }
+        binding.tvSelectedBuildingCampus.text = displayTitle
+        binding.tvAccuracyTip.text = accuracyTip
+        updateModeVisibility()
+    }
+
+    private fun setupDeveloperRadarModes() {
+        val ctx = requireContext()
+        val dp = resources.displayMetrics.density
+        fun dpPx(v: Int): Int = (v * dp).toInt()
+
+        val textPrimary = ContextCompat.getColor(ctx, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
+        val primaryColor = ContextCompat.getColor(ctx, R.color.primary)
+        val accentBlue = ContextCompat.getColor(ctx, R.color.grade_blue_text)
+        val surfaceColor = ContextCompat.getColor(ctx, R.color.surface)
+        val surfaceVariant = ContextCompat.getColor(ctx, R.color.surface_variant)
+
+        val buildings = CoordinateUtils.USST_BUILDINGS
+        val matched = CoordinateUtils.findMatchingBuilding(classroom)
+            ?: CoordinateUtils.findMatchingBuilding(courseName)
+        val defaultBuildingIdx = matched?.let { buildings.indexOf(it).coerceAtLeast(0) } ?: 0
+
+        val tLat = teacherLat
+        val tLng = teacherLng
+        val hasTeacherBeacon = tLat != null && tLng != null && !(tLat == 0.0 && tLng == 0.0)
+        val rbTeacher: RadioButton? = if (hasTeacherBeacon) {
+            RadioButton(ctx).apply {
+                id = View.generateViewId()
+                text = "🎯 教师基准点直连 (100% 必过 · 距教师约 0m)"
+                setTextColor(accentBlue)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            }.also {
+                binding.rgLocationMode.addView(it, 0)
+            }
+        } else null
+        rbTeacherBeacon = rbTeacher
+
+        val rbTrilat = RadioButton(ctx).apply {
+            id = View.generateViewId()
+            text = "校园三点测距反解 (智能推算教师位置)"
+            setTextColor(textPrimary)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dpPx(4) }
+        }
+        binding.rgLocationMode.addView(rbTrilat)
+        rbTrilateration = rbTrilat
+
+        val trilatPanel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dpPx(28)
+                topMargin = dpPx(4)
+            }
+        }
+        val tvTrilatStatus = TextView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = "点击右侧按钮开始测距反解教师位置"
+            textSize = 12f
+            setTextColor(textSecondary)
+        }
+        val btnTrilat = Button(ctx).apply {
+            text = "开始测距"
+            textSize = 11.5f
+            setTextColor(primaryColor)
+            setBackgroundColor(Color.TRANSPARENT)
+            isAllCaps = false
+        }
+        trilatPanel.addView(tvTrilatStatus)
+        trilatPanel.addView(btnTrilat)
+        binding.rgLocationMode.addView(trilatPanel)
+        trilaterationPanel = trilatPanel
+        tvTrilaterationStatus = tvTrilatStatus
+        btnStartTrilateration = btnTrilat
+
+        val rbBldg = RadioButton(ctx).apply {
+            id = View.generateViewId()
+            text = "上理教学楼基准 (备选，固定点位)"
+            setTextColor(textPrimary)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dpPx(4) }
+        }
+        binding.rgLocationMode.addView(rbBldg)
+        rbBuilding = rbBldg
+
+        val bldgPanel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dpPx(28)
+                topMargin = dpPx(4)
+                bottomMargin = dpPx(6)
+            }
+            background = GradientDrawable().apply {
+                setColor(surfaceVariant)
+                cornerRadius = 8 * dp
+            }
+            setPadding(dpPx(8), dpPx(2), dpPx(8), dpPx(2))
+        }
+        val buildingLabels = buildings.map { "${it.name} (${it.campus})" }
+        val spinnerAdapter = object : ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, buildingLabels) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent)
+                (v as? TextView)?.apply {
+                    setTextColor(textPrimary)
+                    textSize = 13f
+                }
+                return v
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getDropDownView(position, convertView, parent)
+                (v as? TextView)?.apply {
+                    setTextColor(textPrimary)
+                    setBackgroundColor(surfaceColor)
+                    setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
+                    textSize = 13f
+                }
+                return v
+            }
+        }.apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val spinner = Spinner(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(40))
+            adapter = spinnerAdapter
+            setSelection(defaultBuildingIdx)
+        }
+        bldgPanel.addView(spinner)
+        binding.rgLocationMode.addView(bldgPanel)
+        buildingPanel = bldgPanel
+        spinnerBuildings = spinner
+
+        binding.devRadarExtraContainer.removeAllViews()
+        binding.devRadarExtraContainer.visibility = View.GONE
+        binding.devRadarBatchContainer.removeAllViews()
+        binding.devRadarBatchContainer.visibility = View.GONE
+
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val b = buildings.getOrNull(position) ?: return
+                if (rbBldg.isChecked) {
+                    applyBuildingSelection(b)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        btnTrilat.setOnClickListener {
+            startTrilaterationProbe(rollcallId, autoSubmitAfterSolve = false)
+        }
+
+        binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
+            updateExtraPanelsVisibility(checkedId)
+            when {
+                rbTeacher != null && checkedId == rbTeacher.id -> applyTeacherBeaconSelection()
+                checkedId == rbBldg.id -> {
+                    val b = buildings.getOrNull(spinner.selectedItemPosition) ?: buildings.firstOrNull()
+                    if (b != null) applyBuildingSelection(b)
+                }
+                checkedId == rbTrilat.id -> {
+                    solvedTrilaterationLocation = null
+                    applyVirtualLocation(
+                        RollcallLocation(0.0, 0.0, CoordinateSystem.GCJ02, "三点测距反解", accuracyMeters = 5.0),
+                        "基准: 校园三点几何测距反解 (教师真实位置)",
+                        "算法拟合精度: ±1~5m"
+                    )
+                }
+                checkedId == R.id.rbModeCurrentGps -> {
+                    updateModeVisibility()
+                    checkLocationPermissionAndFetch()
+                }
+            }
+        }
+
+        getFreshDeviceLastLocation()?.let { fresh ->
+            val nearest = CoordinateUtils.findNearestBuildingFromWgs84(fresh.latitude, fresh.longitude)
+            if (nearest.second <= 800.0) {
+                val idx = buildings.indexOfFirst { it.id == nearest.first.id }
+                if (idx >= 0) {
+                    spinner.setSelection(idx)
+                }
+            }
+        }
+    }
+
+    private fun updateExtraPanelsVisibility(checkedId: Int) {
+        trilaterationPanel?.visibility = if (checkedId == rbTrilateration?.id) View.VISIBLE else View.GONE
+        buildingPanel?.visibility = if (checkedId == rbBuilding?.id) View.VISIBLE else View.GONE
+    }
+
+    private fun applyBuildingSelection(b: CoordinateUtils.CampusBuilding, customTip: String? = null) {
+        val loc = RollcallLocation(b.latitude, b.longitude, CoordinateSystem.GCJ02, "上海理工大学 ${b.name}", accuracyMeters = 15.0)
+        val desc = customTip ?: "基准: 上海理工大学 ${b.name} (${b.campus})"
+        applyVirtualLocation(loc, desc, "基准精度: ±15m")
+    }
+
+    private fun applyTeacherBeaconSelection() {
+        val lat = teacherLat ?: return
+        val lng = teacherLng ?: return
+        val jitterLat = (Math.random() - 0.5) * 0.00003
+        val jitterLng = (Math.random() - 0.5) * 0.00003
+        val loc = RollcallLocation(lat + jitterLat, lng + jitterLng, CoordinateSystem.GCJ02, "教师端实时点名基准点", accuracyMeters = 5.0)
+        val scopeText = teacherScope?.let { " · 范围 ±${it.toInt()}m" }.orEmpty()
+        applyVirtualLocation(
+            loc,
+            "基准: 教师端实时点名基准点 (直连 100% 必过通道$scopeText)",
+            "直连精度: ±5m (0m 偏差)"
+        )
+    }
+
+    private fun switchToBuildingFallbackOnPermissionDenied(): Boolean {
+        val rbBldg = rbBuilding ?: return false
+        rbBldg.isChecked = true
+        updateExtraPanelsVisibility(rbBldg.id)
+        val buildings = CoordinateUtils.USST_BUILDINGS
+        val b = buildings.getOrNull(spinnerBuildings?.selectedItemPosition ?: 0) ?: buildings.firstOrNull()
+        if (b != null) applyBuildingSelection(b)
+        return true
+    }
+
+    private fun onGpsLocationUpdatedForBuildings(wgsLat: Double, wgsLng: Double) {
+        if (rbTeacherBeacon?.isChecked == true) return
+        val nearest = CoordinateUtils.findNearestBuildingFromWgs84(wgsLat, wgsLng)
+        if (nearest.second <= 800.0) {
+            val idx = CoordinateUtils.USST_BUILDINGS.indexOfFirst { it.id == nearest.first.id }
+            if (idx >= 0) {
+                spinnerBuildings?.setSelection(idx)
+                if (rbBuilding?.isChecked == true) {
+                    applyBuildingSelection(
+                        nearest.first,
+                        "已自动为您吸附至最近教学楼: ${nearest.first.name} (距您仅 ${nearest.second.toInt()}m)"
+                    )
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun getFreshDeviceLastLocation(): Location? {
+        val ctx = context ?: return null
+        val finePerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarsePerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (finePerm != PackageManager.PERMISSION_GRANTED && coarsePerm != PackageManager.PERMISSION_GRANTED) return null
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val now = System.currentTimeMillis()
+        var best: Location? = null
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
+            runCatching {
+                if (lm.isProviderEnabled(p)) {
+                    val loc = lm.getLastKnownLocation(p)
+                    if (loc != null && (now - loc.time) in 0L..(5 * 60 * 1000L) && loc.hasAccuracy() && loc.accuracy in 0f..100f) {
+                        if (best == null || loc.accuracy < best!!.accuracy) best = loc
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    private fun executeBatchRadarSubmit(targetRollcallId: Long, lat: Double, lng: Double, acc: Double) {
+        setSubmitEnabled(false)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val results = batchEngine.batchAnswerRadar(targetRollcallId, lat, lng, acc, courseIdHint = courseId)
+            if (!isAdded || _binding == null) return@launch
+            setSubmitEnabled(true)
+            val currId = AuthPreferences.currentStudentId(requireContext())
+            if (results.any { it.studentId == currId && it.success }) {
+                onSignSuccessListener?.invoke()
+            }
+            val hostAct = requireActivity()
+            dismiss()
+            val okCount = results.count { it.success }
+            val title = if (okCount == results.size) {
+                "🎉 雷达全员签到成功 ($okCount/${results.size})"
+            } else {
+                "📋 雷达签到结果 ($okCount/${results.size} 成功)"
+            }
+            showMultiAccountSummaryDialog(hostAct, title, results)
+        }
+    }
+
+    private fun startTrilaterationProbe(targetRollcallId: Long, autoSubmitAfterSolve: Boolean) {
+        if (targetRollcallId <= 0L) {
+            promptForRollcallId { resolvedId ->
+                startTrilaterationProbe(resolvedId, autoSubmitAfterSolve)
+            }
+            return
+        }
+        trilaterationJob?.cancel()
+        btnStartTrilateration?.isEnabled = false
+        setSubmitEnabled(false)
+        trilaterationJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                tvTrilaterationStatus?.text = "正在获取校园基准三角锚点..."
+                val anchors = TrilaterationSolver.getCampusAnchors(CoordinateUtils.USST_BUILDINGS, classroom, courseName)
+                val observations = mutableListOf<TrilaterationSolver.AnchorObservation>()
+
+                for ((idx, anchor) in anchors.withIndex()) {
+                    tvTrilaterationStatus?.text = "正在探测点 ${idx + 1}/3: 【${anchor.name}】..."
+                    when (val probe = batchEngine.probeRadarCoordinate(targetRollcallId, anchor.latitude, anchor.longitude, courseIdHint = courseId)) {
+                        is RollcallBatchEngine.RadarProbeResult.InRange -> {
+                            if (shouldBatchSign()) {
+                                tvTrilaterationStatus?.text = "锚点【${anchor.name}】命中范围，正在为其余账号分发签到..."
+                                val results = batchEngine.batchAnswerRadar(targetRollcallId, anchor.latitude, anchor.longitude, 60.0, courseIdHint = courseId)
+                                if (!isAdded) return@launch
+                                val currId = AuthPreferences.currentStudentId(requireContext())
+                                if (results.any { it.studentId == currId && it.success }) {
+                                    onSignSuccessListener?.invoke()
+                                }
+                                val hostAct = requireActivity()
+                                dismiss()
+                                val okCount = results.count { it.success }
+                                showMultiAccountSummaryDialog(hostAct, "📋 雷达签到结果 ($okCount/${results.size} 成功)", results)
+                                return@launch
+                            }
+                            tvTrilaterationStatus?.text = "锚点【${anchor.name}】在范围内，已直接签到成功！"
+                            Toast.makeText(requireContext(), "🎉 探针命中范围，签到成功！", Toast.LENGTH_SHORT).show()
+                            onSignSuccessListener?.invoke()
+                            dismiss()
+                            return@launch
+                        }
+                        is RollcallBatchEngine.RadarProbeResult.Distance -> {
+                            observations.add(
+                                TrilaterationSolver.AnchorObservation(
+                                    anchor.latitude, anchor.longitude, probe.distanceMeters, anchor.name
+                                )
+                            )
+                        }
+                        is RollcallBatchEngine.RadarProbeResult.Error -> {
+                            Log.w("RadarRollcall", "Anchor ${anchor.name} probe error: ${probe.message}")
+                        }
+                    }
+                }
+
+                btnStartTrilateration?.isEnabled = true
+                setSubmitEnabled(true)
+
+                if (observations.size < 3) {
+                    tvTrilaterationStatus?.text = "测距获取不足 (${observations.size}/3 组)，请切换为本机定位重试"
+                    if (autoSubmitAfterSolve) {
+                        Toast.makeText(requireContext(), "三点测距不足，请使用本机定位签到", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                tvTrilaterationStatus?.text = "已获取 3 组测距数据，正在三边测量反解教师坐标..."
+                val solved = TrilaterationSolver.solve(observations)
+                if (solved == null) {
+                    tvTrilaterationStatus?.text = "反解几何方程退化，请重试或使用本机定位"
+                    if (autoSubmitAfterSolve) {
+                        Toast.makeText(requireContext(), "三点解算失败，请使用本机定位签到", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                if (rbTrilateration?.isChecked != true) return@launch
+                val loc = RollcallLocation(solved.latitude, solved.longitude, CoordinateSystem.GCJ02, "三点定位反解教师位置", accuracyMeters = 5.0)
+                solvedTrilaterationLocation = loc
+                tvTrilaterationStatus?.text = String.format(
+                    Locale.CHINA,
+                    "✅ 教师坐标反解成功！(拟合残差: ±%.1fm)",
+                    solved.residualRmse
+                )
+                applyVirtualLocation(
+                    loc,
+                    "基准: 校园三点几何测距反解 (教师真实位置)",
+                    String.format(Locale.CHINA, "反解精度: ±%.1fm", solved.residualRmse)
+                )
+
+                if (autoSubmitAfterSolve) {
+                    if (shouldBatchSign()) {
+                        executeBatchRadarSubmit(targetRollcallId, loc.latitude, loc.longitude, loc.accuracyMeters ?: 5.0)
+                    } else {
+                        submitSingleRadarLocation(targetRollcallId, loc.latitude, loc.longitude, loc.accuracyMeters ?: 5.0)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                btnStartTrilateration?.isEnabled = true
+                setSubmitEnabled(true)
+                tvTrilaterationStatus?.text = "测距反解异常: ${t.message ?: "请重试"}"
+            }
+        }
+    }
+
+    private fun submitSingleRadarLocation(targetRollcallId: Long, lat: Double, lng: Double, acc: Double) {
+        setSubmitEnabled(false)
+        val client = TronClassClient(requireContext().applicationContext)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = client.answerRadarRollcall(targetRollcallId, lat, lng, acc)
+            if (!isAdded || _binding == null) return@launch
+            setSubmitEnabled(true)
+            val s = res.getOrNull()
+            if (s?.success == true) {
+                Toast.makeText(requireContext(), "🎉 雷达签到成功", Toast.LENGTH_SHORT).show()
+                onSignSuccessListener?.invoke()
+                dismiss()
+            } else {
+                val err = s?.message ?: res.exceptionOrNull()?.message ?: "未知网络错误"
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("雷达签到未通过")
+                    .setMessage(err)
+                    .setPositiveButton("调整基准重试", null)
+                    .setNegativeButton("放弃", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun showMultiAccountSummaryDialog(
+        activity: android.app.Activity,
+        title: String,
+        results: List<MultiAccountRollcallResult>
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val sb = StringBuilder()
+        for (r in results) {
+            val icon = if (r.success) "🟢" else "🔴"
+            val status = if (r.statusName.isNotBlank()) " [${r.statusName}]" else ""
+            sb.append("$icon ${r.studentName} (${r.studentId})$status\n")
+            sb.append("   ${r.message.trim()}\n\n")
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setMessage(sb.toString().trimEnd())
+            .setPositiveButton("完成", null)
+            .show()
+    }
+
     fun setOnSignSuccessListener(listener: () -> Unit) {
         this.onSignSuccessListener = listener
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
-        radarAddonHandle?.destroy()
-        radarAddonHandle = null
+        trilaterationJob?.cancel()
+        trilaterationJob = null
         stopDeviceLocationUpdates()
         locationSelection.cancelDeviceRequest()
         _binding = null
@@ -630,6 +1066,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     companion object {
         private const val DEVICE_LOCATION_TIMEOUT_MS = 20_000L
         private const val ARG_ROLLCALL_ID = "arg_rollcall_id"
+        private const val ARG_COURSE_ID = "arg_course_id"
         private const val ARG_COURSE_NAME = "arg_course_name"
         private const val ARG_CLASSROOM = "arg_classroom"
         private const val ARG_TEACHER_LAT = "arg_teacher_lat"
@@ -645,11 +1082,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             classroom: String? = null,
             teacherLat: Double? = null,
             teacherLng: Double? = null,
-            teacherScope: Double? = null
+            teacherScope: Double? = null,
+            courseId: Long = 0L
         ): RadarRollcallBottomSheetDialog {
             return RadarRollcallBottomSheetDialog().apply {
                 arguments = Bundle().apply {
                     putLong(ARG_ROLLCALL_ID, rollcallId)
+                    putLong(ARG_COURSE_ID, courseId)
                     putString(ARG_COURSE_NAME, courseName)
                     putString(ARG_CLASSROOM, classroom)
                     if (teacherLat != null) putDouble(ARG_TEACHER_LAT, teacherLat)

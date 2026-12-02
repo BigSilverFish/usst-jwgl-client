@@ -15,7 +15,7 @@ import java.io.File
 class TronClassClient(context: Context) {
 
     private val context = context.applicationContext
-    private val prefs = TronClassPreferences(this.context)
+    private val prefs = TronClassPreferences.getInstance(this.context)
     private val gson = Gson()
 
     private val executor = TronClassSessionExecutor(this.context, prefs, gson)
@@ -57,7 +57,12 @@ class TronClassClient(context: Context) {
     fun getUserName(): String {
         val tcName = prefs.getUserName()
         if (!tcName.isNullOrBlank() && tcName != "同学") return tcName
-        val globalProfile = DataCacheManager(context).getProfile()
+        val cacheMgr = DataCacheManager.getInstance(context)
+        val fastName = cacheMgr.getFastProfileHint()?.name?.trim()
+        if (!fastName.isNullOrBlank()) {
+            return fastName
+        }
+        val globalProfile = cacheMgr.getProfile()
         val gName = globalProfile?.name?.trim()
         if (!gName.isNullOrBlank()) {
             return gName
@@ -68,7 +73,12 @@ class TronClassClient(context: Context) {
     fun getUserNo(): String {
         val tcNo = prefs.getUserNo()
         if (!tcNo.isNullOrBlank()) return tcNo
-        val globalProfile = DataCacheManager(context).getProfile()
+        val cacheMgr = DataCacheManager.getInstance(context)
+        val fastId = cacheMgr.getFastProfileHint()?.studentId
+        if (!fastId.isNullOrBlank()) {
+            return fastId
+        }
+        val globalProfile = cacheMgr.getProfile()
         return globalProfile?.studentId ?: ""
     }
 
@@ -121,14 +131,12 @@ class TronClassClient(context: Context) {
         }
     }
 
-    internal suspend fun executeRawAuthenticatedRequest(
-        method: String,
+    internal suspend fun executeRawAuthenticatedGet(
         url: String,
-        jsonBody: String? = null,
         customSessionId: String? = null,
         expectedAccount: String? = null
     ): Result<Pair<Int, String>> =
-        rollcallApi.executeRawAuthenticatedRequest(method, url, jsonBody, customSessionId, expectedAccount)
+        rollcallApi.executeRawAuthenticatedGet(url, customSessionId, expectedAccount)
 
     // --- Rollcall ---
 
@@ -141,26 +149,31 @@ class TronClassClient(context: Context) {
         customSessionId: String? = null,
         customDeviceId: String? = null,
         customAccountKey: String? = null,
-        allowRejectedRetry: Boolean = true
+        allowRejectedRetry: Boolean = true,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerQRRollcall(rollcallId, qrTokenData, customSessionId, customDeviceId, customAccountKey, allowRejectedRetry)
+        rollcallApi.answerQRRollcall(
+            rollcallId, qrTokenData, customSessionId, customDeviceId, customAccountKey, allowRejectedRetry, courseIdHint
+        )
 
     suspend fun answerNumberRollcall(
         rollcallId: Long,
         numberCode: String,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerNumberRollcall(rollcallId, numberCode, customSessionId, customDeviceId, customAccountKey)
+        rollcallApi.answerNumberRollcall(rollcallId, numberCode, customSessionId, customDeviceId, customAccountKey, courseIdHint)
 
     suspend fun answerSelfRegistrationRollcall(
         rollcallId: Long,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerSelfRegistrationRollcall(rollcallId, customSessionId, customDeviceId, customAccountKey)
+        rollcallApi.answerSelfRegistrationRollcall(rollcallId, customSessionId, customDeviceId, customAccountKey, courseIdHint)
 
     suspend fun queryRollcallAttendance(
         rollcall: TronClassRollcall,
@@ -178,9 +191,12 @@ class TronClassClient(context: Context) {
         accuracy: Double? = null,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerRadarRollcall(rollcallId, latitude, longitude, accuracy, customSessionId, customDeviceId, customAccountKey)
+        rollcallApi.answerRadarRollcall(
+            rollcallId, latitude, longitude, accuracy, customSessionId, customDeviceId, customAccountKey, courseIdHint
+        )
 
     internal suspend fun verifyRollcallAttendance(
         rollcallId: Long,
@@ -199,9 +215,10 @@ class TronClassClient(context: Context) {
 
     suspend fun fetchCourseStudentRollcalls(
         courseId: Long,
-        expectedAccount: String? = null
+        expectedAccount: String? = null,
+        customSessionId: String? = null
     ): Result<List<TronClassStudentRollcall>> =
-        rollcallApi.fetchCourseStudentRollcalls(courseId, expectedAccount)
+        rollcallApi.fetchCourseStudentRollcalls(courseId, expectedAccount, customSessionId)
 
     // --- Course ---
 

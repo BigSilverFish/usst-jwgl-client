@@ -15,14 +15,19 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.TronClassPreferences
+import cn.edu.usst.jwgl.data.model.MultiAccountRollcallResult
+import cn.edu.usst.jwgl.data.model.NumberCodeLookupResult
 import cn.edu.usst.jwgl.data.model.RollcallSubmitResult
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
+import cn.edu.usst.jwgl.data.network.RollcallBatchEngine
 import cn.edu.usst.jwgl.data.network.TronClassClient
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.HostAccountSignResult
-import cn.edu.usst.jwgl.devapi.HostRollcallInfo
-import cn.edu.usst.jwgl.devapi.NumberCodeResult
-import cn.edu.usst.jwgl.devapi.NumberDialogAddonHandle
+import cn.edu.usst.jwgl.util.DeveloperModeManager
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -44,7 +49,8 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private var targetRollcall: TronClassRollcall? = null
     private var accountAtOpen = ""
     private var activityPicker: androidx.appcompat.app.AlertDialog? = null
-    private var addonHandle: NumberDialogAddonHandle? = null
+    private var btnDevFetchCode: Button? = null
+    private val batchEngine by lazy { RollcallBatchEngine(requireContext().applicationContext) }
 
     private lateinit var tvCourseName: TextView
     private var tvAttendanceStats: TextView? = null
@@ -133,13 +139,43 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             tvCourseName.text = "请输入教师发布的 4 位数字口令"
         }
 
-        // 开发者扩展包槽位挂载（一键获取口令 + 多账号同步签到）
+        // 开发者模式：挂载「一键获取口令」按钮
         val actionSlot = view.findViewById<ViewGroup>(R.id.layoutDevNumberActionSlot)
         val batchSlot = view.findViewById<ViewGroup>(R.id.layoutDevNumberBatchSlot)
-        addonHandle = DevAddonManager.getEntry(requireContext()).numberRollcallExtension
-            .mountNumberDialogSlots(requireActivity(), actionSlot, batchSlot) {
-                fetchNumberCodeDirectly()
+        actionSlot.removeAllViews()
+        batchSlot.removeAllViews()
+        batchSlot.visibility = View.GONE
+        if (DeveloperModeManager.isDeveloperMode(requireContext())) {
+            val dp = resources.displayMetrics.density
+            val primaryColor = ContextCompat.getColor(requireContext(), R.color.primary)
+            val surfaceVariant = ContextCompat.getColor(requireContext(), R.color.surface_variant)
+            val btnFetch = Button(requireContext()).apply {
+                text = "⚡ 一键获取口令"
+                textSize = 11.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(primaryColor)
+                isAllCaps = false
+                gravity = Gravity.CENTER
+                minHeight = 0
+                minimumHeight = 0
+                setPadding((14 * dp).toInt(), (6 * dp).toInt(), (14 * dp).toInt(), (6 * dp).toInt())
+                background = GradientDrawable().apply {
+                    setColor(surfaceVariant)
+                    cornerRadius = 18 * dp
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    (36 * dp).toInt()
+                )
+                setOnClickListener { fetchNumberCodeDirectly() }
             }
+            actionSlot.addView(btnFetch)
+            actionSlot.visibility = View.VISIBLE
+            btnDevFetchCode = btnFetch
+        } else {
+            actionSlot.visibility = View.GONE
+            btnDevFetchCode = null
+        }
 
         setupKeypadListeners(view)
         updatePinBoxes()
@@ -163,32 +199,18 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         progressSubmitting.visibility = View.VISIBLE
         tvStatusTip.text = "正在尝试从服务端获取口令..."
         tvStatusTip.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary))
-        addonHandle?.setFetchEnabled(false)
+        setDevFetchEnabled(false)
 
-        val hostRollcall = HostRollcallInfo(
-            id = target.getEffectiveId(),
-            courseId = target.courseId,
-            courseName = target.courseName,
-            normalizedType = target.getNormalizedType(),
-            typeDisplayName = target.getTypeDisplayName(),
-            classroom = target.classroom,
-            latitude = target.latitude,
-            longitude = target.longitude,
-            scope = target.scope,
-            numberCode = target.numberCode,
-            isExpired = target.isExpired
-        )
         viewLifecycleOwner.lifecycleScope.launch {
-            val lookupResult = DevAddonManager.getEntry(requireContext()).numberRollcallExtension
-                .lookupNumberCode(hostRollcall)
+            val lookupResult = batchEngine.lookupNumberRollcallCode(target)
             if (!canShowResult() || targetRollcall?.getEffectiveId() != target.getEffectiveId()) return@launch
 
             isFetchingCode = false
             progressSubmitting.visibility = View.GONE
-            addonHandle?.setFetchEnabled(true)
+            setDevFetchEnabled(true)
 
             when (lookupResult) {
-                is NumberCodeResult.Found -> {
+                is NumberCodeLookupResult.Found -> {
                     val code = lookupResult.code
                     enteredCode.clear()
                     enteredCode.append(code)
@@ -204,13 +226,20 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                         }
                     }, 180)
                 }
-                is NumberCodeResult.Unavailable -> {
+                is NumberCodeLookupResult.Unavailable -> {
                     val msg = lookupResult.message.ifBlank { "服务端未返回口令，请手动输入或看直播获取" }
                     tvStatusTip.text = msg
                     tvStatusTip.setTextColor(ContextCompat.getColor(requireContext(), R.color.grade_red_text))
                     view?.performHapticFeedback(HapticFeedbackConstants.REJECT)
                 }
             }
+        }
+    }
+
+    private fun setDevFetchEnabled(enabled: Boolean) {
+        btnDevFetchCode?.apply {
+            isEnabled = enabled
+            alpha = if (enabled) 1.0f else 0.5f
         }
     }
 
@@ -417,13 +446,15 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         tvStatusTip.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
         layoutKeypad.isEnabled = false
 
-        val isBatch = addonHandle?.isBatchChecked() == true
+        val isBatch = DeveloperModeManager.isDeveloperMode(ctx) &&
+            TronClassPreferences.getInstance(ctx).isRollcallMultiAccountSignEnabled() &&
+            batchEngine.getTargetAccountsOrdered().size > 1
         val client = TronClassClient(ctx.applicationContext)
+        val courseIdHint = target?.courseId ?: 0L
 
         viewLifecycleOwner.lifecycleScope.launch {
             if (isBatch) {
-                val results = DevAddonManager.getEntry(ctx).numberRollcallExtension
-                    .batchAnswerNumber(targetRollcallId, code)
+                val results = batchEngine.batchAnswerNumber(targetRollcallId, code, courseIdHint = courseIdHint)
                 if (!canShowResult()) return@launch
                 isSubmitting = false
                 progressSubmitting.visibility = View.GONE
@@ -439,7 +470,7 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 return@launch
             }
 
-            val res = client.answerNumberRollcall(targetRollcallId, code)
+            val res = client.answerNumberRollcall(targetRollcallId, code, courseIdHint = courseIdHint)
             if (!canShowResult()) return@launch
             val directResult = res.getOrNull()
 
@@ -483,7 +514,7 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
     private fun showMultiAccountRollcallSummaryDialog(
         activity: android.app.Activity,
-        results: List<HostAccountSignResult>
+        results: List<MultiAccountRollcallResult>
     ) {
         val successCount = results.count { it.success }
         val totalCount = results.size

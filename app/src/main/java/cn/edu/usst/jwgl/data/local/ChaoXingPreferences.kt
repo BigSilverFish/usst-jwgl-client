@@ -18,8 +18,9 @@ import com.google.gson.reflect.TypeToken
 class ChaoXingPreferences(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-    private val securePrefs: SharedPreferences = getOrCreateSecurePrefs(context)
-    private val gson = Gson()
+    private val securePrefs: SharedPreferences by lazy { getOrCreateSecurePrefs(context) }
+    private val gson = sharedGson
+    private val listSnapshots = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<*>>>()
 
     companion object {
         private const val TAG = "ChaoXingPreferences"
@@ -48,6 +49,16 @@ class ChaoXingPreferences(private val context: Context) {
         @Volatile
         private var cachedSecurePrefs: SharedPreferences? = null
 
+        @Volatile
+        private var defaultInstance: ChaoXingPreferences? = null
+        private val sharedGson = Gson()
+
+        fun getInstance(context: Context): ChaoXingPreferences {
+            return defaultInstance ?: synchronized(this) {
+                defaultInstance ?: ChaoXingPreferences(context.applicationContext).also { defaultInstance = it }
+            }
+        }
+
         private val volatileMemoryFallback: SharedPreferences
             get() = memoryFallbackInstance ?: synchronized(this) {
                 memoryFallbackInstance ?: InMemorySharedPreferences().also { memoryFallbackInstance = it }
@@ -65,6 +76,9 @@ class ChaoXingPreferences(private val context: Context) {
         private fun createSecurePrefs(context: Context): SharedPreferences {
             return try {
                 createEncryptedPrefsInternal(context)
+            } catch (firstErr: LinkageError) {
+                Log.w(TAG, "Hardware keystore unavailable in runtime; using volatile RAM-only store", firstErr)
+                volatileMemoryFallback
             } catch (firstEx: Exception) {
                 Log.w(TAG, "EncryptedSharedPreferences init failed, resetting keyset and retrying", firstEx)
                 try {
@@ -198,10 +212,13 @@ class ChaoXingPreferences(private val context: Context) {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
-            val json = gson.toJson(courses)
+            val copy = courses.toList()
+            val key = prefix + KEY_CACHED_COURSES
+            val json = gson.toJson(copy)
             prefs.edit()
-                .putString(prefix + KEY_CACHED_COURSES, json)
+                .putString(key, json)
                 .apply()
+            listSnapshots[key] = json to copy
         } catch (e: Exception) {
             Log.e(TAG, "saveCachedCourses error", e)
         }
@@ -210,12 +227,19 @@ class ChaoXingPreferences(private val context: Context) {
     fun getCachedCourses(studentId: String? = null): List<ChaoXingCourse> {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
+        val key = prefix + KEY_CACHED_COURSES
         // Legacy global snapshots have no recorded owner; never assign them to another account.
-        val json = prefs.getString(prefix + KEY_CACHED_COURSES, null)
+        val json = prefs.getString(key, null)
             ?: return emptyList()
+        listSnapshots[key]?.takeIf { it.first == json }?.let {
+            @Suppress("UNCHECKED_CAST")
+            return it.second as List<ChaoXingCourse>
+        }
         return try {
             val type = object : TypeToken<List<ChaoXingCourse>>() {}.type
-            gson.fromJson(json, type) ?: emptyList()
+            val list: List<ChaoXingCourse> = gson.fromJson(json, type) ?: emptyList()
+            listSnapshots[key] = json to list
+            list
         } catch (e: Exception) {
             Log.e(TAG, "getCachedCourses error", e)
             emptyList()
@@ -277,11 +301,13 @@ class ChaoXingPreferences(private val context: Context) {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
-            val deduped = UnifiedTodo.deduplicateTodos(todos)
+            val deduped = UnifiedTodo.deduplicateTodos(todos).toList()
+            val key = prefix + KEY_CACHED_TODOS
             val json = gson.toJson(deduped)
             prefs.edit()
-                .putString(prefix + KEY_CACHED_TODOS, json)
+                .putString(key, json)
                 .apply()
+            listSnapshots[key] = json to deduped
         } catch (e: Exception) {
             Log.e(TAG, "saveCachedTodos error", e)
         }
@@ -290,12 +316,19 @@ class ChaoXingPreferences(private val context: Context) {
     fun getCachedTodos(studentId: String? = null): List<UnifiedTodo> {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
-        val json = prefs.getString(prefix + KEY_CACHED_TODOS, null)
+        val key = prefix + KEY_CACHED_TODOS
+        val json = prefs.getString(key, null)
             ?: return emptyList()
+        listSnapshots[key]?.takeIf { it.first == json }?.let {
+            @Suppress("UNCHECKED_CAST")
+            return it.second as List<UnifiedTodo>
+        }
         return try {
             val type = object : TypeToken<List<UnifiedTodo>>() {}.type
             val list = gson.fromJson<List<UnifiedTodo>>(json, type) ?: emptyList()
-            UnifiedTodo.deduplicateTodos(list)
+            val deduped = UnifiedTodo.deduplicateTodos(list).toList()
+            listSnapshots[key] = json to deduped
+            deduped
         } catch (e: Exception) {
             Log.e(TAG, "getCachedTodos error", e)
             emptyList()
@@ -306,10 +339,13 @@ class ChaoXingPreferences(private val context: Context) {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
-            val json = gson.toJson(notices)
+            val copy = notices.toList()
+            val key = prefix + KEY_CACHED_NOTICES
+            val json = gson.toJson(copy)
             prefs.edit()
-                .putString(prefix + KEY_CACHED_NOTICES, json)
+                .putString(key, json)
                 .apply()
+            listSnapshots[key] = json to copy
         } catch (e: Exception) {
             Log.e(TAG, "saveCachedNotices error", e)
         }
@@ -318,14 +354,32 @@ class ChaoXingPreferences(private val context: Context) {
     fun getCachedNotices(studentId: String? = null): List<UnifiedBulletin> {
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
-        val json = prefs.getString(prefix + KEY_CACHED_NOTICES, null)
+        val key = prefix + KEY_CACHED_NOTICES
+        val json = prefs.getString(key, null)
             ?: return emptyList()
+        listSnapshots[key]?.takeIf { it.first == json }?.let {
+            @Suppress("UNCHECKED_CAST")
+            return it.second as List<UnifiedBulletin>
+        }
         return try {
             val type = object : TypeToken<List<UnifiedBulletin>>() {}.type
-            gson.fromJson(json, type) ?: emptyList()
+            val list: List<UnifiedBulletin> = gson.fromJson(json, type) ?: emptyList()
+            listSnapshots[key] = json to list
+            list
         } catch (e: Exception) {
             Log.e(TAG, "getCachedNotices error", e)
             emptyList()
+        }
+    }
+
+    fun warmUp(studentId: String? = null) {
+        try {
+            isLoggedIn(studentId)
+            getCachedCourses(studentId)
+            getCachedTodos(studentId)
+            getCachedNotices(studentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "warmUp failed", e)
         }
     }
 

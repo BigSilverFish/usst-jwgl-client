@@ -18,13 +18,25 @@ import java.util.concurrent.TimeUnit
  */
 object WidgetFeedSyncScheduler {
 
+    private const val PREF_NAME = "usst_widget_feed_scheduler"
+    private const val KEY_PERIODIC_SCHEDULED = "periodic_scheduled"
     private const val WORK_NAME_PERIODIC = "widget_feed_periodic_sync"
     private const val WORK_NAME_IMMEDIATE = "widget_feed_immediate_sync"
 
+    fun needsWorkManagerSync(context: Context): Boolean {
+        val appContext = context.applicationContext
+        if (WidgetUpdateHelper.hasAnyActiveWidget(appContext)) return true
+        return appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PERIODIC_SCHEDULED, false)
+    }
+
     fun scheduleOrUpdate(context: Context) {
         val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         if (!WidgetUpdateHelper.hasAnyActiveWidget(appContext)) {
-            cancel(appContext)
+            if (prefs.getBoolean(KEY_PERIODIC_SCHEDULED, false)) {
+                cancel(appContext)
+            }
             return
         }
 
@@ -42,6 +54,7 @@ object WidgetFeedSyncScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
+        prefs.edit().putBoolean(KEY_PERIODIC_SCHEDULED, true).apply()
     }
 
     fun triggerImmediateSync(context: Context) {
@@ -64,6 +77,9 @@ object WidgetFeedSyncScheduler {
     }
 
     fun cancel(context: Context) {
-        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME_PERIODIC)
+        val appContext = context.applicationContext
+        WorkManager.getInstance(appContext).cancelUniqueWork(WORK_NAME_PERIODIC)
+        appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PERIODIC_SCHEDULED, false).apply()
     }
 }

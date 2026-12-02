@@ -21,10 +21,8 @@ import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.network.RollcallPollingSource
 import cn.edu.usst.jwgl.data.network.TronClassClient
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.AutoSignCallbacks
-import cn.edu.usst.jwgl.devapi.AutoSignRequest
-import cn.edu.usst.jwgl.devapi.HostRollcallInfo
+import cn.edu.usst.jwgl.util.AutoSignCoordinator
+import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.util.RollcallAlertStage
 import cn.edu.usst.jwgl.util.RollcallNotificationHelper
 import cn.edu.usst.jwgl.util.RollcallOverlayAlert
@@ -45,6 +43,7 @@ class RollcallMonitorService : Service() {
     private val retryAttempts = ConcurrentHashMap<Long, Int>()
     private val tronClassClient by lazy { TronClassClient(this) }
     private val chaoXingClient by lazy { ChaoXingClient(this) }
+    private val autoSignCoordinator by lazy { AutoSignCoordinator(this, tronClassClient, chaoXingClient) }
     private val prefs by lazy { TronClassPreferences.getInstance(this) }
     private val chaoXingPrefs by lazy { ChaoXingPreferences(this) }
     @Volatile
@@ -325,15 +324,14 @@ class RollcallMonitorService : Service() {
 
         val activeJob = pollJob
         val shouldShowPopup = { activeJob?.isActive == true }
-
-        val autoSignExt = DevAddonManager.getEntry(this).autoSignExtension
+        val isDevMode = DeveloperModeManager.isDeveloperMode(this)
 
         for (rollcall in actionable) {
             val rollcallId = rollcall.getEffectiveId()
             val normType = rollcall.getNormalizedType()
             val cName = rollcall.courseName ?: session.courseName
 
-            val isAutoSignEnabled = prefs.isRollcallAutoSignEnabled() && autoSignExt.isAutoSignAvailable()
+            val isAutoSignEnabled = prefs.isRollcallAutoSignEnabled() && isDevMode
 
             if (!isAutoSignEnabled) {
                 // 仅监听模式：立即标记已处理并通知用户手动签到
@@ -403,35 +401,19 @@ class RollcallMonitorService : Service() {
                     continue
                 }
                 val attempt = retryAttempts[rollcallId] ?: 0
-                val hostRollcall = HostRollcallInfo(
-                    id = rollcallId,
-                    courseId = rollcall.courseId,
-                    courseName = rollcall.courseName,
-                    normalizedType = normType,
-                    typeDisplayName = rollcall.getTypeDisplayName(),
-                    classroom = rollcall.classroom,
-                    latitude = rollcall.latitude,
-                    longitude = rollcall.longitude,
-                    scope = rollcall.scope,
-                    numberCode = rollcall.numberCode,
-                    isExpired = rollcall.isExpired
-                )
-                val request = AutoSignRequest(
-                    rollcall = hostRollcall,
-                    sessionCourseName = session.courseName,
-                    sessionRoom = session.room,
-                    attempt = attempt,
-                    maxAttempts = MAX_AUTO_SIGN_ATTEMPTS
-                )
-                val callbacks = object : AutoSignCallbacks {
-                    override fun shouldShowPopup(): Boolean = shouldShowPopup()
-                    override fun onForegroundStatus(statusText: String) {
-                        updateForegroundNotification(session, statusText)
-                    }
-                }
                 serviceScope.launch {
                     try {
-                        val outcome = autoSignExt.executeAutoSign(request, callbacks)
+                        val outcome = autoSignCoordinator.executeAutoSign(
+                            rollcall = rollcall,
+                            sessionCourseName = session.courseName,
+                            sessionRoom = session.room,
+                            attempt = attempt,
+                            maxAttempts = MAX_AUTO_SIGN_ATTEMPTS,
+                            shouldShowPopup = shouldShowPopup,
+                            onForegroundStatus = { statusText ->
+                                updateForegroundNotification(session, statusText)
+                            }
+                        )
                         if (!outcome.handledByAutoSign) {
                             prefs.markRollcallHandled(rollcallId)
                             RollcallNotificationHelper.notifyGenericRollcall(

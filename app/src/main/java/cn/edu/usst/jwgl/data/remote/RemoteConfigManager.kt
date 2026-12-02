@@ -5,10 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import cn.edu.usst.jwgl.data.model.AppConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
-import cn.edu.usst.jwgl.data.model.DevpackConfig
-import cn.edu.usst.jwgl.data.model.DevpackVersionInfo
 import cn.edu.usst.jwgl.data.model.SemesterRemoteConfig
-import cn.edu.usst.jwgl.devapi.DevApiConstants
 import cn.edu.usst.jwgl.util.SemesterHelper
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +19,6 @@ object RemoteConfigManager {
     private const val TAG = "RemoteConfigManager"
     private const val PREF_NAME = "usst_remote_config"
     private const val KEY_CACHED_JSON = "cached_config_json"
-    private const val KEY_CACHED_DEVPACK_JSON = "cached_devpack_config_json"
     private const val KEY_LAST_SYNC_TIME = "last_sync_time"
     private const val KEY_LAST_DAILY_SYNC_DATE = "last_daily_sync_date"
 
@@ -42,7 +38,6 @@ object RemoteConfigManager {
         .build()
 
     private var cachedConfig: AppConfig = AppConfig()
-    private var cachedDevpackConfig: DevpackConfig = DevpackConfig()
     private var isInitialized = false
 
     fun init(context: Context) {
@@ -60,17 +55,6 @@ object RemoteConfigManager {
         } else {
             cachedConfig = AppConfig()
         }
-        val devpackJson = prefs.getString(KEY_CACHED_DEVPACK_JSON, null)
-        if (!devpackJson.isNullOrEmpty()) {
-            try {
-                cachedDevpackConfig = gson.fromJson(devpackJson, DevpackConfig::class.java) ?: DevpackConfig()
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to parse cached devpack config, using default", e)
-                cachedDevpackConfig = DevpackConfig()
-            }
-        } else {
-            cachedDevpackConfig = DevpackConfig()
-        }
         isInitialized = true
     }
 
@@ -87,30 +71,6 @@ object RemoteConfigManager {
             }
         }
         fetchResult ?: Result.success(cachedConfig)
-    }
-
-    suspend fun fetchDevpackConfig(
-        context: Context,
-        configUrls: List<String>
-    ): Result<DevpackConfig> = withContext(Dispatchers.IO) {
-        init(context)
-        if (configUrls.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("当前扩展包未声明更新配置地址"))
-        }
-        val fetchResult = fetchFromMirrors(configUrls) { bodyStr ->
-            val newConfig = gson.fromJson(bodyStr, DevpackConfig::class.java)
-            if (newConfig != null &&
-                newConfig.devpackVersion.versionCode > 0 &&
-                newConfig.devpackVersion.versionName.isNotBlank()
-            ) {
-                cachedDevpackConfig = newConfig
-                saveDevpackToCache(context, bodyStr)
-                newConfig
-            } else {
-                null
-            }
-        }
-        fetchResult ?: Result.failure(IllegalStateException("无法获取有效的扩展包更新配置"))
     }
 
     private fun <T> fetchFromMirrors(
@@ -168,13 +128,6 @@ object RemoteConfigManager {
             .apply()
     }
 
-    private fun saveDevpackToCache(context: Context, json: String) {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString(KEY_CACHED_DEVPACK_JSON, json)
-            .apply()
-    }
-
     fun getConfig(): AppConfig = cachedConfig
 
     fun getSemesterConfig(): SemesterRemoteConfig = cachedConfig.semesterConfig
@@ -183,31 +136,6 @@ object RemoteConfigManager {
 
     fun isUpdateAvailable(currentVersionCode: Int): Boolean {
         return cachedConfig.appVersion.versionCode > currentVersionCode
-    }
-
-    fun getLatestDevpackVersion(): DevpackVersionInfo = cachedDevpackConfig.devpackVersion
-
-    fun isDevpackCompatible(
-        versionInfo: DevpackVersionInfo = cachedDevpackConfig.devpackVersion,
-        hostVersionCode: Int,
-        hostApiVersion: Int = DevApiConstants.DEV_API_VERSION
-    ): Boolean {
-        if (versionInfo.versionCode <= 0 || versionInfo.versionName.isBlank()) return false
-        if (versionInfo.devApiVersion != hostApiVersion) return false
-        if (versionInfo.minHostVersionCode > 0 && hostVersionCode < versionInfo.minHostVersionCode) return false
-        return true
-    }
-
-    fun isDevpackUpdateAvailable(
-        installedVersionCode: Long,
-        hostVersionCode: Int,
-        isInstalled: Boolean = true,
-        hostApiVersion: Int = DevApiConstants.DEV_API_VERSION
-    ): Boolean {
-        if (!isInstalled) return false
-        val latest = cachedDevpackConfig.devpackVersion
-        if (!isDevpackCompatible(latest, hostVersionCode, hostApiVersion)) return false
-        return latest.versionCode.toLong() > installedVersionCode
     }
 
     fun getCurrentWeek(cal: Calendar = SemesterHelper.getToday()): Int {

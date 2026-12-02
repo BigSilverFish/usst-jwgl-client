@@ -6,7 +6,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
-import cn.edu.usst.jwgl.data.model.DevpackVersionInfo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.lang.ref.WeakReference
 
@@ -14,21 +13,6 @@ object UpdateDialogHelper {
 
     private val dismissedVersionCodesByKey = mutableMapOf<String, Int>()
     private var activeDialogRef: WeakReference<AlertDialog>? = null
-
-    fun showDevpackUpdateDialog(
-        activity: Activity,
-        devpackInfo: DevpackVersionInfo,
-        forceShow: Boolean = false
-    ) {
-        showUpdateDialog(
-            activity = activity,
-            versionInfo = devpackInfo.toAppVersionInfo(),
-            forceShow = forceShow,
-            titlePrefix = "发现开发者扩展包新版本",
-            apkFilePrefix = "usst_jwgl_devpack",
-            downloadTitlePrefix = "正在下载扩展包"
-        )
-    }
 
     /**
      * Shows the version update dialog with a direct APK download option and a release webpage option.

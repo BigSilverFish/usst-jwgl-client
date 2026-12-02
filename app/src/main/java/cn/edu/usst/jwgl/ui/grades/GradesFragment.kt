@@ -66,13 +66,17 @@ class GradesFragment : Fragment() {
 
     private val gradeAdapter = CourseGradeAdapter()
     internal val academicCourseAdapter = AcademicCourseAdapter()
+    private val portraitGradesAdapter = PortraitGradesAdapter()
     private var gradeReport: GradeReport? = null
     internal var academicProgress: AcademicProgress? = null
+    private var gradeUpdateTime: Long = 0L
+    private var academicUpdateTime: Long = 0L
     internal var selectedGradeSemesterTitle: String = ""
     internal var selectedCategoryId: String = ""
     internal var isCreditNodeMode: Boolean = false
     private var lastHeaderHeightPx: Int = 0
     private var lastBottomPaddingPx: Int = 0
+    private var isHeaderBlurActive: Boolean = true
     internal var lastMasterReport: GradeReport? = null
     internal var lastMasterProgress: AcademicProgress? = null
     internal val categoryCoursesMap = mutableMapOf<String, List<AcademicCourse>>()
@@ -86,6 +90,8 @@ class GradesFragment : Fragment() {
     private val masterRowHolders = mutableListOf<MasterRowHolder>()
     internal var isTabletLandscapeMode: Boolean = false
     private var gridSpacingDecoration: RecyclerView.ItemDecoration? = null
+    private var appliedSpanCount: Int = -1
+    private var appliedUsesConcatHeader: Boolean? = null
 
     internal val cacheManager by lazy {
         DataCacheManager.getInstance(requireContext())
@@ -113,23 +119,28 @@ class GradesFragment : Fragment() {
         super.onDestroyView()
         gridSpacingDecoration?.let { binding.rvGrades.removeItemDecoration(it) }
         gridSpacingDecoration = null
+        appliedSpanCount = -1
+        appliedUsesConcatHeader = null
         _binding = null
     }
 
     private fun initViews() {
-        // RecyclerView 基础配置
-        binding.rvGrades.adapter = gradeAdapter
+        // RecyclerView 基础配置（Adapter 与 LayoutManager 由随后的 updateTabletLandscapeMode 一次性绑定）
         binding.rvGrades.itemAnimator = null
-        updateRecyclerViewLayoutManager(getOptimalSpanCount())
+        binding.rvGrades.setHasFixedSize(true)
+        binding.rvGrades.recycledViewPool.setMaxRecycledViews(PortraitGradesAdapter.VIEW_TYPE_COURSE, 12)
 
         // 下拉刷新
         binding.swipeRefreshGrades.setColorSchemeResources(R.color.primary)
         binding.swipeRefreshGrades.setOnChildScrollUpCallback { _, _ ->
-            if (isTabletLandscapeMode) {
-                binding.scrollGradesLeft.canScrollVertically(-1) ||
+            when {
+                isTabletLandscapeMode ->
+                    binding.scrollGradesLeft.canScrollVertically(-1) ||
+                        binding.rvGrades.canScrollVertically(-1)
+                isCreditNodeMode ->
+                    binding.scrollGrades.canScrollVertically(-1)
+                else ->
                     binding.rvGrades.canScrollVertically(-1)
-            } else {
-                binding.scrollGrades.canScrollVertically(-1)
             }
         }
         binding.swipeRefreshGrades.setOnRefreshListener {
@@ -175,11 +186,17 @@ class GradesFragment : Fragment() {
             (activity as? MainActivity)?.openNavDrawer()
         }
 
-        // 动态计算毛玻璃 Header 高度并避让
-        binding.llGradesHeaderContainer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        // 动态计算毛玻璃 Header 高度并避让（延迟到当前 layout 完成后再更新，避免 layout 期间非法 requestLayout）
+        binding.llGradesHeaderContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
             val h = bottom - top
             val oldH = oldBottom - oldTop
-            if (h > 0 && h != oldH && h != lastHeaderHeightPx) updateGradesHeaderSpacing(h)
+            if (h > 0 && h != oldH && h != lastHeaderHeightPx) {
+                v.post {
+                    if (_binding != null && h != lastHeaderHeightPx) {
+                        updateGradesHeaderSpacing(h)
+                    }
+                }
+            }
         }
         binding.llGradesHeaderContainer.post {
             if (_binding != null) {
@@ -188,10 +205,15 @@ class GradesFragment : Fragment() {
             }
         }
 
-        // 同步当前的平板/方向布局与导航侧栏按键状态
-        (activity as? MainActivity)?.let { act ->
-            updateTabletLandscapeMode(act.isTabletLandscapeMode)
+        if (lastBottomPaddingPx == 0) {
+            (activity as? MainActivity)?.let { act ->
+                lastBottomPaddingPx = if (act.isBottomBarModeActive()) MainActivity.bottomBarHeightPx else act.getBottomInset()
+            }
         }
+
+        // 同步当前的平板/方向布局与导航侧栏按键状态
+        val initialLandscape = (activity as? MainActivity)?.isTabletLandscapeMode ?: false
+        updateTabletLandscapeMode(initialLandscape)
         syncDrawerButtonVisibility()
     }
 
@@ -202,27 +224,49 @@ class GradesFragment : Fragment() {
 
     private fun initBlurHeader() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val decorView = activity?.window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
-            if (decorView != null) {
+            binding.blurViewGradesHeader.post {
+                val b = _binding ?: return@post
+                val decorView = activity?.window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return@post
                 try {
-                    binding.blurViewGradesHeader.setupWith(decorView, RenderEffectBlur())
+                    b.blurViewGradesHeader.setupWith(decorView, RenderEffectBlur())
                         .setBlurRadius(16f)
-                        .setBlurAutoUpdate(true)
+                        .setBlurAutoUpdate(isHeaderBlurActive)
                 } catch (_: Exception) {}
             }
         }
     }
 
+    fun setHeaderBlurAutoUpdate(enabled: Boolean) {
+        isHeaderBlurActive = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && _binding != null) {
+            try {
+                binding.blurViewGradesHeader.setBlurAutoUpdate(enabled)
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun applyWindowInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            val statusBarInsets = insets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val density = resources.displayMetrics.density
+        val density = resources.displayMetrics.density
+        val initialTop = (activity as? MainActivity)?.getStatusTopPad()
+        if (initialTop != null && initialTop > 0) {
             binding.headerGrades.setPadding(
                 binding.headerGrades.paddingLeft,
-                statusBarInsets.top + (8 * density).toInt(),
+                initialTop,
                 binding.headerGrades.paddingRight,
                 binding.headerGrades.paddingBottom
             )
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val statusBarInsets = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val targetTop = statusBarInsets.top + (8 * density).toInt()
+            if (binding.headerGrades.paddingTop != targetTop) {
+                binding.headerGrades.setPadding(
+                    binding.headerGrades.paddingLeft,
+                    targetTop,
+                    binding.headerGrades.paddingRight,
+                    binding.headerGrades.paddingBottom
+                )
+            }
             insets
         }
     }
@@ -242,6 +286,28 @@ class GradesFragment : Fragment() {
 
     internal val expandedCategoryIds = mutableSetOf<String>()
 
+    private fun usesPortraitGradesRecycler(): Boolean = !isTabletLandscapeMode && !isCreditNodeMode
+
+    private fun updateOverviewCards(state: GradesOverviewState, updatePortraitAdapter: Boolean = true) {
+        if (updatePortraitAdapter) {
+            portraitGradesAdapter.submitOverview(state)
+        }
+        if (_binding == null) return
+        binding.tvCreditsTitle.text = state.creditsTitle
+        binding.tvCumulativeCredits.text = state.creditsValue
+        binding.tvAvgScoreTitle.text = state.avgScoreTitle
+        binding.tvCumulativeAvgScore.text = state.avgScoreValue
+        binding.tvGpaTitle.text = state.gpaTitle
+        binding.tvCumulativeGpa.text = state.gpaValue
+
+        binding.includeCreditOverview.tvCreditsTitle.text = state.creditsTitle
+        binding.includeCreditOverview.tvCumulativeCredits.text = state.creditsValue
+        binding.includeCreditOverview.tvAvgScoreTitle.text = state.avgScoreTitle
+        binding.includeCreditOverview.tvCumulativeAvgScore.text = state.avgScoreValue
+        binding.includeCreditOverview.tvGpaTitle.text = state.gpaTitle
+        binding.includeCreditOverview.tvCumulativeGpa.text = state.gpaValue
+    }
+
     private fun switchGradeMode(creditNodeMode: Boolean) {
         if (isCreditNodeMode == creditNodeMode) return
         isCreditNodeMode = creditNodeMode
@@ -252,30 +318,42 @@ class GradesFragment : Fragment() {
             updateCreditNodeVisibility()
             showOrLoadAcademicProgress()
         } else {
-            binding.rvGrades.adapter = gradeAdapter
-            binding.rvGrades.visibility = View.VISIBLE
-            binding.llAcademicTreeContainer.visibility = View.GONE
             binding.tvSemesterMasterHeader.text = "历年学期绩点总览 · 点击筛选"
+            updateCreditNodeVisibility()
             showOrLoadGrades()
         }
     }
 
     internal fun updateCreditNodeVisibility() {
         if (_binding == null) return
-        if (isCreditNodeMode) {
-            if (isTabletLandscapeMode) {
-                binding.rvGrades.adapter = academicCourseAdapter
+        when {
+            isTabletLandscapeMode -> {
+                binding.scrollGrades.visibility = View.GONE
+                binding.llGradesBody.visibility = View.VISIBLE
+                binding.scrollGradesLeft.visibility = View.VISIBLE
+                val targetAdapter = if (isCreditNodeMode) academicCourseAdapter else gradeAdapter
+                if (binding.rvGrades.adapter !== targetAdapter) {
+                    binding.rvGrades.adapter = targetAdapter
+                }
                 binding.rvGrades.visibility = View.VISIBLE
-                binding.llAcademicTreeContainer.visibility = View.GONE
-            } else {
-                binding.rvGrades.visibility = View.GONE
+            }
+            isCreditNodeMode -> {
+                binding.llGradesBody.visibility = View.GONE
+                binding.scrollGrades.visibility = View.VISIBLE
                 binding.llAcademicTreeContainer.visibility = View.VISIBLE
             }
-        } else {
-            binding.rvGrades.adapter = gradeAdapter
-            binding.rvGrades.visibility = View.VISIBLE
-            binding.llAcademicTreeContainer.visibility = View.GONE
+            else -> {
+                binding.scrollGrades.visibility = View.GONE
+                binding.llGradesBody.visibility = View.VISIBLE
+                binding.scrollGradesLeft.visibility = View.GONE
+                if (binding.rvGrades.adapter !== portraitGradesAdapter) {
+                    binding.rvGrades.adapter = portraitGradesAdapter
+                }
+                binding.rvGrades.visibility = View.VISIBLE
+            }
         }
+        updateRecyclerViewLayoutManager(getOptimalSpanCount())
+        applyPanePaddings()
     }
 
     private fun updateModeToggleStyles() {
@@ -301,22 +379,30 @@ class GradesFragment : Fragment() {
         if (_binding == null) return
         val density = resources.displayMetrics.density
         val horizontalPad = (16 * density).toInt()
-        if (isTabletLandscapeMode) {
-            binding.flGradesSwipeContainer.setPadding(horizontalPad, 0, horizontalPad, 0)
-            val topPad = (if (lastHeaderHeightPx > 0) lastHeaderHeightPx else (115 * density).toInt()) + (12 * density).toInt()
-            val bottomPad = lastBottomPaddingPx + (16 * density).toInt()
-            binding.scrollGradesLeft.setPadding(0, topPad, 0, bottomPad)
-            binding.rvGrades.setPadding(0, topPad, 0, bottomPad)
-        } else {
-            binding.flGradesSwipeContainer.setPadding(0, 0, 0, 0)
-            binding.viewGradesHeaderSpacing.visibility = View.VISIBLE
-            if (lastHeaderHeightPx > 0 && binding.viewGradesHeaderSpacing.layoutParams.height != lastHeaderHeightPx) {
-                binding.viewGradesHeaderSpacing.layoutParams.height = lastHeaderHeightPx
-                binding.viewGradesHeaderSpacing.requestLayout()
+        val topPad = (if (lastHeaderHeightPx > 0) lastHeaderHeightPx else (115 * density).toInt()) + (12 * density).toInt()
+        val bottomPad = lastBottomPaddingPx + (16 * density).toInt()
+
+        when {
+            isTabletLandscapeMode -> {
+                binding.flGradesSwipeContainer.setPadding(horizontalPad, 0, horizontalPad, 0)
+                binding.scrollGradesLeft.setPadding(0, topPad, 0, bottomPad)
+                binding.rvGrades.setPadding(0, topPad, 0, bottomPad)
             }
-            binding.scrollGrades.setPadding(horizontalPad, (12 * density).toInt(), horizontalPad, lastBottomPaddingPx)
-            binding.scrollGradesLeft.setPadding(0, 0, 0, 0)
-            binding.rvGrades.setPadding(0, 0, 0, 0)
+            isCreditNodeMode -> {
+                binding.flGradesSwipeContainer.setPadding(0, 0, 0, 0)
+                binding.viewGradesHeaderSpacing.visibility = View.VISIBLE
+                if (lastHeaderHeightPx > 0 && binding.viewGradesHeaderSpacing.layoutParams.height != lastHeaderHeightPx) {
+                    binding.viewGradesHeaderSpacing.layoutParams.height = lastHeaderHeightPx
+                    binding.viewGradesHeaderSpacing.requestLayout()
+                }
+                binding.scrollGrades.setPadding(horizontalPad, (12 * density).toInt(), horizontalPad, lastBottomPaddingPx)
+                binding.scrollGradesLeft.setPadding(0, 0, 0, 0)
+            }
+            else -> {
+                binding.flGradesSwipeContainer.setPadding(0, 0, 0, 0)
+                binding.scrollGradesLeft.setPadding(0, 0, 0, 0)
+                binding.rvGrades.setPadding(horizontalPad, topPad, horizontalPad, bottomPad)
+            }
         }
     }
 
@@ -324,27 +410,44 @@ class GradesFragment : Fragment() {
      * 加载缓存学业情况或联网拉取
      */
     fun showOrLoadAcademicProgress() {
-        val inMemory = academicProgress
+        val inMemory = academicProgress ?: cacheManager.getAcademicProgressFromMemoryFast()?.let { fast ->
+            fast.progress?.also {
+                academicProgress = it
+                academicUpdateTime = fast.updateTime
+                if (it.coursesByCategory.isNotEmpty()) {
+                    categoryCoursesMap.putAll(it.coursesByCategory.filterValues { list -> list.isNotEmpty() })
+                }
+            }
+        }
         if (inMemory != null) {
             displayAcademicProgress(inMemory)
-            val updateTime = cacheManager.getAcademicProgressUpdateTime()
-            binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+            if (academicUpdateTime > 0L) {
+                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(academicUpdateTime)
+            } else {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val updateTime = withContext(Dispatchers.IO) { cacheManager.getAcademicProgressUpdateTime() }
+                    if (_binding == null) return@launch
+                    academicUpdateTime = updateTime
+                    binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+                }
+            }
             return
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val cached = withContext(Dispatchers.IO) {
-                cacheManager.getAcademicProgress()
+            val cachedBundle = withContext(Dispatchers.IO) {
+                cacheManager.getAcademicProgressWithTime()
             }
             if (_binding == null) return@launch
+            val cached = cachedBundle.progress
             if (cached != null) {
                 academicProgress = cached
+                academicUpdateTime = cachedBundle.updateTime
                 if (cached.coursesByCategory.isNotEmpty()) {
                     categoryCoursesMap.putAll(cached.coursesByCategory.filterValues { it.isNotEmpty() })
                 }
                 displayAcademicProgress(cached)
-                val updateTime = cacheManager.getAcademicProgressUpdateTime()
-                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(cachedBundle.updateTime)
             } else {
                 loadAcademicProgress(isManual = false)
             }
@@ -375,7 +478,11 @@ class GradesFragment : Fragment() {
                 val validCoursesMap = categoryCoursesMap.filterValues { it.isNotEmpty() }
                 val fullProgress = progress.copy(coursesByCategory = validCoursesMap)
                 academicProgress = fullProgress
-                cacheManager.saveAcademicProgress(fullProgress)
+                academicUpdateTime = fullProgress.updatedAt
+                withContext(Dispatchers.IO) {
+                    cacheManager.saveAcademicProgress(fullProgress)
+                }
+                if (_binding == null) return@onSuccess
                 displayAcademicProgress(fullProgress)
                 val updateTime = System.currentTimeMillis()
                 binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
@@ -397,13 +504,16 @@ class GradesFragment : Fragment() {
     internal fun updateAcademicUI(progress: AcademicProgress) {
         if (_binding == null) return
 
-        binding.tvCreditsTitle.text = "方案要求学分"
-        binding.tvAvgScoreTitle.text = "已修读学分"
-        binding.tvGpaTitle.text = "尚缺学分"
-
-        binding.tvCumulativeCredits.text = String.format("%.1f", progress.required)
-        binding.tvCumulativeAvgScore.text = String.format("%.1f", progress.earned)
-        binding.tvCumulativeGpa.text = String.format("%.1f", progress.missing)
+        updateOverviewCards(
+            GradesOverviewState(
+                creditsTitle = "方案要求学分",
+                creditsValue = String.format("%.1f", progress.required),
+                avgScoreTitle = "已修读学分",
+                avgScoreValue = String.format("%.1f", progress.earned),
+                gpaTitle = "尚缺学分",
+                gpaValue = String.format("%.1f", progress.missing)
+            )
+        )
 
         updateCreditNodeVisibility()
 
@@ -470,24 +580,40 @@ class GradesFragment : Fragment() {
      * 加载缓存成绩或发起网络拉取
      */
     fun showOrLoadGrades() {
-        val inMemory = gradeReport
+        val inMemory = gradeReport ?: cacheManager.getGradesFromMemoryFast()?.let { fast ->
+            fast.report?.also {
+                gradeReport = it
+                gradeUpdateTime = fast.updateTime
+            }
+        }
         if (inMemory != null) {
             displayGrades(inMemory)
-            val updateTime = cacheManager.getGradesUpdateTime()
-            binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+            if (gradeUpdateTime > 0L) {
+                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(gradeUpdateTime)
+            } else {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val updateTime = withContext(Dispatchers.IO) { cacheManager.getGradesUpdateTime() }
+                    if (_binding == null) return@launch
+                    gradeUpdateTime = updateTime
+                    binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+                }
+            }
             return
         }
 
+        portraitGradesAdapter.showPlaceholderIfEmpty()
+
         viewLifecycleOwner.lifecycleScope.launch {
-            val cached = withContext(Dispatchers.IO) {
-                cacheManager.getGrades()
+            val cachedBundle = withContext(Dispatchers.IO) {
+                cacheManager.getGradesWithTime()
             }
             if (_binding == null) return@launch
+            val cached = cachedBundle.report
             if (cached != null) {
                 gradeReport = cached
+                gradeUpdateTime = cachedBundle.updateTime
                 displayGrades(cached)
-                val updateTime = cacheManager.getGradesUpdateTime()
-                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
+                binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(cachedBundle.updateTime)
             } else {
                 loadGrades(isManual = false)
             }
@@ -515,9 +641,13 @@ class GradesFragment : Fragment() {
 
             result.onSuccess { report ->
                 gradeReport = report
-                cacheManager.saveGrades(report)
-                displayGrades(report)
+                withContext(Dispatchers.IO) {
+                    cacheManager.saveGrades(report)
+                }
+                if (_binding == null) return@onSuccess
                 val updateTime = System.currentTimeMillis()
+                gradeUpdateTime = updateTime
+                displayGrades(report)
                 binding.tvGradesSyncTime.text = cacheManager.formatUpdateTime(updateTime)
                 if (isManual && isAdded) {
                     Toast.makeText(requireContext(), "成绩单已联网刷新", Toast.LENGTH_SHORT).show()
@@ -540,14 +670,18 @@ class GradesFragment : Fragment() {
 
         if (selectedGradeSemesterTitle.isEmpty()) {
             binding.tvGradeSemester.text = "全部学期"
-            binding.tvCreditsTitle.text = "累计修读学分"
-            binding.tvAvgScoreTitle.text = "加权平均分"
-            binding.tvGpaTitle.text = "平均学分绩点"
-            binding.tvCumulativeCredits.text = String.format("%.1f", report.totalCredits)
-            binding.tvCumulativeAvgScore.text = String.format("%.2f", report.cumulativeWeightedScore)
-            binding.tvCumulativeGpa.text = String.format("%.2f", report.cumulativeGpa)
+            val overviewState = GradesOverviewState(
+                creditsTitle = "累计修读学分",
+                creditsValue = String.format("%.1f", report.totalCredits),
+                avgScoreTitle = "加权平均分",
+                avgScoreValue = String.format("%.2f", report.cumulativeWeightedScore),
+                gpaTitle = "平均学分绩点",
+                gpaValue = String.format("%.2f", report.cumulativeGpa)
+            )
+            updateOverviewCards(overviewState, updatePortraitAdapter = false)
 
             val allCourses = report.semesters.flatMap { it.courses }
+            portraitGradesAdapter.submit(overviewState, allCourses)
             gradeAdapter.submitList(allCourses) {
                 if (_binding != null && isTabletLandscapeMode) {
                     binding.rvGrades.scrollToPosition(0)
@@ -558,13 +692,17 @@ class GradesFragment : Fragment() {
             val sem = report.semesters.find { it.semesterTitle == selectedGradeSemesterTitle }
             if (sem != null) {
                 binding.tvGradeSemester.text = formatSemesterTitle(sem.semesterTitle)
-                binding.tvCreditsTitle.text = "学期修读学分"
-                binding.tvAvgScoreTitle.text = "学期加权均分"
-                binding.tvGpaTitle.text = "学期学分绩点"
-                binding.tvCumulativeCredits.text = String.format("%.1f", sem.totalCredits)
-                binding.tvCumulativeAvgScore.text = String.format("%.2f", sem.weightedAverageScore)
-                binding.tvCumulativeGpa.text = String.format("%.2f", sem.weightedGpa)
+                val overviewState = GradesOverviewState(
+                    creditsTitle = "学期修读学分",
+                    creditsValue = String.format("%.1f", sem.totalCredits),
+                    avgScoreTitle = "学期加权均分",
+                    avgScoreValue = String.format("%.2f", sem.weightedAverageScore),
+                    gpaTitle = "学期学分绩点",
+                    gpaValue = String.format("%.2f", sem.weightedGpa)
+                )
+                updateOverviewCards(overviewState, updatePortraitAdapter = false)
 
+                portraitGradesAdapter.submit(overviewState, sem.courses)
                 gradeAdapter.submitList(sem.courses) {
                     if (_binding != null && isTabletLandscapeMode) {
                         binding.rvGrades.scrollToPosition(0)
@@ -667,6 +805,20 @@ class GradesFragment : Fragment() {
      * 根据计算出的最优分栏数动态更新 RecyclerView 的 LayoutManager 与间距装饰
      */
     private fun updateRecyclerViewLayoutManager(spanCount: Int) {
+        val useConcat = usesPortraitGradesRecycler()
+        if (!GradesLayoutPerfHelper.shouldRebuildLayoutManager(
+                appliedSpanCount = appliedSpanCount,
+                targetSpanCount = spanCount,
+                appliedConcatHeader = appliedUsesConcatHeader,
+                targetConcatHeader = useConcat,
+                hasLayoutManager = binding.rvGrades.layoutManager != null
+            )
+        ) {
+            return
+        }
+        appliedSpanCount = spanCount
+        appliedUsesConcatHeader = useConcat
+
         val density = resources.displayMetrics.density
         val spacingPx = (10 * density).toInt()
 
@@ -676,7 +828,21 @@ class GradesFragment : Fragment() {
             binding.rvGrades.layoutManager = LinearLayoutManager(requireContext())
             gridSpacingDecoration = null
         } else {
-            binding.rvGrades.layoutManager = GridLayoutManager(requireContext(), spanCount)
+            val glm = GridLayoutManager(requireContext(), spanCount)
+            if (useConcat) {
+                glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int): Int {
+                        val total = bindingOrNull?.rvGrades?.adapter?.itemCount ?: 0
+                        return GradesLayoutPerfHelper.spanSizeForPosition(
+                            position = position,
+                            totalCount = total,
+                            spanCount = spanCount,
+                            hasHeaderAndFooter = true
+                        )
+                    }
+                }
+            }
+            binding.rvGrades.layoutManager = glm
             val decoration = object : RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(
                     outRect: Rect,
@@ -686,7 +852,14 @@ class GradesFragment : Fragment() {
                 ) {
                     val position = parent.getChildAdapterPosition(view)
                     if (position == RecyclerView.NO_POSITION) return
-                    val column = position % spanCount
+                    val total = parent.adapter?.itemCount ?: 0
+                    val column = GradesLayoutPerfHelper.gridColumnForPosition(
+                        position = position,
+                        totalCount = total,
+                        spanCount = spanCount,
+                        hasHeaderAndFooter = useConcat
+                    )
+                    if (column < 0) return
                     outRect.left = column * spacingPx / spanCount
                     outRect.right = spacingPx - (column + 1) * spacingPx / spanCount
                 }
@@ -708,23 +881,6 @@ class GradesFragment : Fragment() {
 
         if (isTabletLandscape) {
             val leftPaneWidthDp = if (screenWidthDp < 960) 260 else 290
-            binding.scrollGrades.visibility = View.GONE
-            if (binding.llGradesBody.parent !== binding.flGradesSwipeContainer) {
-                (binding.llGradesBody.parent as? ViewGroup)?.removeView(binding.llGradesBody)
-                binding.flGradesSwipeContainer.addView(
-                    binding.llGradesBody,
-                    android.widget.FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-            } else {
-                binding.llGradesBody.layoutParams = android.widget.FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            binding.llGradesBody.orientation = LinearLayout.HORIZONTAL
             binding.scrollGradesLeft.layoutParams = LinearLayout.LayoutParams(
                 (leftPaneWidthDp * density).toInt(),
                 LinearLayout.LayoutParams.MATCH_PARENT
@@ -732,27 +888,11 @@ class GradesFragment : Fragment() {
                 marginEnd = (18 * density).toInt()
             }
             binding.scrollGradesLeft.isNestedScrollingEnabled = true
-            binding.llGradesRightPane.layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                1f
-            )
-            binding.rvGrades.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            ).apply {
-                topMargin = 0
-            }
-            binding.rvGrades.isNestedScrollingEnabled = true
-            binding.tvGradesWatermark.visibility = View.GONE
             binding.cardGradesSemesterMaster.visibility = View.VISIBLE
             binding.ivGradeSemesterDropdown.visibility = View.GONE
             binding.btnSelectGradeSemester.isClickable = false
             binding.btnSelectGradeSemester.isFocusable = false
 
-            applyPanePaddings()
-            updateRecyclerViewLayoutManager(getOptimalSpanCount())
             updateCreditNodeVisibility()
             if (isCreditNodeMode) {
                 academicProgress?.let { populateCreditNodeMasterList(it) }
@@ -760,48 +900,12 @@ class GradesFragment : Fragment() {
                 gradeReport?.let { populateGradesSemesterMasterList(it) }
             }
         } else {
-            binding.scrollGrades.visibility = View.VISIBLE
-            updateCreditNodeVisibility()
-            if (binding.llGradesBody.parent !== binding.llGradesContent) {
-                (binding.llGradesBody.parent as? ViewGroup)?.removeView(binding.llGradesBody)
-                binding.llGradesContent.addView(
-                    binding.llGradesBody,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                )
-            } else {
-                binding.llGradesBody.layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            binding.llGradesBody.orientation = LinearLayout.VERTICAL
-            binding.scrollGradesLeft.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            binding.scrollGradesLeft.isNestedScrollingEnabled = false
-            binding.llGradesRightPane.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            binding.rvGrades.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (8 * density).toInt()
-            }
-            binding.rvGrades.isNestedScrollingEnabled = false
-            binding.tvGradesWatermark.visibility = View.VISIBLE
             binding.cardGradesSemesterMaster.visibility = View.GONE
             binding.ivGradeSemesterDropdown.visibility = View.VISIBLE
             binding.btnSelectGradeSemester.isClickable = true
             binding.btnSelectGradeSemester.isFocusable = true
 
-            applyPanePaddings()
-            updateRecyclerViewLayoutManager(getOptimalSpanCount())
+            updateCreditNodeVisibility()
         }
     }
 

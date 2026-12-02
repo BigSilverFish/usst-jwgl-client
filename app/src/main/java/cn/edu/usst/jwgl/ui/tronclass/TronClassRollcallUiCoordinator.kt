@@ -18,14 +18,16 @@ import cn.edu.usst.jwgl.data.model.ChaoXingActiveItem
 import cn.edu.usst.jwgl.data.model.LearningPlatform
 import cn.edu.usst.jwgl.data.model.UnifiedActiveRollcall
 import cn.edu.usst.jwgl.data.model.ChaoXingCourse
+import cn.edu.usst.jwgl.data.model.MultiAccountRollcallResult
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.model.UnifiedCourse
 import cn.edu.usst.jwgl.data.network.ChaoXingQrPayload
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
-import cn.edu.usst.jwgl.devaddon.DevAddonManager
-import cn.edu.usst.jwgl.devapi.HostAccountSignResult
+import cn.edu.usst.jwgl.data.network.RollcallBatchEngine
 import cn.edu.usst.jwgl.ui.JwglWebActivity
 import cn.edu.usst.jwgl.ui.scanner.MlKitScannerActivity
+import cn.edu.usst.jwgl.util.AutoSignCoordinator
+import cn.edu.usst.jwgl.util.DeveloperModeManager
 import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -269,7 +271,7 @@ internal class TronClassRollcallUiCoordinator(
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val isDev = DevAddonManager.getEntry(ctx).numberRollcallExtension.shouldPrefillChaoXingCode()
+            val isDev = DeveloperModeManager.isDeveloperMode(ctx)
             val effectiveEnc = if (signType == "口令签到" && !isDev) {
                 enc
             } else {
@@ -417,7 +419,7 @@ internal class TronClassRollcallUiCoordinator(
         val ctx = context ?: return
         val parsed = tronClassClient.parseRollcallQr(rawContents)
         if (parsed != null) {
-            val accounts = if (DevAddonManager.isAddonActive(ctx) &&
+            val accounts = if (DeveloperModeManager.isDeveloperMode(ctx) &&
                 TronClassPreferences.getInstance(ctx).isRollcallMultiAccountSignEnabled()
             ) {
                 try {
@@ -441,7 +443,7 @@ internal class TronClassRollcallUiCoordinator(
 
             viewLifecycleOwner.lifecycleScope.launch {
                 if (accounts.size > 1) {
-                    val results = DevAddonManager.getEntry(ctx).numberRollcallExtension
+                    val results = RollcallBatchEngine(ctx, tronClassClient)
                         .batchAnswerQr(parsed.rollcallId, parsed.qrData)
                     progress.dismiss()
                     val currentStudentId = AuthPreferences.currentStudentId(ctx)
@@ -615,9 +617,7 @@ internal class TronClassRollcallUiCoordinator(
     }
 
     fun showRollcallAutoSignSettingDialog(ctx: Context, prefs: TronClassPreferences) {
-
-        DevAddonManager.getEntry(ctx).autoSignExtension.showAutoSignSettingsDialog(fragment.requireActivity()) {}
-
+        AutoSignCoordinator.showAutoSignSettingsDialog(fragment.requireActivity()) {}
     }
 
 
@@ -642,7 +642,8 @@ internal class TronClassRollcallUiCoordinator(
             classroom = classroom ?: activeRollcall?.classroom,
             teacherLat = activeRollcall?.latitude,
             teacherLng = activeRollcall?.longitude,
-            teacherScope = activeRollcall?.scope
+            teacherScope = activeRollcall?.scope,
+            courseId = activeRollcall?.courseId ?: 0L
         )
         dialog.setOnSignSuccessListener {
             if (rollcallId > 0L) {
@@ -672,45 +673,49 @@ internal class TronClassRollcallUiCoordinator(
         dialog.show(fragment.parentFragmentManager, "NumberRollcallBottomSheet")
     }
 
-    fun showLiveQrRollcallDialog(
-        rollcallId: Long,
-        courseName: String? = null,
-        classroom: String? = null,
-        chaoXingCourseId: String? = null,
-        chaoXingClassId: String? = null
-    ) {
-        val ctx = context ?: return
-        val fallbackCamera = {
-            if (!chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()) {
-                pendingChaoXingQrCourseId = chaoXingCourseId
-                pendingChaoXingQrClassId = chaoXingClassId
-                pendingChaoXingQrActiveId = rollcallId
-                pendingChaoXingQrCourseName = courseName
-                val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
-                tronClassMlKitScannerLauncher.launch(intent)
-            } else {
-                startTronClassQrScan()
-            }
-        }
-        val shown = DevAddonManager.getEntry(ctx).liveScreenExtension.showLiveQrRollcallDialog(
-            activity = fragment.requireActivity(),
-            rollcallId = rollcallId,
-            courseName = courseName,
-            classroom = classroom,
-            chaoXingCourseId = chaoXingCourseId,
-            chaoXingClassId = chaoXingClassId,
-            onSignSuccess = {
-                fragment.markRollcallCompleted(rollcallId)
-                fragment.loadTronClassData(forceRefresh = true)
-            },
-            onFallbackCamera = fallbackCamera
-        )
-        if (!shown) {
-            fallbackCamera()
-        }
-    }
-
-    fun showMultiAccountRollcallSummaryDialog(results: List<HostAccountSignResult>) {
+    fun showLiveQrRollcallDialog(
+        rollcallId: Long,
+        courseName: String? = null,
+        classroom: String? = null,
+        chaoXingCourseId: String? = null,
+        chaoXingClassId: String? = null
+    ) {
+        val ctx = context ?: return
+        val fallbackCamera = {
+            if (!chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()) {
+                pendingChaoXingQrCourseId = chaoXingCourseId
+                pendingChaoXingQrClassId = chaoXingClassId
+                pendingChaoXingQrActiveId = rollcallId
+                pendingChaoXingQrCourseName = courseName
+                val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
+                tronClassMlKitScannerLauncher.launch(intent)
+            } else {
+                startTronClassQrScan()
+            }
+        }
+        if (DeveloperModeManager.isDeveloperMode(ctx)) {
+            LiveQrRollcallDialog(
+                activity = fragment.requireActivity(),
+                rollcallId = rollcallId,
+                liveCourseId = 0L,
+                isTestMode = false,
+                courseName = courseName,
+                classroom = classroom,
+                chaoXingCourseId = chaoXingCourseId,
+                chaoXingClassId = chaoXingClassId,
+                onSignSuccess = {
+                    fragment.markRollcallCompleted(rollcallId)
+                    fragment.loadTronClassData(forceRefresh = true)
+                },
+                onFallbackCamera = fallbackCamera,
+                tronClassClient = tronClassClient
+            ).show()
+        } else {
+            fallbackCamera()
+        }
+    }
+
+    fun showMultiAccountRollcallSummaryDialog(results: List<MultiAccountRollcallResult>) {
         val ctx = context ?: return
         val successCount = results.count { it.success }
         val totalCount = results.size

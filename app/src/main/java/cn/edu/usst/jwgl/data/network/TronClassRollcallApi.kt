@@ -145,7 +145,8 @@ internal class TronClassRollcallApi(
         customSessionId: String? = null,
         customDeviceId: String? = null,
         customAccountKey: String? = null,
-        allowRejectedRetry: Boolean = true
+        allowRejectedRetry: Boolean = true,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> {
         val capturedAccount = customAccountKey ?: accountKey()
         return withContext(Dispatchers.IO) {
@@ -176,7 +177,8 @@ internal class TronClassRollcallApi(
                     customSessionId,
                     customAccountKey,
                     capturedAccount,
-                    allowRejectedRetry = allowRejectedRetry
+                    allowRejectedRetry = allowRejectedRetry,
+                    courseIdHint = courseIdHint
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -197,7 +199,8 @@ internal class TronClassRollcallApi(
         numberCode: String,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> {
         val capturedAccount = customAccountKey ?: accountKey()
         return withContext(Dispatchers.IO) {
@@ -223,7 +226,15 @@ internal class TronClassRollcallApi(
                 }
 
                 val req = reqBuilder.build()
-                submitProtectedRollcall(req, targetRollcallId, customSessionId, customAccountKey, capturedAccount)
+                submitProtectedRollcall(
+                    req,
+                    targetRollcallId,
+                    customSessionId,
+                    customAccountKey,
+                    capturedAccount,
+                    allowRejectedRetry = true,
+                    courseIdHint = courseIdHint
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -242,7 +253,8 @@ internal class TronClassRollcallApi(
         rollcallId: Long,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> {
         val capturedAccount = customAccountKey ?: accountKey()
         return withContext(Dispatchers.IO) {
@@ -266,7 +278,15 @@ internal class TronClassRollcallApi(
                 }
 
                 val req = reqBuilder.build()
-                submitProtectedRollcall(req, rollcallId, customSessionId, customAccountKey, capturedAccount)
+                submitProtectedRollcall(
+                    req,
+                    rollcallId,
+                    customSessionId,
+                    customAccountKey,
+                    capturedAccount,
+                    allowRejectedRetry = true,
+                    courseIdHint = courseIdHint
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -278,7 +298,8 @@ internal class TronClassRollcallApi(
 
     private suspend fun submitProtectedRollcall(
         request: Request, rollcallId: Long, customSessionId: String?, customAccountKey: String?, capturedAccount: String,
-        allowRejectedRetry: Boolean = false
+        allowRejectedRetry: Boolean = false,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> {
         val account = capturedAccount
         if (account.isBlank() || (!customSessionId.isNullOrBlank() && customAccountKey.isNullOrBlank())) {
@@ -302,7 +323,7 @@ internal class TronClassRollcallApi(
         val store = RollcallSubmissionStore(context)
         var claimed = store.claim(account, rollcallId, allowRejectedRetry)
         if (!claimed && store.state(account, rollcallId) == "confirmed") {
-            val check = verifyRollcallAttendance(rollcallId, account, session, account)
+            val check = verifyRollcallAttendance(rollcallId, account, session, account, courseIdHint)
             if (check == RollcallVerificationState.NOT_CONFIRMED) {
                 store.invalidateConfirmed(account, rollcallId)
                 claimed = store.claim(account, rollcallId, allowRejectedRetry)
@@ -312,8 +333,14 @@ internal class TronClassRollcallApi(
             val state = store.state(account, rollcallId)
             if (state == null) return Result.failure(Exception("无法持久化签到保护记录，本次未发送"))
             val confirmed = state == "confirmed"
-            return recoverUnknownRollcall(account, rollcallId, Result.success(RollcallSubmitResult(confirmed,
-                if (confirmed) "本机已保存本活动的确认签到结果" else "本活动已有提交记录，请查询官方状态；为避免消耗错误次数不会再次发送")))
+            return recoverUnknownRollcall(
+                account = account,
+                rollcallId = rollcallId,
+                result = Result.success(RollcallSubmitResult(confirmed,
+                    if (confirmed) "本机已保存本活动的确认签到结果" else "本活动已有提交记录，请查询官方状态；为避免消耗错误次数不会再次发送")),
+                customSessionId = if (customAccountKey != null) session else null,
+                courseIdHint = courseIdHint
+            )
         }
         var activeSession = session
         val result = try {
@@ -349,18 +376,19 @@ internal class TronClassRollcallApi(
             }
             val parsed = response.use { parseRollcallWriteResult(it.code, it.body?.string().orEmpty()) }
             if (parsed.result.success) {
-                var verified = verifyRollcallAttendance(rollcallId, account, activeSession, account)
-                if (verified == RollcallVerificationState.NOT_CONFIRMED) {
-                    kotlinx.coroutines.delay(600L)
-                    verified = verifyRollcallAttendance(rollcallId, account, activeSession, account)
+                var verified = verifyRollcallAttendance(rollcallId, account, activeSession, account, courseIdHint)
+                if (verified != RollcallVerificationState.CONFIRMED) {
+                    kotlinx.coroutines.delay(800L)
+                    verified = verifyRollcallAttendance(rollcallId, account, activeSession, account, courseIdHint)
                 }
-                if (verified == RollcallVerificationState.NOT_CONFIRMED) {
-                    store.invalidateConfirmed(account, rollcallId)
-                    Result.success(RollcallSubmitResult(false, "服务端花名册未检测到本人签到记录，请重新签到"))
-                } else {
-                    store.record(account, rollcallId, "confirmed")
-                    Result.success(parsed.result)
-                }
+                val outcome = resolveVerifiedSubmissionOutcome(
+                    store = store,
+                    account = account,
+                    rollcallId = rollcallId,
+                    writeResult = parsed.result,
+                    verification = verified
+                )
+                Result.success(outcome)
             } else {
                 store.record(account, rollcallId, parsed.state)
                 Result.success(parsed.result)
@@ -371,26 +399,59 @@ internal class TronClassRollcallApi(
             // The durable unknown claim is intentionally retained across process death and timeouts.
             Result.success(RollcallSubmitResult(false, "请求结果未知，请查询官方签到记录；不会再次发送"))
         }
-        return recoverUnknownRollcall(account, rollcallId, result)
+        return recoverUnknownRollcall(
+            account = account,
+            rollcallId = rollcallId,
+            result = result,
+            customSessionId = if (customAccountKey != null) activeSession else null,
+            courseIdHint = courseIdHint
+        )
     }
 
     private suspend fun recoverUnknownRollcall(
-        account: String, rollcallId: Long, result: Result<RollcallSubmitResult>,
+        account: String,
+        rollcallId: Long,
+        result: Result<RollcallSubmitResult>,
+        customSessionId: String? = null,
+        courseIdHint: Long = 0L,
         retryDelayMs: Long = 1200L
     ): Result<RollcallSubmitResult> {
-        if (result.getOrNull()?.success == true || account != accountKey() ||
-            RollcallSubmissionStore(context).state(account, rollcallId) != "unknown") return result
-        val target = fetchOngoingRollcalls(account).getOrNull()?.singleOrNull {
-            it.getEffectiveId() == rollcallId && it.courseId > 0L
-        } ?: return result
-        val firstRecord = queryRollcallAttendance(target, account).getOrNull()
-        if (firstRecord?.isAttended() == true || firstRecord?.isLateOrEarly() == true) {
+        val store = RollcallSubmissionStore(context)
+        if (result.getOrNull()?.success == true || store.state(account, rollcallId) != "unknown") {
+            return result
+        }
+        if (customSessionId.isNullOrBlank() && account != accountKey()) {
+            return result
+        }
+        var resolvedCourseId = resolveCourseIdHint(
+            rollcallId = rollcallId,
+            account = account,
+            customSessionId = customSessionId,
+            courseIdHint = courseIdHint
+        )
+        if (resolvedCourseId <= 0L && account == accountKey()) {
+            resolvedCourseId = fetchOngoingRollcalls(account).getOrNull()?.singleOrNull {
+                it.getEffectiveId() == rollcallId && it.courseId > 0L
+            }?.courseId ?: 0L
+        }
+        if (resolvedCourseId <= 0L) return result
+
+        suspend fun checkConfirmedRecord(): TronClassStudentRollcall? {
+            val records = fetchCourseStudentRollcalls(resolvedCourseId, account, customSessionId).getOrNull() ?: return null
+            val match = records.singleOrNull { it.getEffectiveId() == rollcallId } ?: return null
+            if (match.isAttended() || match.isLateOrEarly()) {
+                store.record(account, rollcallId, "confirmed")
+                return match
+            }
+            return null
+        }
+
+        checkConfirmedRecord()?.let { firstRecord ->
             return Result.success(RollcallSubmitResult(true, "官方记录已确认：${firstRecord.getStatusDisplayName()}"))
         }
         if (retryDelayMs > 0L) {
             kotlinx.coroutines.delay(retryDelayMs)
-            val secondRecord = queryRollcallAttendance(target, account).getOrNull()
-            if (secondRecord?.isAttended() == true || secondRecord?.isLateOrEarly() == true) {
+            checkConfirmedRecord()?.let { secondRecord ->
                 return Result.success(RollcallSubmitResult(true, "官方记录已确认：${secondRecord.getStatusDisplayName()}"))
             }
         }
@@ -453,7 +514,8 @@ internal class TronClassRollcallApi(
         accuracy: Double? = null,
         customSessionId: String? = null,
         customDeviceId: String? = null,
-        customAccountKey: String? = null
+        customAccountKey: String? = null,
+        courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> {
         val capturedAccount = customAccountKey ?: accountKey()
         return withContext(Dispatchers.IO) {
@@ -485,8 +547,15 @@ internal class TronClassRollcallApi(
             }
 
             // Only an explicit new radar action may retry a definite rejection; unknown writes remain blocked.
-            submitProtectedRollcall(reqBuilder.build(), rollcallId, customSessionId, customAccountKey,
-                capturedAccount, allowRejectedRetry = true)
+            submitProtectedRollcall(
+                reqBuilder.build(),
+                rollcallId,
+                customSessionId,
+                customAccountKey,
+                capturedAccount,
+                allowRejectedRetry = true,
+                courseIdHint = courseIdHint
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -497,21 +566,13 @@ internal class TronClassRollcallApi(
     }
 
 
-    suspend fun executeRawAuthenticatedRequest(
-        method: String,
+    suspend fun executeRawAuthenticatedGet(
         url: String,
-        jsonBody: String? = null,
         customSessionId: String? = null,
         expectedAccount: String? = null
     ): Result<Pair<Int, String>> = withContext(Dispatchers.IO) {
         try {
-            val reqBuilder = Request.Builder().url(url)
-            if (method.equals("PUT", ignoreCase = true)) {
-                val body = (jsonBody ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType())
-                reqBuilder.put(body)
-            } else {
-                reqBuilder.get()
-            }
+            val reqBuilder = Request.Builder().url(url).get()
             if (!customSessionId.isNullOrBlank()) {
                 reqBuilder.header("x-session-id", customSessionId)
                 reqBuilder.header("Cookie", "session_id=$customSessionId")
@@ -527,6 +588,68 @@ internal class TronClassRollcallApi(
         }
     }
 
+    private suspend fun executeCustomSessionGetWithRefresh(
+        url: String,
+        account: String,
+        initialSessionId: String
+    ): Pair<okhttp3.Response, String> {
+        fun buildReq(sid: String): Request = Request.Builder()
+            .url(url)
+            .header("x-session-id", sid)
+            .header("Cookie", "session_id=$sid")
+            .get()
+            .build()
+
+        var activeSid = initialSessionId
+        var resp = okHttpClient.newCall(buildReq(activeSid)).awaitBuffered().response(buildReq(activeSid))
+        if (resp.code == 401 && account.isNotBlank()) {
+            resp.close()
+            refreshSession(account)
+            val refreshed = prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != activeSid }
+                ?: run {
+                    val pwd = cn.edu.usst.jwgl.data.local.AccountVault.getInstance(context).getAccountPassword(account)
+                    if (pwd.isNotBlank() && authApi.silentLoginTronClass(account, pwd).isSuccess) {
+                        prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != activeSid }
+                    } else null
+                }
+            if (!refreshed.isNullOrBlank()) {
+                activeSid = refreshed
+            }
+            val retryReq = buildReq(activeSid)
+            resp = okHttpClient.newCall(retryReq).awaitBuffered().response(retryReq)
+        }
+        return resp to activeSid
+    }
+
+    private suspend fun resolveCourseIdHint(
+        rollcallId: Long,
+        account: String,
+        customSessionId: String?,
+        courseIdHint: Long
+    ): Long {
+        if (courseIdHint > 0L) return courseIdHint
+        if (rollcallId <= 0L) return 0L
+        return try {
+            val url = "$BASE_URL/api/rollcall/$rollcallId/lite"
+            val resp = if (!customSessionId.isNullOrBlank()) {
+                executeCustomSessionGetWithRefresh(url, account, customSessionId).first
+            } else {
+                executeRequest(Request.Builder().url(url).get().build(), account)
+            }
+            resp.use { r ->
+                if (!r.isSuccessful) return@use 0L
+                val json = JSONObject(r.body?.string().orEmpty())
+                json.optLong("course_id", 0L).takeIf { it > 0L }
+                    ?: json.optLong("courseId", 0L).takeIf { it > 0L }
+                    ?: 0L
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     suspend fun verifyRollcallAttendance(
         rollcallId: Long,
         studentId: String,
@@ -538,18 +661,17 @@ internal class TronClassRollcallApi(
         val account = expectedAccount ?: accountKey()
         try {
             val url = "$BASE_URL/api/rollcall/$rollcallId/student_rollcalls"
-            val reqBuilder = Request.Builder().url(url).get()
-            if (!customSessionId.isNullOrBlank()) {
-                reqBuilder.header("x-session-id", customSessionId)
-                reqBuilder.header("Cookie", "session_id=$customSessionId")
-            }
+            var effectiveSessionId = customSessionId
             val resp = if (!customSessionId.isNullOrBlank()) {
-                okHttpClient.newCall(reqBuilder.build()).awaitBuffered().response(reqBuilder.build())
+                val (r, updatedSid) = executeCustomSessionGetWithRefresh(url, account, customSessionId)
+                effectiveSessionId = updatedSid
+                r
             } else {
-                executeRequest(reqBuilder.build(), account)
+                executeRequest(Request.Builder().url(url).get().build(), account)
             }
             val body = resp.use { if (it.isSuccessful) it.body?.string().orEmpty() else "" }
-            val parsed = parseStudentRollcallsVerification(body, studentId)
+            val userIdHint = prefs.getUserId(account)
+            val parsed = parseStudentRollcallsVerification(body, studentId, userIdHint)
             if (parsed == RollcallVerificationState.CONFIRMED) {
                 RollcallSubmissionStore(context).record(account, rollcallId, "confirmed")
                 return@withContext RollcallVerificationState.CONFIRMED
@@ -558,8 +680,9 @@ internal class TronClassRollcallApi(
                 return@withContext RollcallVerificationState.NOT_CONFIRMED
             }
 
-            if (courseIdHint > 0L) {
-                val records = fetchCourseStudentRollcalls(courseIdHint, account).getOrNull()
+            val resolvedCourseId = resolveCourseIdHint(rollcallId, account, effectiveSessionId, courseIdHint)
+            if (resolvedCourseId > 0L) {
+                val records = fetchCourseStudentRollcalls(resolvedCourseId, account, effectiveSessionId).getOrNull()
                 val match = records?.singleOrNull { it.getEffectiveId() == rollcallId }
                 if (match != null) {
                     if (match.isAttended() || match.isLateOrEarly()) {
@@ -600,39 +723,13 @@ internal class TronClassRollcallApi(
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return@withContext Result.failure(Exception("响应为空"))
 
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("student_rollcalls") ?: json.optJSONArray("data")
-            var presentCount = 0
-            var lateCount = 0
-            var absentCount = 0
-            val totalCount = arr?.length() ?: 0
-            var myStatus: String? = null
-            val currentStudentId = getUserNo(account)
-
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val entry = arr.getJSONObject(i)
-                    val uNo = entry.optString("user_no", entry.optString("user_id", entry.optString("student_no", "")))
-                    val eStatus = entry.optString("rollcall_status", entry.optString("student_rollcall_status", entry.optString("status", ""))).lowercase().trim()
-                    when {
-                        eStatus == "on_call_fine" || eStatus == "on_call" || eStatus == "present" || eStatus == "attended" -> presentCount++
-                        eStatus == "on_call_arrive_late" || eStatus == "late" -> lateCount++
-                        eStatus == "absent" -> absentCount++
-                    }
-                    if (currentStudentId.isNotBlank() && uNo.equals(currentStudentId, ignoreCase = true)) {
-                        myStatus = eStatus
-                    }
-                }
-            }
-
-            val stats = cn.edu.usst.jwgl.data.model.RollcallAttendanceStats(
+            val stats = parseRollcallAttendanceStats(
                 rollcallId = rollcallId,
-                presentCount = presentCount,
-                totalCount = totalCount,
-                lateCount = lateCount,
-                absentCount = absentCount,
-                myStatus = myStatus
-            )
+                body = body,
+                targetStudentId = getUserNo(account),
+                targetUserId = prefs.getUserId(account),
+                fallbackAccountId = account
+            ) ?: return@withContext Result.failure(Exception("响应格式无效"))
             Result.success(stats)
         } catch (e: CancellationException) {
             throw e
@@ -651,28 +748,39 @@ internal class TronClassRollcallApi(
      * 4. 任意带有 rollcallId/data 查询参数的链接
      */
 
-    suspend fun fetchCourseStudentRollcalls(courseId: Long, expectedAccount: String? = null): Result<List<TronClassStudentRollcall>> = withContext(Dispatchers.IO) {
+    suspend fun fetchCourseStudentRollcalls(
+        courseId: Long,
+        expectedAccount: String? = null,
+        customSessionId: String? = null
+    ): Result<List<TronClassStudentRollcall>> = withContext(Dispatchers.IO) {
         val account = expectedAccount ?: accountKey()
         if (account.isBlank() || courseId <= 0L) return@withContext Result.failure(IllegalArgumentException("缺少明确的账号或课程"))
         try {
+            var activeSession = customSessionId
             var uid = prefs.getUserId(account)
             if (uid <= 0L) {
                 // 尝试从 /api/users/me 补全用户 ID
                 try {
-                    val meReq = Request.Builder()
-                        .url("$BASE_URL/api/users/me")
-                        .build()
-                    val meResp = executeRequest(meReq, account)
-                    if (meResp.isSuccessful) {
-                        val meJson = JSONObject(meResp.body?.string() ?: "")
-                        uid = meJson.optLong("id", 0L)
-                        if (uid > 0L) {
-                            prefs.setUserId(uid, account)
+                    val meUrl = "$BASE_URL/api/users/me"
+                    val meResp = if (!activeSession.isNullOrBlank()) {
+                        val (r, updatedSid) = executeCustomSessionGetWithRefresh(meUrl, account, activeSession)
+                        activeSession = updatedSid
+                        r
+                    } else {
+                        executeRequest(Request.Builder().url(meUrl).build(), account)
+                    }
+                    meResp.use { resp ->
+                        if (resp.isSuccessful) {
+                            val meJson = JSONObject(resp.body?.string() ?: "")
+                            uid = meJson.optLong("id", 0L)
+                            if (uid > 0L) {
+                                prefs.setUserId(uid, account)
+                            }
+                        } else if (resp.code == 401) {
+                            return@withContext Result.failure(AppAuthExpiredException())
+                        } else if (resp.code == 403) {
+                            return@withContext Result.failure(AppNetworkException(403, "当前账号无权读取签到记录"))
                         }
-                    } else if (meResp.code == 401) {
-                        return@withContext Result.failure(AppAuthExpiredException())
-                    } else if (meResp.code == 403) {
-                        return@withContext Result.failure(AppNetworkException(403, "当前账号无权读取签到记录"))
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -687,14 +795,18 @@ internal class TronClassRollcallApi(
             }
 
             val url = "$BASE_URL/api/course/$courseId/student/$uid/rollcalls"
-            val req = Request.Builder().url(url).build()
-            val resp = executeRequest(req, account)
-            val body = resp.body?.string() ?: ""
+            val resp = if (!activeSession.isNullOrBlank()) {
+                val (r, _) = executeCustomSessionGetWithRefresh(url, account, activeSession)
+                r
+            } else {
+                executeRequest(Request.Builder().url(url).build(), account)
+            }
+            val (respCode, respSuccessful, body) = resp.use { Triple(it.code, it.isSuccessful, it.body?.string() ?: "") }
 
-            if (!resp.isSuccessful) {
-                Log.w(TAG, "fetchCourseStudentRollcalls HTTP ${resp.code} for course $courseId: ${body.take(200)}")
-                return@withContext Result.failure(if (resp.code == 401) AppAuthExpiredException()
-                    else AppNetworkException(resp.code, "获取签到历史失败 (${resp.code})", url = url))
+            if (!respSuccessful) {
+                Log.w(TAG, "fetchCourseStudentRollcalls HTTP $respCode for course $courseId: ${body.take(200)}")
+                return@withContext Result.failure(if (respCode == 401) AppAuthExpiredException()
+                    else AppNetworkException(respCode, "获取签到历史失败 ($respCode)", url = url))
             }
 
             val list = mutableListOf<TronClassStudentRollcall>()

@@ -17,47 +17,29 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <androidx.core.widget.NestedScrollView
-                android:id="@+id/scrollGrades"
+            <!-- Portrait Semester Grades & Tablet Landscape Dual-Pane Body -->
+            <LinearLayout
+                android:id="@+id/llGradesBody"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:clipToPadding="false"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="12dp"
-                android:paddingBottom="24px">
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:visibility="visible">
 
-            <LinearLayout
-                android:id="@+id/llGradesContent"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
+                <androidx.core.widget.NestedScrollView
+                    android:id="@+id/scrollGradesLeft"
+                    android:layout_width="290dp"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:fillViewport="true"
+                    android:overScrollMode="never"
+                    android:visibility="gone">
 
-                <!-- Space for floating headerGrades -->
-                <View
-                    android:id="@+id/viewGradesHeaderSpacing"
-                    android:layout_width="match_parent"
-                    android:layout_height="115dp" />
-
-                <LinearLayout
-                    android:id="@+id/llGradesBody"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <androidx.core.widget.NestedScrollView
-                        android:id="@+id/scrollGradesLeft"
+                    <LinearLayout
+                        android:id="@+id/llGradesLeftPane"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:clipToPadding="false"
-                        android:fillViewport="true"
-                        android:overScrollMode="never">
-
-                        <LinearLayout
-                            android:id="@+id/llGradesLeftPane"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical">
+                        android:orientation="vertical">
 
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/cardStatisticsOverview"
@@ -71,8 +53,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal"
-                                android:paddingVertical="18dp"
-                                android:paddingHorizontal="12dp">
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="18dp">
 
                                 <!-- Col 1: Credits -->
                                 <LinearLayout
@@ -208,59 +190,84 @@
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
-                        </LinearLayout>
-                    </androidx.core.widget.NestedScrollView>
+                    </LinearLayout>
+                </androidx.core.widget.NestedScrollView>
+
+                <LinearLayout
+                    android:id="@+id/llGradesRightPane"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <!-- Courses RecyclerView (Portrait uses ConcatAdapter; Landscape uses direct adapter) -->
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvGrades"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:nestedScrollingEnabled="true"
+                        android:overScrollMode="never" />
+
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Portrait Credit Node Hierarchical Tree Container -->
+            <androidx.core.widget.NestedScrollView
+                android:id="@+id/scrollGrades"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:fillViewport="true"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="24px"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/llGradesContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Space for floating headerGrades -->
+                    <View
+                        android:id="@+id/viewGradesHeaderSpacing"
+                        android:layout_width="match_parent"
+                        android:layout_height="115dp" />
+
+                    <include
+                        android:id="@+id/includeCreditOverview"
+                        layout="@layout/item_grades_overview_card" />
 
                     <LinearLayout
-                        android:id="@+id/llGradesRightPane"
+                        android:id="@+id/llAcademicTreeContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical">
+                        android:orientation="vertical" />
 
-                        <ProgressBar
-                            android:id="@+id/gradesProgressBar"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center"
-                            android:layout_margin="24dp"
-                            android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/tvGradesWatermark"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="4dp"
+                        android:text="GitHub@BigSilverFish"
+                        android:textColor="#C0C0C0"
+                        android:textSize="11sp" />
 
-                        <!-- Courses RecyclerView -->
-                        <androidx.recyclerview.widget.RecyclerView
-                            android:id="@+id/rvGrades"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:clipToPadding="false"
-                            android:nestedScrollingEnabled="false"
-                            android:overScrollMode="never" />
-
-                        <!-- Credit Node Hierarchical Tree Container (For phone portrait expandable tree view) -->
-                        <LinearLayout
-                            android:id="@+id/llAcademicTreeContainer"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:orientation="vertical"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/tvGradesWatermark"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:layout_marginTop="-9dp"
-                            android:paddingTop="0dp"
-                            android:paddingBottom="0dp"
-                            android:text="GitHub@BigSilverFish"
-                            android:textColor="#C0C0C0"
-                            android:textSize="11sp" />
-
-                    </LinearLayout>
                 </LinearLayout>
+            </androidx.core.widget.NestedScrollView>
 
-            </LinearLayout>
-        </androidx.core.widget.NestedScrollView>
+            <ProgressBar
+                android:id="@+id/gradesProgressBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_margin="24dp"
+                android:visibility="gone" />
         </FrameLayout>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 

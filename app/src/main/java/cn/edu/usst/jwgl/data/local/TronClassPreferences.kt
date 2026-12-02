@@ -16,7 +16,7 @@ class TronClassPreferences(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     private val securePrefs: SharedPreferences by lazy { getOrCreateSecurePrefs(context) }
-    private val gson = Gson()
+    private val gson = sharedGson
 
     private fun getAccountPrefix(studentId: String? = null): String {
         val sid = if (!studentId.isNullOrBlank()) studentId else {
@@ -99,6 +99,25 @@ class TronClassPreferences(private val context: Context) {
         @Volatile
         private var defaultInstance: TronClassPreferences? = null
         private val learningSnapshots = mutableMapOf<String, Pair<List<*>, String>>()
+        private val sharedGson = Gson()
+        private val sessionMetaBuckets = java.util.Collections.synchronizedMap(
+            java.util.WeakHashMap<SharedPreferences, java.util.concurrent.ConcurrentHashMap<String, SessionMeta>>()
+        )
+
+        data class SessionMeta(
+            val isLoggedIn: Boolean,
+            val userName: String?,
+            val userNo: String?
+        )
+
+        private fun getBucket(secure: SharedPreferences): java.util.concurrent.ConcurrentHashMap<String, SessionMeta> {
+            synchronized(sessionMetaBuckets) {
+                return sessionMetaBuckets[secure]
+                    ?: java.util.concurrent.ConcurrentHashMap<String, SessionMeta>().also {
+                        sessionMetaBuckets[secure] = it
+                    }
+            }
+        }
 
         fun getInstance(context: Context): TronClassPreferences {
             return defaultInstance ?: synchronized(this) {
@@ -168,6 +187,7 @@ class TronClassPreferences(private val context: Context) {
                     }.apply()
                 }
                 prefs.edit().putBoolean(KEY_LEGACY_TOKEN_MIGRATED, true).apply()
+                sessionMetaBuckets[securePrefs]?.clear()
                 tokenMigrationCheckedInProcess = true
             }
         }
@@ -175,13 +195,16 @@ class TronClassPreferences(private val context: Context) {
         private fun createSecurePrefs(context: Context): SharedPreferences {
             return try {
                 createEncryptedPrefsInternal(context)
+            } catch (firstErr: LinkageError) {
+                Log.w(TAG, "Hardware keystore unavailable in runtime; using volatile RAM-only store", firstErr)
+                volatileMemoryFallback
             } catch (firstEx: Exception) {
                 Log.w(TAG, "EncryptedSharedPreferences init failed, resetting keyset and retrying", firstEx)
                 try {
                     context.deleteSharedPreferences(SECURE_PREF_NAME)
                     createEncryptedPrefsInternal(context)
                 } catch (retryEx: Exception) {
-                    Log.e(TAG, "Hardware keystore unavailable; using volatile RAM-only store", retryEx)
+                    Log.e(TAG, "Hardware keystore unavailable after reset; using volatile RAM-only store", retryEx)
                     volatileMemoryFallback
                 }
             }
@@ -237,9 +260,49 @@ class TronClassPreferences(private val context: Context) {
         override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 
+    fun getSessionMetaFast(studentId: String? = null): SessionMeta? {
+        val secure = cachedSecurePrefs ?: return null
+        val prefix = getAccountPrefix(studentId)
+        return sessionMetaBuckets[secure]?.get(prefix)
+    }
+
+    private fun readAndCacheSessionMeta(studentId: String? = null): SessionMeta {
+        val prefix = getAccountPrefix(studentId)
+        val sid = securePrefs.getString(prefix + KEY_SESSION_ID, null)
+        val meta = SessionMeta(
+            isLoggedIn = !sid.isNullOrBlank(),
+            userName = securePrefs.getString(prefix + KEY_USER_NAME, null),
+            userNo = securePrefs.getString(prefix + KEY_USER_NO, null)
+        )
+        getBucket(securePrefs)[prefix] = meta
+        return meta
+    }
+
+    private fun invalidateSessionMeta(prefix: String?) {
+        val secure = cachedSecurePrefs ?: return
+        val bucket = sessionMetaBuckets[secure] ?: return
+        if (prefix == null) {
+            bucket.clear()
+        } else {
+            bucket.remove(prefix)
+        }
+    }
+
+    fun warmUp(studentId: String? = null): SessionMeta {
+        return try {
+            val meta = readAndCacheSessionMeta(studentId)
+            getCachedCourses(studentId)
+            getCachedTodos(studentId)
+            meta
+        } catch (e: Exception) {
+            Log.w(TAG, "warmUp failed", e)
+            SessionMeta(isLoggedIn = false, userName = null, userNo = null)
+        }
+    }
+
     fun isLoggedIn(studentId: String? = null): Boolean {
-        val sid = getSessionId(studentId)
-        return !sid.isNullOrBlank()
+        getSessionMetaFast(studentId)?.let { return it.isLoggedIn }
+        return readAndCacheSessionMeta(studentId).isLoggedIn
     }
 
     fun getSessionId(studentId: String? = null): String? {
@@ -250,6 +313,7 @@ class TronClassPreferences(private val context: Context) {
     fun setSessionId(sessionId: String?, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
         securePrefs.edit().putString(prefix + KEY_SESSION_ID, sessionId).apply()
+        invalidateSessionMeta(prefix)
     }
 
     fun getRefreshToken(studentId: String? = null): String? {
@@ -273,23 +337,25 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun getUserName(studentId: String? = null): String? {
-        val prefix = getAccountPrefix(studentId)
-        return securePrefs.getString(prefix + KEY_USER_NAME, null)
+        getSessionMetaFast(studentId)?.let { return it.userName }
+        return readAndCacheSessionMeta(studentId).userName
     }
 
     fun setUserName(name: String?, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
         securePrefs.edit().putString(prefix + KEY_USER_NAME, name).apply()
+        invalidateSessionMeta(prefix)
     }
 
     fun getUserNo(studentId: String? = null): String? {
-        val prefix = getAccountPrefix(studentId)
-        return securePrefs.getString(prefix + KEY_USER_NO, null)
+        getSessionMetaFast(studentId)?.let { return it.userNo }
+        return readAndCacheSessionMeta(studentId).userNo
     }
 
     fun setUserNo(userNo: String?, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
         securePrefs.edit().putString(prefix + KEY_USER_NO, userNo).apply()
+        invalidateSessionMeta(prefix)
     }
 
     fun getUserEmail(studentId: String? = null): String? {
@@ -345,6 +411,7 @@ class TronClassPreferences(private val context: Context) {
             if (userNo != null) putString(prefix + KEY_USER_NO, userNo)
             if (userEmail != null) putString(prefix + KEY_USER_EMAIL, userEmail)
         }.apply()
+        invalidateSessionMeta(prefix)
     }
 
     fun clearSession(studentId: String? = null) {
@@ -388,6 +455,7 @@ class TronClassPreferences(private val context: Context) {
                 remove(KEY_CACHED_COURSES)
             }
         }.apply()
+        invalidateSessionMeta(if (isCurrentOrEmpty) null else prefix)
     }
 
     fun getLastSyncTime(): Long = prefs.getLong(KEY_LAST_SYNC_TIME, 0L)

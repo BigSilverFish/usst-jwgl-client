@@ -92,52 +92,6 @@ data class AppVersionInfo(
     }
 }
 
-data class DevpackConfig(
-    @SerializedName("devpack_version")
-    val devpackVersion: DevpackVersionInfo = DevpackVersionInfo()
-)
-
-data class DevpackVersionInfo(
-    @SerializedName("version_code")
-    val versionCode: Int = 0,
-    @SerializedName("version_name")
-    val versionName: String = "",
-    @SerializedName("dev_api_version")
-    val devApiVersion: Int = 0,
-    @SerializedName("min_host_version_code")
-    val minHostVersionCode: Int = 0,
-    @SerializedName("release_date")
-    val releaseDate: String = "",
-    @SerializedName("release_notes")
-    val releaseNotes: String = "",
-    @SerializedName("download_url")
-    val downloadUrl: String = "",
-    @SerializedName("apk_url")
-    val apkUrl: String = "",
-    @SerializedName("sha256")
-    val sha256: String = "",
-    @SerializedName("force_update")
-    val forceUpdate: Boolean = false
-) {
-    /**
-     * Returns direct devpack APK download URL provided by remote devpack config.
-     */
-    fun getDirectApkUrl(): String = apkUrl.trim()
-
-    fun toAppVersionInfo(): AppVersionInfo {
-        return AppVersionInfo(
-            versionCode = versionCode,
-            versionName = versionName,
-            releaseDate = releaseDate,
-            releaseNotes = releaseNotes,
-            downloadUrl = downloadUrl,
-            apkUrl = getDirectApkUrl(),
-            sha256 = sha256,
-            forceUpdate = forceUpdate
-        )
-    }
-}
-
 private fun resolveReleaseTag(versionName: String, downloadUrl: String): String {
     val tag = if (versionName.startsWith("v")) versionName else "v$versionName"
     return if (downloadUrl.contains("/releases/tag/")) {

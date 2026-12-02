@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "BigSilverFish-usst-jwgl"
-include(":app", ":dev-api")
+include(":app")
