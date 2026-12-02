@@ -1,12 +1,12 @@
 {
   "app_version": {
-    "version_code": 14,
-    "version_name": "1.3.3",
-    "release_date": "2026-12-02",
-    "release_notes": "1. 作业与题干渲染优化：一网畅学新增作业撤回与草稿状态识别；修复学习通待办课程名截断问题，过滤网页端控件图标与识别噪点，题目展示更干净；\n2. 冷启动探测与更新升级：校历调休提醒与可选扩展更新统一改为每次冷启动并发探测一次（不受每日首次限制），支持扩展模块检查更新与直链校验安装；\n3. 稳定性修复：修复平板横屏成绩页崩溃及雷达签到弹窗监听丢失问题，优化设置交互细节。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.3.3",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.3.3/app-release.apk",
-    "sha256": "a5d8a3a0a224dd584b78745c669fb0c83df5dacc2c44edd5f798fc3c849a817f",
+    "version_code": 15,
+    "version_name": "1.3.4",
+    "release_date": "2026-12-03",
+    "release_notes": "1. 流畅度大幅提升：深度重构冷启动缓存预热与成绩页列表渲染，修复切换成绩页与课程门户时的卡顿和黑屏闪现问题；\n2. 导航与界面优化：底栏模式新增「将成绩查询收入更多功能」可选开关（默认关闭），开启后可精简为四栏并与成绩证明合并；移除课表与成绩页底部水印；\n3. 签到与稳定性：学习通签到统一接入内置 WebView 提升兼容性，精简冗余模块并优化直播容灾与整体稳定性。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.3.4",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.3.4/app-release.apk",
+    "sha256": "047cb89b095510640373a3726fbfa0a420d5281a11379b79c835fb183b1f7cc1",
     "force_update": false
   },
   "semester_config": {
