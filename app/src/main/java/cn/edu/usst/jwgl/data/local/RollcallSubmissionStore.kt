@@ -33,6 +33,16 @@ class RollcallSubmissionStore(context: Context, private val platform: String = "
         true
     }
 
+    fun releaseUnconfirmedToRejected(account: String, rollcallId: Long): Boolean = synchronized(lock) {
+        if (account.isBlank() || rollcallId <= 0) return false
+        val k = key(account, rollcallId)
+        val cur = prefs.getString(k, null)
+        if (cur == "unknown" || cur == "confirmed") {
+            return prefs.edit().putString(k, "rejected").commit()
+        }
+        true
+    }
+
     private fun key(account: String, rollcallId: Long) = "$platform|${account.length}:$account|$rollcallId"
     companion object { private val lock = Any() }
 }

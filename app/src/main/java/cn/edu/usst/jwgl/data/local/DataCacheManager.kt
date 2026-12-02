@@ -11,16 +11,30 @@ import cn.edu.usst.jwgl.data.model.GradeReport
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.TimetableData
 import com.google.gson.Gson
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class CachedGradesBundle(
+    val report: GradeReport?,
+    val updateTime: Long
+)
+
+data class CachedAcademicProgressBundle(
+    val progress: AcademicProgress?,
+    val updateTime: Long
+)
 
 class DataCacheManager(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     private val securePrefs: SharedPreferences by lazy { getOrCreateSecurePrefs(context) }
-    private val gson = Gson()
+    private val gson = sharedGson
     private val memGradeReport = java.util.concurrent.ConcurrentHashMap<String, GradeReport>()
+    private val memGradesUpdateTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val memAcademicProgress = java.util.concurrent.ConcurrentHashMap<String, AcademicProgress>()
+    private val memAcademicUpdateTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     init {
         migrateLegacyPlaintextCachesIfNeeded()
@@ -78,11 +92,6 @@ class DataCacheManager(private val context: Context) {
 
         private const val KEY_PROFILE_JSON = "cache_profile_json"
         private const val KEY_PROFILE_TIME = "cache_profile_time"
-        private const val KEY_FAST_PROFILE_SID = "fast_profile_sid"
-        private const val KEY_FAST_PROFILE_NAME = "fast_profile_name"
-        private const val KEY_FAST_PROFILE_COLLEGE = "fast_profile_college"
-        private const val KEY_FAST_PROFILE_MAJOR = "fast_profile_major"
-        private const val KEY_FAST_PROFILE_CLASS = "fast_profile_class"
 
         private const val PREFIX_TIMETABLE_JSON = "cache_timetable_json_"
         private const val PREFIX_TIMETABLE_TIME = "cache_timetable_time_"
@@ -98,6 +107,8 @@ class DataCacheManager(private val context: Context) {
 
         private const val KEY_LEGACY_PLAINTEXT_MIGRATED = "cache_legacy_plaintext_migrated"
         private const val KEY_LEGACY_ENCRYPTED_MIGRATED = "cache_legacy_encrypted_migrated"
+        private const val FAST_GRADES_FILE_PREFIX = "fast_grades_cache_"
+        private const val FAST_ACADEMIC_FILE_PREFIX = "fast_academic_cache_"
 
         @Volatile
         private var cachedSecurePrefs: SharedPreferences? = null
@@ -110,6 +121,7 @@ class DataCacheManager(private val context: Context) {
 
         @Volatile
         private var defaultInstance: DataCacheManager? = null
+        private val sharedGson = Gson()
 
         fun getInstance(context: Context): DataCacheManager {
             return defaultInstance ?: synchronized(this) {
@@ -171,6 +183,9 @@ class DataCacheManager(private val context: Context) {
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
                 )
+            } catch (e: LinkageError) {
+                Log.w(TAG, "Hardware keystore unavailable in runtime, falling back to private prefs", e)
+                context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             } catch (e: Exception) {
                 Log.w(TAG, "Hardware keystore securePrefs init failed, falling back to private prefs", e)
                 context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -179,8 +194,86 @@ class DataCacheManager(private val context: Context) {
     }
 
     private fun getAccountPrefix(studentId: String? = null): String {
-        val sid = if (!studentId.isNullOrBlank()) studentId else AuthPreferences(context).getStudentId()
+        val sid = if (!studentId.isNullOrBlank()) studentId else AuthPreferences.currentStudentId(context)
         return if (sid.isNotBlank()) "${sid}_" else ""
+    }
+
+    private fun getFastAccountPrefix(studentId: String? = null): String {
+        val sid = if (!studentId.isNullOrBlank()) {
+            studentId
+        } else {
+            try {
+                context.getSharedPreferences("usst_jwgl_auth_prefs", Context.MODE_PRIVATE)
+                    .getString("pref_student_id", "") ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        return if (sid.isNotBlank()) "${sid}_" else ""
+    }
+
+    private fun fastCacheFile(filePrefix: String, accountPrefix: String): File? {
+        val dir = try {
+            context.filesDir
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val safeSuffix = accountPrefix.ifBlank { "default_" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(dir, "${filePrefix}${safeSuffix}v1.enc")
+    }
+
+    private fun writeFastEncryptedBundle(file: File?, timestamp: Long, json: String) {
+        if (file == null) return
+        try {
+            ScheduleCacheCrypto.encryptAndWrite(context, file, "$timestamp\n$json")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write fast encrypted cache ${file.name}", e)
+        }
+    }
+
+    private fun readFastEncryptedBundle(file: File?): Pair<Long, String>? {
+        if (file == null || !file.exists()) return null
+        val content = try {
+            ScheduleCacheCrypto.readAndDecrypt(context, file)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read fast encrypted cache ${file.name}", e)
+            null
+        } ?: return null
+        val newlineIdx = content.indexOf('\n')
+        if (newlineIdx <= 0) return null
+        val ts = content.substring(0, newlineIdx).toLongOrNull() ?: 0L
+        val json = content.substring(newlineIdx + 1)
+        if (json.isBlank()) return null
+        return ts to json
+    }
+
+    private fun deleteFastCacheFilesForPrefix(accountPrefix: String) {
+        listOf(
+            fastCacheFile(FAST_GRADES_FILE_PREFIX, accountPrefix),
+            fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, accountPrefix)
+        ).forEach { file ->
+            try {
+                if (file != null && file.exists()) file.delete()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun getGradesFromMemoryFast(studentId: String? = null): CachedGradesBundle? {
+        val prefix = getFastAccountPrefix(studentId)
+        val report = memGradeReport[prefix] ?: return null
+        return CachedGradesBundle(
+            report = report,
+            updateTime = memGradesUpdateTime[prefix] ?: 0L
+        )
+    }
+
+    fun getAcademicProgressFromMemoryFast(studentId: String? = null): CachedAcademicProgressBundle? {
+        val prefix = getFastAccountPrefix(studentId)
+        val progress = memAcademicProgress[prefix] ?: return null
+        return CachedAcademicProgressBundle(
+            progress = progress,
+            updateTime = memAcademicUpdateTime[prefix] ?: 0L
+        )
     }
 
     // --- Profile Cache (Encrypted) ---
@@ -209,16 +302,16 @@ class DataCacheManager(private val context: Context) {
             prefs.edit().remove(keyJson).remove(keyTime).apply()
         }
 
-        // 同步保存轻量非敏感档案概要，仅用于冷启动首帧渲染与快道跳转
+        // 保存轻量非敏感档案概要，供冷启动首帧渲染使用
         try {
-            val accId = if (targetSid.isNotBlank()) targetSid else AuthPreferences(context).getStudentId()
+            val accId = if (targetSid.isNotBlank()) targetSid else AuthPreferences.currentStudentId(context)
             if (accId.isNotBlank()) {
                 prefs.edit()
-                    .putString(KEY_FAST_PROFILE_SID, accId)
-                    .putString(KEY_FAST_PROFILE_NAME, profile.name)
-                    .putString(KEY_FAST_PROFILE_COLLEGE, profile.college)
-                    .putString(KEY_FAST_PROFILE_MAJOR, profile.major)
-                    .putString(KEY_FAST_PROFILE_CLASS, profile.className)
+                    .putString("fast_profile_sid", accId)
+                    .putString("fast_profile_name", profile.name)
+                    .putString("fast_profile_college", profile.college)
+                    .putString("fast_profile_major", profile.major)
+                    .putString("fast_profile_class", profile.className)
                     .apply()
             }
         } catch (e: Exception) {
@@ -242,16 +335,18 @@ class DataCacheManager(private val context: Context) {
      */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? {
         return try {
-            val savedSid = prefs.getString(KEY_FAST_PROFILE_SID, "") ?: ""
-            if (savedSid.isBlank()) return null
-            if (!studentId.isNullOrBlank() && studentId != savedSid) return null
-            val name = prefs.getString(KEY_FAST_PROFILE_NAME, "") ?: ""
-            val college = prefs.getString(KEY_FAST_PROFILE_COLLEGE, "") ?: ""
-            val major = prefs.getString(KEY_FAST_PROFILE_MAJOR, "") ?: ""
-            val className = prefs.getString(KEY_FAST_PROFILE_CLASS, "") ?: ""
-            if (name.isBlank() && college.isBlank() && major.isBlank()) return null
+            val savedSid = prefs.getString("fast_profile_sid", "") ?: ""
+            val targetSid = if (!studentId.isNullOrBlank()) studentId else savedSid
+            if (targetSid.isBlank() || (savedSid.isNotBlank() && savedSid != targetSid)) return null
+            val name = prefs.getString("fast_profile_name", "") ?: ""
+            val college = prefs.getString("fast_profile_college", "") ?: ""
+            val major = prefs.getString("fast_profile_major", "") ?: ""
+            val className = prefs.getString("fast_profile_class", "") ?: ""
+            if (name.isBlank() && college.isBlank() && major.isBlank()) {
+                return null
+            }
             StudentProfile(
-                studentId = savedSid,
+                studentId = targetSid,
                 name = name,
                 college = college,
                 major = major,
@@ -375,16 +470,20 @@ class DataCacheManager(private val context: Context) {
         return list
     }
 
-    // --- Grades Cache (Encrypted) ---
+    // --- Grades Cache (Fast Keystore AES-GCM File + EncryptedSharedPreferences Backup) ---
     fun saveGrades(report: GradeReport, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
+        val now = System.currentTimeMillis()
         memGradeReport[prefix] = report
+        memGradesUpdateTime[prefix] = now
+        val json = gson.toJson(report)
+        writeFastEncryptedBundle(fastCacheFile(FAST_GRADES_FILE_PREFIX, prefix), now, json)
+
         val keyJson = prefix + KEY_GRADES_JSON
         val keyTime = prefix + KEY_GRADES_TIME
-        val json = gson.toJson(report)
         securePrefs.edit()
             .putString(keyJson, json)
-            .putLong(keyTime, System.currentTimeMillis())
+            .putLong(keyTime, now)
             .apply()
         if (prefs !== securePrefs && prefs.contains(keyJson)) {
             prefs.edit().remove(keyJson).remove(keyTime).apply()
@@ -395,9 +494,41 @@ class DataCacheManager(private val context: Context) {
         getGrades(studentId)
     }
 
+    fun getGradesWithTime(studentId: String? = null): CachedGradesBundle {
+        val report = getGrades(studentId)
+        return CachedGradesBundle(
+            report = report,
+            updateTime = getGradesUpdateTime(studentId)
+        )
+    }
+
+    fun warmUpGradesCache(studentId: String? = null) {
+        try {
+            getGradesWithTime(studentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "warmUpGradesCache failed", e)
+        }
+    }
+
     fun getGrades(studentId: String? = null): GradeReport? {
         val prefix = getAccountPrefix(studentId)
         memGradeReport[prefix]?.let { return it }
+
+        val fastFile = fastCacheFile(FAST_GRADES_FILE_PREFIX, prefix)
+        readFastEncryptedBundle(fastFile)?.let { (ts, fastJson) ->
+            try {
+                val report = gson.fromJson(fastJson, GradeReport::class.java)
+                if (report != null) {
+                    memGradeReport[prefix] = report
+                    if (ts > 0L) {
+                        memGradesUpdateTime[prefix] = ts
+                    }
+                    return report
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to parse fast GradeReport cache", e)
+            }
+        }
 
         val keyJson = prefix + KEY_GRADES_JSON
         val keyTime = prefix + KEY_GRADES_TIME
@@ -419,6 +550,11 @@ class DataCacheManager(private val context: Context) {
             val report = gson.fromJson(json, GradeReport::class.java)
             if (report != null) {
                 memGradeReport[prefix] = report
+                val ts = securePrefs.getLong(keyTime, 0L).takeIf { it > 0L }
+                    ?: prefs.getLong(keyTime, 0L).takeIf { it > 0L }
+                    ?: System.currentTimeMillis()
+                memGradesUpdateTime[prefix] = ts
+                writeFastEncryptedBundle(fastFile, ts, json)
             }
             report
         } catch (e: Exception) {
@@ -429,35 +565,76 @@ class DataCacheManager(private val context: Context) {
 
     fun getGradesUpdateTime(studentId: String? = null): Long {
         val prefix = getAccountPrefix(studentId)
+        memGradesUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
+        readFastEncryptedBundle(fastCacheFile(FAST_GRADES_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
+            memGradesUpdateTime[prefix] = ts
+            return ts
+        }
         val keyTime = prefix + KEY_GRADES_TIME
-        val t = securePrefs.getLong(keyTime, 0L)
-        if (t > 0L) return t
-        val p = prefs.getLong(keyTime, 0L)
-        if (p > 0L) return p
-        val oldT = securePrefs.getLong(KEY_GRADES_TIME, 0L)
-        if (oldT > 0L) return oldT
-        return prefs.getLong(KEY_GRADES_TIME, 0L)
+        val resolved = securePrefs.getLong(keyTime, 0L).takeIf { it > 0L }
+            ?: prefs.getLong(keyTime, 0L).takeIf { it > 0L }
+            ?: securePrefs.getLong(KEY_GRADES_TIME, 0L).takeIf { it > 0L }
+            ?: prefs.getLong(KEY_GRADES_TIME, 0L)
+        if (resolved > 0L) {
+            memGradesUpdateTime[prefix] = resolved
+        }
+        return resolved
     }
 
     // --- Academic Progress / Credit Nodes Cache ---
     fun saveAcademicProgress(progress: AcademicProgress, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
+        memAcademicProgress[prefix] = progress
+        memAcademicUpdateTime[prefix] = progress.updatedAt
+        val json = gson.toJson(progress)
+        writeFastEncryptedBundle(fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, prefix), progress.updatedAt, json)
+
         val keyJson = prefix + KEY_ACADEMIC_PROGRESS_JSON
         val keyTime = prefix + KEY_ACADEMIC_PROGRESS_TIME
-        val json = gson.toJson(progress)
         securePrefs.edit()
             .putString(keyJson, json)
             .putLong(keyTime, progress.updatedAt)
             .apply()
     }
 
+    fun getAcademicProgressWithTime(studentId: String? = null): CachedAcademicProgressBundle {
+        val progress = getAcademicProgress(studentId)
+        return CachedAcademicProgressBundle(
+            progress = progress,
+            updateTime = getAcademicProgressUpdateTime(studentId)
+        )
+    }
+
     fun getAcademicProgress(studentId: String? = null): AcademicProgress? {
         val prefix = getAccountPrefix(studentId)
+        memAcademicProgress[prefix]?.let { return it }
+
+        val fastFile = fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, prefix)
+        readFastEncryptedBundle(fastFile)?.let { (ts, fastJson) ->
+            try {
+                val progress = gson.fromJson(fastJson, AcademicProgress::class.java)
+                if (progress != null) {
+                    memAcademicProgress[prefix] = progress
+                    if (ts > 0L) {
+                        memAcademicUpdateTime[prefix] = ts
+                    }
+                    return progress
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to parse fast AcademicProgress cache", e)
+            }
+        }
+
         val keyJson = prefix + KEY_ACADEMIC_PROGRESS_JSON
         val json = securePrefs.getString(keyJson, null) ?: prefs.getString(keyJson, null)
         if (json.isNullOrEmpty()) return null
         return try {
-            gson.fromJson(json, AcademicProgress::class.java)
+            gson.fromJson(json, AcademicProgress::class.java)?.also { progress ->
+                memAcademicProgress[prefix] = progress
+                val ts = progress.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                memAcademicUpdateTime[prefix] = ts
+                writeFastEncryptedBundle(fastFile, ts, json)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse cached AcademicProgress", e)
             null
@@ -466,10 +643,18 @@ class DataCacheManager(private val context: Context) {
 
     fun getAcademicProgressUpdateTime(studentId: String? = null): Long {
         val prefix = getAccountPrefix(studentId)
+        memAcademicUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
+        readFastEncryptedBundle(fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
+            memAcademicUpdateTime[prefix] = ts
+            return ts
+        }
         val keyTime = prefix + KEY_ACADEMIC_PROGRESS_TIME
-        val t = securePrefs.getLong(keyTime, 0L)
-        if (t > 0L) return t
-        return prefs.getLong(keyTime, 0L)
+        val resolved = securePrefs.getLong(keyTime, 0L).takeIf { it > 0L }
+            ?: prefs.getLong(keyTime, 0L)
+        if (resolved > 0L) {
+            memAcademicUpdateTime[prefix] = resolved
+        }
+        return resolved
     }
 
     // --- Exams Cache ---
@@ -560,6 +745,10 @@ class DataCacheManager(private val context: Context) {
         if (studentId.isBlank()) return
         val prefix = "${studentId}_"
         memGradeReport.remove(prefix)
+        memGradesUpdateTime.remove(prefix)
+        memAcademicProgress.remove(prefix)
+        memAcademicUpdateTime.remove(prefix)
+        deleteFastCacheFilesForPrefix(prefix)
         val pEditor = prefs.edit()
         for (k in prefs.all.keys) {
             if (k.startsWith(prefix)) {
@@ -579,6 +768,14 @@ class DataCacheManager(private val context: Context) {
 
     fun clearAll() {
         memGradeReport.clear()
+        memGradesUpdateTime.clear()
+        memAcademicProgress.clear()
+        memAcademicUpdateTime.clear()
+        try {
+            context.filesDir?.listFiles { _, name ->
+                name.startsWith(FAST_GRADES_FILE_PREFIX) || name.startsWith(FAST_ACADEMIC_FILE_PREFIX)
+            }?.forEach { it.delete() }
+        } catch (_: Throwable) {}
         prefs.edit().clear().apply()
         if (prefs !== securePrefs) {
             securePrefs.edit().clear().apply()

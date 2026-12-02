@@ -6,6 +6,7 @@ object TimetableSettingHelper {
     private const val PREF_NAME = "usst_timetable_pref"
     private const val KEY_DAY_PART_DIVIDERS = "day_part_dividers_enabled"
     private const val KEY_NAV_MODE = "phone_nav_mode" // 0 = 侧栏模式, 1 = 底栏模式 (默认)
+    private const val KEY_FOLD_GRADES_INTO_MORE = "fold_grades_into_more"
     private const val KEY_DOUBLE_TAP_DRAWER = "double_tap_timetable_open_drawer"
     private const val KEY_DRAWER_PROFILE_HEADER = "drawer_profile_header_enabled"
     private const val KEY_LAST_ACTIVE_TABLE_ID = "last_active_table_id"
@@ -121,7 +122,17 @@ object TimetableSettingHelper {
     }
 
     fun getPhoneNavModeName(mode: Int): String {
-        return if (mode == NAV_MODE_BOTTOM) "底栏模式 (底部四栏导航)" else "侧栏模式 (左侧抽屉导航)"
+        return if (mode == NAV_MODE_BOTTOM) "底栏模式 (底部常驻导航栏)" else "侧栏模式 (左侧抽屉导航)"
+    }
+
+    fun isGradesFoldedIntoMoreEnabled(context: Context): Boolean {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return sp.getBoolean(KEY_FOLD_GRADES_INTO_MORE, false)
+    }
+
+    fun setGradesFoldedIntoMoreEnabled(context: Context, enabled: Boolean) {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        sp.edit().putBoolean(KEY_FOLD_GRADES_INTO_MORE, enabled).apply()
     }
 
     fun isDoubleTapOpenDrawerEnabled(context: Context): Boolean {

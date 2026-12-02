@@ -73,6 +73,7 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="12.5sp" />
             </LinearLayout>
+
         </LinearLayout>
 
         <TextView

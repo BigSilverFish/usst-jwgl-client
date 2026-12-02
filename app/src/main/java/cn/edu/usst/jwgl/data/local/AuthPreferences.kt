@@ -48,6 +48,9 @@ class AuthPreferences(private val context: Context) {
         private fun createSecurePrefs(context: Context): SharedPreferences {
             return try {
                 createEncryptedPrefsInternal(context)
+            } catch (firstErr: LinkageError) {
+                Log.w(TAG, "Hardware keystore unavailable in runtime; using volatile RAM-only store", firstErr)
+                volatileMemoryFallback
             } catch (firstEx: Exception) {
                 Log.w(TAG, "EncryptedSharedPreferences init failed, resetting corrupted keyset and retrying", firstEx)
                 try {
@@ -159,19 +162,18 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 保存当前凭据，比对账号变更实现按学号隔离
+     * 保存当前登录凭据；若登录学号与上次不同，自动清除上一账号业务缓存与课表数据
      */
     fun saveCredentials(studentId: String, password: String, autoLogin: Boolean) {
-        // 0. 账号切换数据隔离检测：若切换了新账号，主动清除前一账号的业务缓存与课表数据
         val lastStudentId = getLastLoginStudentId()
         if (lastStudentId.isNotBlank() && lastStudentId != studentId) {
-            Log.i(TAG, "[AccountIsolation] Account changed from $lastStudentId to $studentId. Purging old account cache.")
+            Log.i(TAG, "[AccountIsolation] Switching login from $lastStudentId to $studentId. Purging old cache.")
             try {
                 DataCacheManager.getInstance(context).clearAll()
                 cn.edu.usst.jwgl.data.wakeup.AppDatabase.getDatabase(context).clearAllScheduleData()
                 TronClassDataCacheManager.clearDataCache(context)
             } catch (e: Exception) {
-                Log.w(TAG, "[AccountIsolation] Error purging old account cache on account change", e)
+                Log.w(TAG, "[AccountIsolation] Error purging old cache on re-login", e)
             }
         }
         setLastLoginStudentId(studentId)
@@ -187,7 +189,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前登录学号
+     * 获取当前已登录学号
      */
     fun getStudentId(): String {
         val secureId = securePrefs.getString(KEY_STUDENT_ID, null)
@@ -196,7 +198,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前账号密码（解密）
+     * 获取当前已登录账号的密码（解密）
      */
     fun getPassword(): String {
         return securePrefs.getString(KEY_PASSWORD, "") ?: ""

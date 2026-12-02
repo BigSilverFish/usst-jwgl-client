@@ -3,6 +3,7 @@ package cn.edu.usst.jwgl.ui.settings
 import cn.edu.usst.jwgl.util.RollcallAlertMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,7 +59,7 @@ class ProfileSettingsListBuilderTest {
             hasOverlayPermission = true,
             isPowerfulReminderEnabled = true,
             missingDiagnosticCount = missingDiagnosticCount,
-            appVersionLabel = "v1.3.3",
+            appVersionLabel = "v1.3.4",
             semesterSummary = "2026-2027-1 · 第 1 周 2026-09-07"
         )
     }
@@ -81,6 +82,7 @@ class ProfileSettingsListBuilderTest {
         val ids = rows.ids()
         assertTrue(SettingsItemId.PROFILE_CARD in ids)
         assertTrue(SettingsItemId.PHONE_NAV_MODE in ids)
+        assertFalse(SettingsItemId.FOLD_GRADES_INTO_MORE in ids)
         assertTrue(SettingsItemId.DOUBLE_TAP_DRAWER in ids)
         assertTrue(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
         assertTrue(SettingsItemId.TIMETABLE_FONT_SIZE in ids)
@@ -88,15 +90,32 @@ class ProfileSettingsListBuilderTest {
     }
 
     @Test
-    fun `phone bottom bar mode hides drawer-only toggles`() {
+    fun `phone bottom bar mode hides drawer-only toggles and exposes fold grades switch`() {
         val rows = ProfileSettingsListBuilder.build(
             baseState(isTabletLandscape = false, isBottomBarMode = true, isGuestMode = false)
         )
         val ids = rows.ids()
         assertTrue(SettingsItemId.PHONE_NAV_MODE in ids)
+        assertTrue(SettingsItemId.FOLD_GRADES_INTO_MORE in ids)
         assertFalse(SettingsItemId.DOUBLE_TAP_DRAWER in ids)
         assertFalse(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
         assertTrue(SettingsItemId.TIMETABLE_FONT_SIZE in ids)
+
+        val navRowDefault = rows.filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.PHONE_NAV_MODE }
+        assertEquals("底部五栏导航", navRowDefault.subtitle)
+
+        val foldRowDefault = rows.filterIsInstance<SettingsRowModel.SwitchRow>()
+            .single { it.id == SettingsItemId.FOLD_GRADES_INTO_MORE }
+        assertFalse(foldRowDefault.isChecked)
+
+        val foldedRows = ProfileSettingsListBuilder.build(
+            baseState(isTabletLandscape = false, isBottomBarMode = true, isGuestMode = false)
+                .copy(isGradesFoldedIntoMoreEnabled = true)
+        )
+        val navRowFolded = foldedRows.filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.PHONE_NAV_MODE }
+        assertEquals("底部四栏导航", navRowFolded.subtitle)
     }
 
     @Test
@@ -107,23 +126,24 @@ class ProfileSettingsListBuilderTest {
         val ids = rows.ids()
         assertFalse(SettingsItemId.PROFILE_CARD in ids)
         assertFalse(SettingsItemId.PHONE_NAV_MODE in ids)
+        assertFalse(SettingsItemId.FOLD_GRADES_INTO_MORE in ids)
         assertFalse(SettingsItemId.DOUBLE_TAP_DRAWER in ids)
         assertTrue(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
         assertFalse(SettingsItemId.LOGOUT in ids)
     }
 
     @Test
-    fun `guest mode hides account switch and navigation controls`() {
+    fun `guest mode hides navigation controls`() {
         val rows = ProfileSettingsListBuilder.build(
             baseState(isGuestMode = true, isTabletLandscape = false)
         )
         val ids = rows.ids()
         assertFalse(SettingsItemId.PHONE_NAV_MODE in ids)
+        assertFalse(SettingsItemId.FOLD_GRADES_INTO_MORE in ids)
         assertFalse(SettingsItemId.DOUBLE_TAP_DRAWER in ids)
         assertFalse(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
 
         val profileCard = rows.filterIsInstance<SettingsRowModel.ProfileCardRow>().single()
-        assertFalse(profileCard.showSwitchAccount)
         assertEquals("张", profileCard.avatarInitial)
     }
 

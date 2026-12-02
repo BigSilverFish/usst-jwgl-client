@@ -71,6 +71,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
     private var isTabletLandscapeMode = false
     private var lastHeaderHeightPx = 0
     private var lastBottomPaddingPx = 0
+    private var isHeaderBlurActive = true
     private var pendingReminderType: ReminderType? = null
 
     private val requestNotificationPermissionLauncher = registerForActivityResult(
@@ -148,12 +149,16 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         applyWindowInsets()
         setupListeners()
 
-        binding.llProfileHeaderContainer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        binding.llProfileHeaderContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
             val h = bottom - top
             val oldH = oldBottom - oldTop
-            if (h > 0 && (h != oldH || h != lastHeaderHeightPx)) {
-                lastHeaderHeightPx = h
-                applyPanePaddings()
+            if (h > 0 && h != oldH && h != lastHeaderHeightPx) {
+                v.post {
+                    if (_binding != null && h != lastHeaderHeightPx) {
+                        lastHeaderHeightPx = h
+                        applyPanePaddings()
+                    }
+                }
             }
         }
         binding.llProfileHeaderContainer.post {
@@ -205,7 +210,17 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             binding.blurViewProfile.setupWith(rootView, RenderEffectBlur())
                 .setFrameClearDrawable(decorView.background)
                 .setBlurRadius(20f)
+                .setBlurAutoUpdate(isHeaderBlurActive)
         } catch (_: Exception) {}
+    }
+
+    fun setHeaderBlurAutoUpdate(enabled: Boolean) {
+        isHeaderBlurActive = enabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && _binding != null) {
+            try {
+                binding.blurViewProfile.setBlurAutoUpdate(enabled)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun applyWindowInsets() {
@@ -302,6 +317,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0.60f
             )
+            binding.btnTabletSwitchAccount.visibility = View.GONE
             bindTabletProfileViews((activity as? MainActivity)?.getCurrentStudentProfile())
         } else {
             binding.llProfileBody.orientation = LinearLayout.VERTICAL
@@ -379,6 +395,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             isBottomBarMode = isBottomMode,
             darkModeLabel = ThemeManager.getThemeModeName(ThemeManager.getThemeMode(ctx)),
             phoneNavModeLabel = phoneNavShortLabel,
+            isGradesFoldedIntoMoreEnabled = TimetableSettingHelper.isGradesFoldedIntoMoreEnabled(ctx),
             isDoubleTapDrawerEnabled = TimetableSettingHelper.isDoubleTapOpenDrawerEnabled(ctx),
             isDrawerProfileHeaderEnabled = TimetableSettingHelper.isDrawerProfileHeaderEnabled(ctx),
             timetableFontSizeLabel = ProfileSettingsListBuilder.formatFontSizeLabel(act?.currentTable?.itemHeight),
@@ -546,6 +563,11 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val tcPrefs = TronClassPreferences.getInstance(ctx)
 
         when (id) {
+            SettingsItemId.FOLD_GRADES_INTO_MORE -> {
+                TimetableSettingHelper.setGradesFoldedIntoMoreEnabled(ctx, isChecked)
+                act?.applyPhoneNavigationMode()
+                refreshSettingsState()
+            }
             SettingsItemId.DOUBLE_TAP_DRAWER -> {
                 TimetableSettingHelper.setDoubleTapOpenDrawerEnabled(ctx, isChecked)
                 refreshSettingsState()

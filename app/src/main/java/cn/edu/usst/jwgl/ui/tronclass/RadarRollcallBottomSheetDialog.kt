@@ -8,7 +8,6 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -40,6 +39,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
 
     private var rollcallId: Long = 0L
+    private var courseId: Long = 0L
     private var courseName: String? = null
     private var classroom: String? = null
     private var teacherLat: Double? = null
@@ -81,6 +81,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         super.onCreate(savedInstanceState)
         arguments?.let {
             rollcallId = it.getLong(ARG_ROLLCALL_ID, 0L)
+            courseId = it.getLong(ARG_COURSE_ID, 0L)
             courseName = it.getString(ARG_COURSE_NAME)
             classroom = it.getString(ARG_CLASSROOM)
             if (it.containsKey(ARG_TEACHER_LAT)) {
@@ -129,7 +130,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
         if (!isChaoXingMode && rollcallId > 0) {
             binding.tvRadarAttendanceStats.visibility = View.VISIBLE
-            binding.tvRadarAttendanceStats.text = "👥 正在查询已签到人数..."
+            binding.tvRadarAttendanceStats.text = "正在查询已签到人数..."
             val client = TronClassClient(requireContext().applicationContext)
             viewLifecycleOwner.lifecycleScope.launch {
                 val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -150,17 +151,15 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
 
         binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
-
-        // 默认签到方式设为本机定位模式 (手机原生 GPS / 基站定位)
         binding.rbModeCurrentGps.isChecked = true
+        binding.layoutGpsStatus.visibility = View.VISIBLE
         checkLocationPermissionAndFetch()
-        updateModeVisibility()
     }
 
     private fun setupListeners() {
         binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
-            updateModeVisibility()
             if (checkedId == R.id.rbModeCurrentGps) {
+                binding.layoutGpsStatus.visibility = View.VISIBLE
                 checkLocationPermissionAndFetch()
             }
         }
@@ -176,10 +175,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         binding.btnSubmitRadar.setOnClickListener {
             submitRadarRollcall()
         }
-    }
-
-    private fun updateModeVisibility() {
-        binding.layoutGpsStatus.visibility = View.VISIBLE
     }
 
     private fun stopDeviceLocationUpdates() {
@@ -244,7 +239,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         val locationManager = requireContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
             locationSelection.cancelDeviceRequest()
-            binding.tvGpsStatus.text = "设备无可用定位模块，建议切回教学楼基准"
+            binding.tvGpsStatus.text = "设备无可用定位模块"
             return
         }
 
@@ -264,13 +259,12 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
         val cachedAccepted = locationSelection.selected
         if (cachedAccepted != null && acceptedRawLoc != null) {
-            renderAcceptedDeviceLocation(cachedAccepted, acceptedRawLoc)
+            renderAcceptedDeviceLocation(cachedAccepted)
             if ((cachedAccepted.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
                 return
             }
         }
 
-        // 同时发起实时单次定位监听以获得最新高精数据（严格校验代次、2分钟有效期与100m精度门槛）
         var updateRequested = false
         try {
             val listener = object : LocationListener {
@@ -284,7 +278,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     if (locationSelection.acceptDeviceLocation(requestGen, candidate, System.currentTimeMillis())) {
                         val normalized = locationSelection.selected
                         if (normalized != null) {
-                            renderAcceptedDeviceLocation(normalized, loc)
+                            renderAcceptedDeviceLocation(normalized)
                         }
                         if ((normalized?.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
                             stopDeviceLocationUpdates()
@@ -322,7 +316,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             activeLocationListener = null
             if (locationSelection.selected == null) {
                 locationSelection.cancelDeviceRequest()
-                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，建议使用教学楼基准定位"
+                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，请检查系统定位设置"
             }
             return
         }
@@ -343,11 +337,11 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
     }
 
-    private fun renderAcceptedDeviceLocation(accepted: RollcallLocation, rawLoc: Location) {
+    private fun renderAcceptedDeviceLocation(accepted: RollcallLocation) {
         val b = _binding ?: return
         if (!isAdded) return
 
-        // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标，直接使用避免二次偏转
+        // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标
         selectedLatitude = accepted.latitude
         selectedLongitude = accepted.longitude
         selectedAccuracy = accepted.accuracyMeters ?: 15.0
@@ -445,7 +439,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
                 val res = result.getOrNull()
                 if (res != null && res.isSuccess) {
-                    Toast.makeText(requireContext(), "🎉 位置签到成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "位置签到成功", Toast.LENGTH_SHORT).show()
                     onSignSuccessListener?.invoke()
                     dismiss()
                 } else {
@@ -453,7 +447,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("调整基准重试", null)
+                        .setPositiveButton("重新定位重试", null)
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -464,7 +458,8 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 rollcallId = rollcallId,
                 latitude = selectedLatitude,
                 longitude = selectedLongitude,
-                accuracy = selectedAccuracy
+                accuracy = selectedAccuracy,
+                courseIdHint = courseId
             )
 
             if (!isAdded) return@launch
@@ -477,7 +472,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
             val res = result.getOrNull()
             if (res != null && res.success) {
-                Toast.makeText(requireContext(), "🎉 雷达签到成功", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "雷达签到成功", Toast.LENGTH_SHORT).show()
                 onSignSuccessListener?.invoke()
                 dismiss()
             } else {
@@ -485,7 +480,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("调整基准重试", null)
+                    .setPositiveButton("重新定位重试", null)
                     .setNegativeButton("放弃", null)
                     .show()
             }
@@ -506,6 +501,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     companion object {
         private const val DEVICE_LOCATION_TIMEOUT_MS = 20_000L
         private const val ARG_ROLLCALL_ID = "arg_rollcall_id"
+        private const val ARG_COURSE_ID = "arg_course_id"
         private const val ARG_COURSE_NAME = "arg_course_name"
         private const val ARG_CLASSROOM = "arg_classroom"
         private const val ARG_TEACHER_LAT = "arg_teacher_lat"
@@ -521,11 +517,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             classroom: String? = null,
             teacherLat: Double? = null,
             teacherLng: Double? = null,
-            teacherScope: Double? = null
+            teacherScope: Double? = null,
+            courseId: Long = 0L
         ): RadarRollcallBottomSheetDialog {
             return RadarRollcallBottomSheetDialog().apply {
                 arguments = Bundle().apply {
                     putLong(ARG_ROLLCALL_ID, rollcallId)
+                    putLong(ARG_COURSE_ID, courseId)
                     putString(ARG_COURSE_NAME, courseName)
                     putString(ARG_CLASSROOM, classroom)
                     if (teacherLat != null) putDouble(ARG_TEACHER_LAT, teacherLat)
