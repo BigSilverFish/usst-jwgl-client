@@ -195,6 +195,8 @@ object CookieSyncHelper {
                 "https://mooc2-ans.chaoxing.com/",
                 "https://mobilelearn.chaoxing.com/",
                 "https://passport2.chaoxing.com/",
+                "https://captcha.chaoxing.com/",
+                "https://pan-yz.chaoxing.com/",
                 "http://usst.fanya.chaoxing.com/",
                 "https://fanya.chaoxing.com/"
             )
@@ -241,10 +243,26 @@ object CookieSyncHelper {
                 "https://i.chaoxing.com/",
                 "https://mooc1.chaoxing.com/",
                 "https://mooc1-api.chaoxing.com/",
+                "https://mobilelearn.chaoxing.com/",
+                "https://captcha.chaoxing.com/",
                 "https://chaoxing.com/",
                 "http://usst.fanya.chaoxing.com/"
             )
             val cookieMap = LinkedHashMap<String, String>()
+            val existingCookies = ChaoXingPreferences(context).getCookies(studentId)
+            if (!existingCookies.isNullOrBlank()) {
+                for (part in existingCookies.split(";")) {
+                    val trimmed = part.trim()
+                    val eq = trimmed.indexOf('=')
+                    if (eq > 0) {
+                        val k = trimmed.substring(0, eq).trim()
+                        val v = trimmed.substring(eq + 1).trim()
+                        if (k.isNotEmpty()) {
+                            cookieMap[k] = v
+                        }
+                    }
+                }
+            }
             for (ep in endpoints) {
                 val header = cookieManager.getCookie(ep) ?: continue
                 val parts = header.split(";")
@@ -258,10 +276,13 @@ object CookieSyncHelper {
                     }
                 }
             }
-            if (cookieMap.isNotEmpty()) {
+            val hasUid = !cookieMap["UID"].isNullOrBlank() || !cookieMap["_uid"].isNullOrBlank()
+            if (cookieMap.isNotEmpty() && hasUid) {
                 val merged = cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
                 ChaoXingClient(context).injectCookies(merged, studentId)
                 Log.d(TAG, "Successfully updated ChaoXing cookies (${cookieMap.size} items) from WebView back to preferences")
+            } else {
+                Log.d(TAG, "Skipped syncing WebView ChaoXing cookies back: missing UID/_uid")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to sync WebView cookies back to ChaoXing", e)

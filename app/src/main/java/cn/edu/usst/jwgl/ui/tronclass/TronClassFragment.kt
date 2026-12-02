@@ -159,6 +159,13 @@ class TronClassFragment : Fragment() {
         }
     }
 
+    // 超星学习通内置网页签到 Launcher
+    internal val chaoXingWebSignLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        rollcallCoordinator.handleChaoXingWebSignResult(result.data)
+    }
+
     // Google ML Kit 扫码 Launcher
     internal val tronClassMlKitScannerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()

@@ -39,9 +39,12 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.devaddon.DevAddonManager
 import cn.edu.usst.jwgl.devapi.LiveWebBannerHost
@@ -49,6 +52,7 @@ import cn.edu.usst.jwgl.devapi.LiveWebSessionHandle
 import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityWebViewBinding
+import cn.edu.usst.jwgl.ui.tronclass.ChaoXingNavigator
 import cn.edu.usst.jwgl.util.CookieSyncHelper
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -61,7 +65,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class JwglWebActivity : AppCompatActivity() {
 
@@ -80,6 +86,37 @@ class JwglWebActivity : AppCompatActivity() {
         const val EXTRA_ROLLCALL_ID = "extra_rollcall_id"
         const val EXTRA_COURSE_NAME = "extra_course_name"
         const val EXTRA_NAVIGATE_TO_LIVE = "extra_navigate_to_live"
+        const val EXTRA_CHAOXING_SIGN_MODE = "extra_chaoxing_sign_mode"
+        const val EXTRA_CHAOXING_SIGN_ACTIVE_ID = "extra_chaoxing_sign_active_id"
+        const val EXTRA_CHAOXING_SIGN_COURSE_ID = "extra_chaoxing_sign_course_id"
+        const val EXTRA_CHAOXING_SIGN_CLASS_ID = "extra_chaoxing_sign_class_id"
+
+        const val RESULT_EXTRA_CHAOXING_SIGN_ACTIVE_ID = "result_cx_sign_active_id"
+        const val RESULT_EXTRA_CHAOXING_SIGN_COMPLETED = "result_cx_sign_completed"
+        const val RESULT_EXTRA_CHAOXING_SIGN_COURSE_ID = "result_cx_sign_course_id"
+        const val RESULT_EXTRA_CHAOXING_SIGN_CLASS_ID = "result_cx_sign_class_id"
+
+        fun createChaoXingSignIntent(
+            context: Context,
+            url: String,
+            title: String,
+            activeId: Long,
+            courseId: String? = null,
+            classId: String? = null
+        ): Intent {
+            return Intent(context, JwglWebActivity::class.java).apply {
+                putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_CHAOXING_SIGN_MODE, true)
+                putExtra(EXTRA_CHAOXING_SIGN_ACTIVE_ID, activeId)
+                if (!courseId.isNullOrBlank()) {
+                    putExtra(EXTRA_CHAOXING_SIGN_COURSE_ID, courseId)
+                }
+                if (!classId.isNullOrBlank()) {
+                    putExtra(EXTRA_CHAOXING_SIGN_CLASS_ID, classId)
+                }
+            }
+        }
 
         fun start(
             context: Context,
@@ -136,7 +173,15 @@ class JwglWebActivity : AppCompatActivity() {
     private var targetNode: Int = -1
     private var isDesktopMode = false
     private var isLiveNavigation = false
+    private var isChaoXingSignMode = false
+    private var chaoXingSignActiveId: Long = 0L
+    private var chaoXingSignCourseId: String? = null
+    private var chaoXingSignClassId: String? = null
+    private var chaoXingSignDetectedSuccess = false
+    private var chaoXingSignProbeJob: Job? = null
     private var filePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var pendingCameraPhotoUri: Uri? = null
+    private var pendingCameraPhotoFile: File? = null
 
     private var liveWebSessionHandle: LiveWebSessionHandle? = null
 
@@ -151,12 +196,17 @@ class JwglWebActivity : AppCompatActivity() {
                     val clip = intentData.clipData!!
                     Array(clip.itemCount) { clip.getItemAt(it).uri }
                 }
+                pendingCameraPhotoFile?.let { it.exists() && it.length() > 0L } == true -> {
+                    pendingCameraPhotoUri?.let { arrayOf(it) }
+                }
                 else -> null
             }
             filePathCallback?.onReceiveValue(results)
         } else {
             filePathCallback?.onReceiveValue(null)
         }
+        pendingCameraPhotoUri = null
+        pendingCameraPhotoFile = null
         filePathCallback = null
     }
 
@@ -237,18 +287,30 @@ class JwglWebActivity : AppCompatActivity() {
         searchQuery = intent.getStringExtra(EXTRA_SEARCH_QUERY)
         targetDate = intent.getStringExtra(EXTRA_TARGET_DATE)
         targetNode = intent.getIntExtra(EXTRA_TARGET_NODE, -1)
+        isChaoXingSignMode = intent.getBooleanExtra(EXTRA_CHAOXING_SIGN_MODE, false)
+        chaoXingSignActiveId = intent.getLongExtra(EXTRA_CHAOXING_SIGN_ACTIVE_ID, 0L)
+        chaoXingSignCourseId = intent.getStringExtra(EXTRA_CHAOXING_SIGN_COURSE_ID)
+        chaoXingSignClassId = intent.getStringExtra(EXTRA_CHAOXING_SIGN_CLASS_ID)
 
         // Responsively select UA based on screen size:
         // Phones (< 600dp) default to Mobile UA for optimal touch and mobile layout
-        // Tablets/Desktops (>= 600dp) default to Desktop UA
+        // Tablets/Desktops (>= 600dp) default to Desktop UA (disabled in Chaoxing sign mode)
         val smallestWidthDp = resources.configuration.smallestScreenWidthDp
-        isDesktopMode = smallestWidthDp >= 600
+        isDesktopMode = if (isChaoXingSignMode) false else smallestWidthDp >= 600
 
         if (!customTitle.isNullOrBlank()) {
             binding.toolbar.title = customTitle
         }
 
         setupToolbar(targetUrl)
+        if (isChaoXingSignMode) {
+            publishChaoXingSignResult(completed = false)
+            binding.cardRollcallBanner.visibility = View.VISIBLE
+            binding.pbRollcallScanning.visibility = View.GONE
+            binding.ivRollcallStatusIcon.visibility = View.VISIBLE
+            binding.ivRollcallStatusIcon.setImageResource(R.drawable.ic_check_circle)
+            binding.tvRollcallBannerTitle.text = "请在网页内完成签到及人机验证，完成后返回即可"
+        }
         initWebView(targetUrl)
         handleBackPress()
         prepareAndLoad(targetUrl)
@@ -419,23 +481,18 @@ class JwglWebActivity : AppCompatActivity() {
 
         val isNumberFabMode = intent.getBooleanExtra(EXTRA_ENABLE_LIVE_NUMBER_FAB, false)
 
-        liveWebSessionHandle = DevAddonManager.getEntry(this).liveScreenExtension.attachWebLiveSession(
+        if (!isChaoXingSignMode) {
+            liveWebSessionHandle = DevAddonManager.getEntry(this).liveScreenExtension.attachWebLiveSession(
+                activity = this,
+                webView = binding.webView,
+                toolbarMenu = binding.toolbar.menu,
+                bannerHost = bannerHost,
+                isNumberFabMode = isNumberFabMode,
+                onSetupNumberFab = ::setupNumberRollcallFab
+            )
 
-            activity = this,
-
-            webView = binding.webView,
-
-            toolbarMenu = binding.toolbar.menu,
-
-            bannerHost = bannerHost,
-
-            isNumberFabMode = isNumberFabMode,
-
-            onSetupNumberFab = ::setupNumberRollcallFab
-
-        )
-
-        liveWebSessionHandle?.onPageFinished(targetUrl.contains("live.usst.edu.cn"))
+            liveWebSessionHandle?.onPageFinished(targetUrl.contains("live.usst.edu.cn"))
+        }
 
 
 
@@ -554,7 +611,7 @@ class JwglWebActivity : AppCompatActivity() {
         val desktopChromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
         val baseUa = if (isDesktopMode) desktopChromeUa else mobileChromeUa
-        val finalUa = if (url.contains("chaoxing.com")) {
+        val finalUa = if (url.contains("chaoxing.com") && !isChaoXingSignMode) {
             "$baseUa ChaoXingStudy/ChaoXingStudy_5.2.4"
         } else {
             baseUa
@@ -577,7 +634,11 @@ class JwglWebActivity : AppCompatActivity() {
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = if (isChaoXingSignMode || targetUrl.contains("chaoxing.com", ignoreCase = true)) {
+                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            } else {
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
             mediaPlaybackRequiresUserGesture = false
             textZoom = 100
         }
@@ -617,15 +678,52 @@ class JwglWebActivity : AppCompatActivity() {
             ): Boolean {
                 this@JwglWebActivity.filePathCallback?.onReceiveValue(null)
                 this@JwglWebActivity.filePathCallback = filePathCallback
+                pendingCameraPhotoUri = null
+                pendingCameraPhotoFile = null
                 try {
-                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                        type = "*/*"
+                    val wantsImageCapture = isChaoXingSignMode ||
+                        fileChooserParams?.acceptTypes?.any { it.startsWith("image/", ignoreCase = true) } == true ||
+                        fileChooserParams?.isCaptureEnabled == true
+
+                    val baseIntent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = if (wantsImageCapture) "image/*" else "*/*"
                         addCategory(Intent.CATEGORY_OPENABLE)
                     }
-                    fileChooserLauncher.launch(intent)
+                    if (wantsImageCapture && baseIntent.type.isNullOrBlank()) {
+                        baseIntent.type = "image/*"
+                    }
+
+                    val launchIntent = if (
+                        wantsImageCapture &&
+                        ContextCompat.checkSelfPermission(this@JwglWebActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        val photoDir = File(cacheDir, "pending_uploads").apply { mkdirs() }
+                        val photoFile = File(photoDir, "cx_sign_${System.currentTimeMillis()}.jpg")
+                        val photoUri = FileProvider.getUriForFile(
+                            this@JwglWebActivity,
+                            "${packageName}.fileprovider",
+                            photoFile
+                        )
+                        pendingCameraPhotoFile = photoFile
+                        pendingCameraPhotoUri = photoUri
+
+                        val cameraIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                            putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        Intent.createChooser(baseIntent, "选择照片或拍照").apply {
+                            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(cameraIntent))
+                        }
+                    } else {
+                        baseIntent
+                    }
+
+                    fileChooserLauncher.launch(launchIntent)
                     return true
                 } catch (e: Exception) {
                     this@JwglWebActivity.filePathCallback = null
+                    pendingCameraPhotoUri = null
+                    pendingCameraPhotoFile = null
                     return false
                 }
             }
@@ -752,6 +850,13 @@ class JwglWebActivity : AppCompatActivity() {
                     CookieSyncHelper.syncWebViewCookiesToJwgl()
                 } else if (url != null && url.contains("chaoxing.com")) {
                     CookieSyncHelper.syncWebViewCookiesToChaoXing(this@JwglWebActivity)
+                    if (isChaoXingSignMode) {
+                        if (ChaoXingNavigator.isSignSuccessUrl(url)) {
+                            onChaoXingWebSignSuccessDetected()
+                        } else if (!chaoXingSignDetectedSuccess) {
+                            startChaoXingSignSuccessWatcher(view)
+                        }
+                    }
                 }
 
                 // 1. 正方教务原生登录拦截保护：一旦落入正方原生登录页，立即强制重定向至 SSO 入口
@@ -845,7 +950,9 @@ class JwglWebActivity : AppCompatActivity() {
                 }
 
                 val isLivePage = url != null && url.contains("live.usst.edu.cn")
-                liveWebSessionHandle?.onPageFinished(isLivePage)
+                if (!isChaoXingSignMode) {
+                    liveWebSessionHandle?.onPageFinished(isLivePage)
+                }
 
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
                 if (isLivePage) {
@@ -1162,6 +1269,12 @@ class JwglWebActivity : AppCompatActivity() {
                     return true
                 }
 
+                if (isChaoXingSignMode && !request.isForMainFrame && scheme == "https" &&
+                    ChaoXingNavigator.isAllowedChaoXingSignSubframeHost(host)
+                ) {
+                    return false
+                }
+
                 if (!isAllowedTargetHost(host)) {
                     Log.w(TAG, "Blocked navigation to external host: $host")
                     if (request?.isForMainFrame == true && request.hasGesture()) {
@@ -1212,18 +1325,35 @@ class JwglWebActivity : AppCompatActivity() {
         val isChaoXing = targetUrl.contains("chaoxing.com", ignoreCase = true) ||
             targetUrl.contains("cldisk.com", ignoreCase = true)
         if (isChaoXing) {
+            val sid = studentId.ifBlank { null }
+            if (isChaoXingSignMode) {
+                val cxPrefs = ChaoXingPreferences(this)
+                if (cxPrefs.isLoggedIn(sid)) {
+                    CookieSyncHelper.syncChaoXingCookiesToWebView(this, sid)
+                    val finalUrl = ChaoXingNavigator.ensureUidInPreSignUrl(targetUrl, cxPrefs.getUid(sid))
+                    binding.layoutLoading.visibility = View.GONE
+                    binding.webView.loadUrl(finalUrl)
+                    return
+                }
+            }
+
             binding.layoutLoading.visibility = View.VISIBLE
             binding.tvLoadingMessage.text = "正在为超星学习通同步登录凭据..."
 
             lifecycleScope.launch {
                 val cxClient = cn.edu.usst.jwgl.data.network.ChaoXingClient(this@JwglWebActivity)
                 withContext(Dispatchers.IO) {
-                    cxClient.ensureSession(studentId.ifBlank { null })
+                    cxClient.ensureSession(sid)
                 }
-                CookieSyncHelper.syncChaoXingCookiesToWebView(this@JwglWebActivity, studentId.ifBlank { null })
+                CookieSyncHelper.syncChaoXingCookiesToWebView(this@JwglWebActivity, sid)
+                val finalUrl = if (isChaoXingSignMode) {
+                    ChaoXingNavigator.ensureUidInPreSignUrl(targetUrl, ChaoXingPreferences(this@JwglWebActivity).getUid(sid))
+                } else {
+                    targetUrl
+                }
 
                 binding.layoutLoading.visibility = View.GONE
-                binding.webView.loadUrl(targetUrl)
+                binding.webView.loadUrl(finalUrl)
             }
             return
         }
@@ -1333,7 +1463,74 @@ class JwglWebActivity : AppCompatActivity() {
 
 
 
+    private fun publishChaoXingSignResult(completed: Boolean) {
+        if (!isChaoXingSignMode) return
+        val data = Intent().apply {
+            putExtra(RESULT_EXTRA_CHAOXING_SIGN_ACTIVE_ID, chaoXingSignActiveId)
+            putExtra(RESULT_EXTRA_CHAOXING_SIGN_COMPLETED, completed)
+            if (!chaoXingSignCourseId.isNullOrBlank()) {
+                putExtra(RESULT_EXTRA_CHAOXING_SIGN_COURSE_ID, chaoXingSignCourseId)
+            }
+            if (!chaoXingSignClassId.isNullOrBlank()) {
+                putExtra(RESULT_EXTRA_CHAOXING_SIGN_CLASS_ID, chaoXingSignClassId)
+            }
+        }
+        setResult(if (completed) RESULT_OK else RESULT_CANCELED, data)
+    }
+
+    private fun unquoteJsString(raw: String?): String {
+        if (raw.isNullOrBlank() || raw == "null") return ""
+        return try {
+            JSONArray("[$raw]").optString(0, "")
+        } catch (_: Exception) {
+            raw.trim('"')
+        }
+    }
+
+    private fun startChaoXingSignSuccessWatcher(webView: WebView?) {
+        if (!isChaoXingSignMode || chaoXingSignDetectedSuccess || webView == null) return
+        chaoXingSignProbeJob?.cancel()
+        chaoXingSignProbeJob = lifecycleScope.launch {
+            repeat(120) {
+                if (!isActive || chaoXingSignDetectedSuccess) return@launch
+                webView.evaluateJavascript("(function(){ return document.body ? document.body.innerText : ''; })();") { raw ->
+                    if (!chaoXingSignDetectedSuccess) {
+                        val pageText = unquoteJsString(raw)
+                        if (ChaoXingNavigator.isSignSuccessPageText(pageText)) {
+                            onChaoXingWebSignSuccessDetected()
+                        }
+                    }
+                }
+                delay(1500L)
+            }
+        }
+    }
+
+    private fun onChaoXingWebSignSuccessDetected() {
+        if (chaoXingSignDetectedSuccess) return
+        chaoXingSignDetectedSuccess = true
+        chaoXingSignProbeJob?.cancel()
+        chaoXingSignProbeJob = null
+        CookieSyncHelper.syncWebViewCookiesToChaoXing(this)
+        publishChaoXingSignResult(completed = true)
+        binding.cardRollcallBanner.visibility = View.VISIBLE
+        binding.pbRollcallScanning.visibility = View.GONE
+        binding.ivRollcallStatusIcon.visibility = View.VISIBLE
+        binding.ivRollcallStatusIcon.setImageResource(R.drawable.ic_check_circle)
+        binding.tvRollcallBannerTitle.text = "签到成功！点击左上角返回即可同步状态"
+        Toast.makeText(this, "检测到学习通签到成功", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isChaoXingSignMode) {
+            CookieSyncHelper.syncWebViewCookiesToChaoXing(this)
+        }
+    }
+
     override fun onDestroy() {
+        chaoXingSignProbeJob?.cancel()
+        chaoXingSignProbeJob = null
         liveWebSessionHandle?.onDestroy()
         liveWebSessionHandle = null
         if (customVideoView != null) {

@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.AuthPreferences
+import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.ChaoXingActiveItem
 import cn.edu.usst.jwgl.data.model.LearningPlatform
@@ -20,8 +21,10 @@ import cn.edu.usst.jwgl.data.model.ChaoXingCourse
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.model.UnifiedCourse
 import cn.edu.usst.jwgl.data.network.ChaoXingQrPayload
+import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.devaddon.DevAddonManager
 import cn.edu.usst.jwgl.devapi.HostAccountSignResult
+import cn.edu.usst.jwgl.ui.JwglWebActivity
 import cn.edu.usst.jwgl.ui.scanner.MlKitScannerActivity
 import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -56,6 +59,7 @@ internal class TronClassRollcallUiCoordinator(
         get() = fragment.cachedChaoXingCourses
         set(value) { fragment.cachedChaoXingCourses = value }
     private val tronClassMlKitScannerLauncher get() = fragment.tronClassMlKitScannerLauncher
+    private val chaoXingWebSignLauncher get() = fragment.chaoXingWebSignLauncher
 
     private var pendingChaoXingQrCourseId
         get() = fragment.pendingChaoXingQrCourseId
@@ -132,136 +136,118 @@ internal class TronClassRollcallUiCoordinator(
 
     fun performChaoXingSign(course: ChaoXingCourse, activeItem: ChaoXingActiveItem) {
         val ctx = context ?: return
+        val signDetail = activeItem.signDetail
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            // 若尚未探测签到详情，先进行深度探测
-            val signDetail = activeItem.signDetail ?: run {
-                val progress = ProgressDialog(ctx).apply {
-                    setMessage("正在解析签到类型与配置...")
-                    setCancelable(false)
-                    show()
+        if (signDetail?.isAlreadySigned == true) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("签到提示")
+                .setMessage("您已完成过《${course.courseName}》的本次签到，无需重复提交。")
+                .setPositiveButton("确定") { _, _ ->
+                    fragment.loadTronClassData(forceRefresh = true)
                 }
-                val res = chaoXingClient.fetchSignDetail(course.courseId, course.classId, activeItem.id, initialOtherId = activeItem.otherId, initialHintName = "${activeItem.nameOne.orEmpty()} ${activeItem.nameTwo.orEmpty()}".trim())
-                progress.dismiss()
-                val detail = res.getOrNull()
-                activeItem.signDetail = detail
-                detail
-            }
-
-            if (signDetail?.isAlreadySigned == true) {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("签到提示")
-                    .setMessage("您已完成过《${course.courseName}》的本次签到，无需重复提交。")
-                    .setPositiveButton("确定") { _, _ ->
-                        fragment.loadTronClassData(forceRefresh = true)
-                    }
-                    .show()
-                return@launch
-            }
-
-            if (signDetail?.isExpired == true) {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("签到提示")
-                    .setMessage("《${course.courseName}》的该签到活动已结束。")
-                    .setPositiveButton("确定") { _, _ ->
-                        fragment.loadTronClassData(forceRefresh = true)
-                    }
-                    .show()
-                return@launch
-            }
-
-            val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
-
-            when (signTypeName) {
-                "手势签到" -> {
-                    val sheet = ChaoXingGestureSignBottomSheet.newInstance(
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        activeId = activeItem.id,
-                        courseName = course.courseName,
-                        signTypeName = signTypeName
-                    )
-                    sheet.onSignSuccessListener = { _ ->
-                        fragment.markRollcallCompleted(activeItem.id)
-                        Toast.makeText(ctx, "手势签到成功", Toast.LENGTH_SHORT).show()
-                    }
-                    sheet.show(fragment.childFragmentManager, "ChaoXingGestureSign")
-                }
-
-                "拍照签到" -> {
-                    val sheet = ChaoXingPhotoSignBottomSheet.newInstance(
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        activeId = activeItem.id,
-                        courseName = course.courseName,
-                        signTypeName = signTypeName
-                    )
-                    sheet.onSignSuccessListener = { _ ->
-                        fragment.markRollcallCompleted(activeItem.id)
-                        Toast.makeText(ctx, "拍照签到成功", Toast.LENGTH_SHORT).show()
-                    }
-                    sheet.show(fragment.childFragmentManager, "ChaoXingPhotoSign")
-                }
-
-                "口令签到" -> {
-                    val isDev = DevAddonManager.getEntry(ctx).numberRollcallExtension.shouldPrefillChaoXingCode()
-                    val detectedCode = if (isDev) signDetail?.signCode.orEmpty() else ""
-                    val input = EditText(ctx).apply {
-                        hint = "请输入签到码/口令"
-                        if (detectedCode.isNotBlank()) {
-                            setText(detectedCode)
-                            setSelection(detectedCode.length)
-                        }
-                        inputType = android.text.InputType.TYPE_CLASS_TEXT
-                        setPadding(48, 36, 48, 36)
-                    }
-                    val msg = if (detectedCode.isNotBlank()) {
-                        "课程：${course.courseName}\n系统已为您自动探测到签到口令：$detectedCode"
-                    } else {
-                        "课程：${course.courseName}\n请输入教师给出的签到口令："
-                    }
-                    MaterialAlertDialogBuilder(ctx)
-                        .setTitle("超星签到 · 口令签到")
-                        .setMessage(msg)
-                        .setView(input)
-                        .setPositiveButton("提交签到") { _, _ ->
-                            val code = input.text.toString().trim()
-                            executeSubmitChaoXingSign(course, activeItem, enc = code, signDetail = signDetail)
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                }
-
-                "位置签到" -> {
-                    val matchedRoom = cn.edu.usst.jwgl.util.RollcallScheduleHelper
-                        .findMatchingClassSession(ctx, course.courseName)?.room
-                    val dialog = RadarRollcallBottomSheetDialog.newChaoXingLocationInstance(
-                        activeId = activeItem.id,
-                        courseId = course.courseId,
-                        classId = course.classId,
-                        courseName = course.courseName,
-                        classroom = matchedRoom,
-                        teacherLat = signDetail?.latitude,
-                        teacherLng = signDetail?.longitude,
-                        locationAddress = signDetail?.locationText
-                    )
-                    dialog.setOnSignSuccessListener {
-                        fragment.markRollcallCompleted(activeItem.id)
-                        fragment.loadTronClassData(forceRefresh = true)
-                    }
-                    dialog.show(fragment.childFragmentManager, "ChaoXingLocationRollcallDialog")
-                }
-
-                "二维码签到" -> {
-                    startChaoXingQrScan(course, activeItem)
-                }
-
-                else -> {
-                    // 普通签到
-                    executeSubmitChaoXingSign(course, activeItem, signDetail = signDetail)
-                }
-            }
+                .show()
+            return
         }
+
+        if (signDetail?.isExpired == true) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("签到提示")
+                .setMessage("《${course.courseName}》的该签到活动已结束。")
+                .setPositiveButton("确定") { _, _ ->
+                    fragment.loadTronClassData(forceRefresh = true)
+                }
+                .show()
+            return
+        }
+
+        val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
+        if (signTypeName == "二维码签到") {
+            startChaoXingQrScan(course, activeItem)
+        } else {
+            openChaoXingWebSign(course, activeItem)
+        }
+    }
+
+    private fun openChaoXingWebSign(course: ChaoXingCourse, activeItem: ChaoXingActiveItem) {
+        val ctx = context ?: return
+        val uid = ChaoXingPreferences(ctx).getUid()
+        val signUrl = ChaoXingNavigator.buildPreSignUrl(
+            courseId = course.courseId,
+            classId = course.classId,
+            activeId = activeItem.id,
+            uid = uid
+        )
+        openChaoXingWebSignUrl(
+            url = signUrl,
+            title = "学习通 · ${course.courseName}",
+            activeId = activeItem.id,
+            courseId = course.courseId,
+            classId = course.classId
+        )
+    }
+
+    private fun openChaoXingWebSignUrl(
+        url: String,
+        title: String,
+        activeId: Long,
+        courseId: String? = null,
+        classId: String? = null
+    ) {
+        val ctx = context ?: return
+        if (!chaoXingClient.isLoggedIn()) {
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("需要登录学习通")
+                .setMessage("当前尚未绑定超星学习通账号，请先绑定后再进行网页签到。")
+                .setPositiveButton("确定", null)
+                .show()
+            return
+        }
+        chaoXingWebSignLauncher.launch(
+            ChaoXingNavigator.createSignIntent(
+                context = ctx,
+                url = url,
+                title = title,
+                activeId = activeId,
+                courseId = courseId,
+                classId = classId
+            )
+        )
+    }
+
+    fun handleChaoXingWebSignResult(data: Intent?) {
+        val ctx = context ?: return
+        val activeId = data?.getLongExtra(JwglWebActivity.RESULT_EXTRA_CHAOXING_SIGN_ACTIVE_ID, 0L) ?: 0L
+        val completed = data?.getBooleanExtra(JwglWebActivity.RESULT_EXTRA_CHAOXING_SIGN_COMPLETED, false) == true
+        val courseId = data?.getStringExtra(JwglWebActivity.RESULT_EXTRA_CHAOXING_SIGN_COURSE_ID)
+        val classId = data?.getStringExtra(JwglWebActivity.RESULT_EXTRA_CHAOXING_SIGN_CLASS_ID)
+
+        if (completed && activeId > 0L) {
+            fragment.markRollcallCompleted(activeId)
+            Toast.makeText(ctx, "学习通签到已完成", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (activeId > 0L && !courseId.isNullOrBlank() && !classId.isNullOrBlank() &&
+            !ChaoXingRequestGuard.isCircuitOpen(ctx)
+        ) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val detailRes = chaoXingClient.fetchSignDetail(
+                    courseId = courseId,
+                    classId = classId,
+                    activeId = activeId,
+                    needConfigProbe = false
+                )
+                if (detailRes.getOrNull()?.isAlreadySigned == true) {
+                    fragment.markRollcallCompleted(activeId)
+                    Toast.makeText(ctx, "学习通签到已完成", Toast.LENGTH_SHORT).show()
+                } else {
+                    fragment.loadTronClassData(forceRefresh = true, silent = true)
+                }
+            }
+            return
+        }
+
+        fragment.loadTronClassData(forceRefresh = true, silent = true)
     }
 
     fun executeSubmitChaoXingSign(
@@ -411,84 +397,20 @@ internal class TronClassRollcallUiCoordinator(
             return
         }
 
-        // 1. 优先匹配已保存的上下文或当前活跃签到列表
         val cachedPair = allUnifiedActiveRollcalls
             .firstOrNull { it.platform.isChaoXing && it.effectiveId == parsed.activeId }
             ?.rawChaoXingSign
+        val resolvedCourseId = cachedPair?.first?.courseId ?: savedCourseId?.takeIf { it.isNotBlank() }
+        val resolvedClassId = cachedPair?.first?.classId ?: savedClassId?.takeIf { it.isNotBlank() }
+        val resolvedCourseName = cachedPair?.first?.courseName ?: savedCourseName?.takeIf { it.isNotBlank() }
 
-        if (cachedPair != null) {
-            executeSubmitChaoXingSign(
-                course = cachedPair.first,
-                activeItem = cachedPair.second,
-                enc = parsed.enc,
-                signCodeOverride = parsed.code,
-                signTypeOverride = "二维码签到",
-                allowRejectedRetry = true
-            )
-            return
-        }
-
-        if (!savedCourseId.isNullOrBlank() && !savedClassId.isNullOrBlank()) {
-            val syntheticCourse = ChaoXingCourse(
-                courseId = savedCourseId,
-                classId = savedClassId,
-                courseName = savedCourseName ?: "学习通课程",
-                teacherName = ""
-            )
-            val syntheticItem = ChaoXingActiveItem(
-                rawId = com.google.gson.JsonPrimitive(parsed.activeId),
-                nameOne = "二维码签到",
-                rawOtherId = com.google.gson.JsonPrimitive(2),
-                rawStatus = com.google.gson.JsonPrimitive(1)
-            )
-            executeSubmitChaoXingSign(
-                course = syntheticCourse,
-                activeItem = syntheticItem,
-                enc = parsed.enc,
-                signCodeOverride = parsed.code,
-                signTypeOverride = "二维码签到",
-                allowRejectedRetry = true
-            )
-            return
-        }
-
-        // 2. 若从首页右上角通用扫码直接进入，自动检索学习通课程反查该 activeId 所属课程
-        val progress = ProgressDialog(ctx).apply {
-            setMessage("正在匹配超星学习通课程与签到活动...")
-            setCancelable(false)
-            show()
-        }
-        viewLifecycleOwner.lifecycleScope.launch {
-            val courses = if (cachedChaoXingCourses.isNotEmpty()) {
-                cachedChaoXingCourses
-            } else {
-                chaoXingClient.fetchCourses().getOrDefault(emptyList()).also {
-                    if (it.isNotEmpty()) cachedChaoXingCourses = it
-                }
-            }
-            val activeList = if (courses.isNotEmpty()) {
-                chaoXingClient.fetchActiveSignsForCourses(courses).getOrDefault(emptyList())
-            } else emptyList()
-            progress.dismiss()
-
-            val matched = activeList.firstOrNull { it.second.id == parsed.activeId }
-            if (matched != null) {
-                executeSubmitChaoXingSign(
-                    course = matched.first,
-                    activeItem = matched.second,
-                    enc = parsed.enc,
-                    signCodeOverride = parsed.code,
-                    signTypeOverride = "二维码签到",
-                    allowRejectedRetry = true
-                )
-            } else {
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle("未匹配到签到活动")
-                    .setMessage("已识别学习通二维码 (活动 ID: ${parsed.activeId})，但在您当前的超星课程进行中列表中未找到该活动。\n\n请刷新课程门户后直接点击绿色签到条进入。")
-                    .setPositiveButton("确定", null)
-                    .show()
-            }
-        }
+        openChaoXingWebSignUrl(
+            url = rawContents.trim(),
+            title = "学习通签到 · ${resolvedCourseName ?: "二维码签到"}",
+            activeId = parsed.activeId,
+            courseId = resolvedCourseId,
+            classId = resolvedClassId
+        )
     }
 
     fun handleTronClassScannedQrResult(rawContents: String) {
