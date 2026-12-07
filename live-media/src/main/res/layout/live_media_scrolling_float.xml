@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/floatRootCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/live_media_bg_float_window"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="8dp">
+
+    <!-- Drag Header Bar -->
+    <LinearLayout
+        android:id="@+id/floatHeaderBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/tvFloatBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="#FF16A34A"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="1dp"
+            android:text="SRT"
+            android:textColor="#FFFFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvFloatTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="实时滚动字幕（可拖动）"
+            android:textColor="#B8C4D4"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/btnFloatFontMinus"
+            android:layout_width="26dp"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:text="A-"
+            android:textColor="#E2E8F0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnFloatFontPlus"
+            android:layout_width="26dp"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:text="A+"
+            android:textColor="#E2E8F0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnFloatModeToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginStart="4dp"
+            android:background="#2AFFFFFF"
+            android:gravity="center"
+            android:paddingHorizontal="7dp"
+            android:text="精简"
+            android:textColor="#FFFFFFFF"
+            android:textSize="11sp" />
+
+        <ImageView
+            android:id="@+id/btnFloatPlayPause"
+            android:layout_width="26dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="4dp"
+            android:padding="3dp"
+            android:src="@drawable/live_media_ic_pause"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnFloatClose"
+            android:layout_width="26dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="2dp"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#E2E8F0"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Compact 1-2 line caption -->
+    <TextView
+        android:id="@+id/tvCompactLine"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:lineSpacingExtra="2dp"
+        android:maxLines="2"
+        android:paddingVertical="4dp"
+        android:shadowColor="#FF000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#FFFFFFFF"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <!-- Multi-line smooth auto-scrolling teleprompter -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvScrollCues"
+        android:layout_width="match_parent"
+        android:layout_height="136dp"
+        android:fadingEdgeLength="18dp"
+        android:requiresFadingEdge="vertical" />
+
+    <!-- Empty / interim live draft line -->
+    <TextView
+        android:id="@+id/tvInterimLine"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:paddingHorizontal="8dp"
+        android:textColor="#FFFDE047"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</LinearLayout>

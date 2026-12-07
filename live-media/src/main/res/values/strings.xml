@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_media_panel_title">录播导出与实时字幕</string>
+    <string name="live_media_menu_entry">录播与字幕</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="live_media_primary">#8C1D27</color>
+    <color name="live_media_on_primary">#FFFFFF</color>
+    <color name="live_media_primary_container">#FFDAD8</color>
+    <color name="live_media_on_primary_container">#8C1D27</color>
+    <color name="live_media_surface">#FFFFFF</color>
+    <color name="live_media_surface_variant">#F2F4F7</color>
+    <color name="live_media_text_primary">#1D2939</color>
+    <color name="live_media_text_secondary">#667085</color>
+    <color name="live_media_divider">#E4E7EC</color>
+    <color name="live_media_green_bg">#DCFCE7</color>
+    <color name="live_media_green_text">#14532D</color>
+    <color name="live_media_orange_bg">#FEF3C7</color>
+    <color name="live_media_orange_text">#92400E</color>
+    <color name="live_media_cue_highlight">#1A8C1D27</color>
+</resources>
