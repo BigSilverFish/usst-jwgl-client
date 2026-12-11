@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes" />
+  <title>AI 学习辅导</title>
+  <link rel="stylesheet" href="./katex.min.css" />
+  <style>
+    :root {
+      --bg: #FFFFFF;
+      --surface-var: #F2F4F7;
+      --surface-container: #EDF0F3;
+      --primary: #8C1D27;
+      --primary-container: #FFDAD8;
+      --on-primary-container: #3B080E;
+      --text: #1D2939;
+      --text-muted: #667085;
+      --border: #E4E7EC;
+      --code-bg: #F3F4F6;
+      --table-stripe: rgba(140, 29, 39, 0.035);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", sans-serif;
+      font-size: 15px;
+      line-height: 1.72;
+      word-break: break-word;
+      overflow-x: hidden;
+    }
+
+    .chat-wrap {
+      padding: 10px 16px 22px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    /* Collapsible Question Context Card inside scroll flow */
+    .ctx-card {
+      background-color: var(--surface-var);
+      border-radius: 12px;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+    }
+
+    .ctx-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .ctx-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ico {
+      display: inline-block;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .att-spinner {
+      width: 11px;
+      height: 11px;
+      border: 1.7px solid currentColor;
+      border-top-color: transparent;
+      border-radius: 50%;
+      flex-shrink: 0;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .ctx-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      min-width: 0;
+    }
+
+    .ctx-title-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .ctx-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ctx-img-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--on-primary-container);
+      background-color: var(--primary-container);
+      padding: 3.5px 9px;
+      border-radius: 999px;
+      user-select: none;
+    }
+
+    .ctx-images {
+      display: none;
+      margin-top: 9px;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding-bottom: 2px;
+    }
+
+    .ctx-images.open {
+      display: block;
+    }
+
+    .ctx-thumb {
+      display: inline-block;
+      max-height: 145px;
+      max-width: 82%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      margin-right: 8px;
+      vertical-align: middle;
+      object-fit: contain;
+    }
+
+    .ctx-atts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .att-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 100%;
+    }
+
+    .att-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .att-pill-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .att-pill.active {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      border-color: transparent;
+    }
+
+    .att-pill.disabled {
+      opacity: 0.6;
+    }
+
+    .att-pages-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3.5px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      color: var(--primary);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Chat Turns */
+    .turns {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .turn-user-wrap {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .turn-user-bubble {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      padding: 9px 14px;
+      border-radius: 16px 16px 4px 16px;
+      max-width: 86%;
+      font-size: 14.5px;
+      line-height: 1.55;
+      font-weight: 500;
+      white-space: pre-wrap;
+    }
+
+    .turn-user-imgs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .turn-user-thumb {
+      max-width: 140px;
+      max-height: 140px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+    }
+
+    /* Empty Welcome State for Standalone Chat */
+    .empty-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 44px 12px 18px 12px;
+      gap: 10px;
+    }
+
+    .empty-badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      background-color: var(--primary-container);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .empty-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+    }
+
+    .empty-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      max-width: 300px;
+      line-height: 1.55;
+    }
+
+    .starter-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 10px;
+      max-width: 100%;
+    }
+
+    .turn-assistant {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .streaming-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 4px 0;
+    }
+
+    .dot-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--primary);
+      animation: pulse 1.1s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.3; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.1); }
+    }
+
+    /* Inline Lightweight Turn Action Bar */
+    .turn-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .turn-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      border: none;
+      padding: 2px 4px;
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .turn-meta {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    /* Inline Follow-up Suggestion Chips inside Stream */
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 2px;
+    }
+
+    .suggestion-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background-color: var(--surface-var);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .disclaimer {
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding-top: 4px;
+    }
+
+    /* Markdown + KaTeX Typography */
+    h1, h2, h3, h4 {
+      color: var(--text);
+      margin: 14px 0 6px 0;
+      line-height: 1.38;
+      font-weight: 700;
+    }
+
+    h1 { font-size: 17.5px; border-bottom: 1.5px solid var(--border); padding-bottom: 4px; }
+    h2 { font-size: 16px; border-left: 3.5px solid var(--primary); padding-left: 8px; }
+    h3 { font-size: 15px; color: var(--primary); }
+    h4 { font-size: 14.5px; }
+
+    p { margin: 7px 0; }
+    ul, ol { margin: 6px 0; padding-left: 20px; }
+    li { margin: 3.5px 0; }
+    li:has(> input[type="checkbox"]) { list-style: none; margin-left: -16px; }
+    strong { font-weight: 700; color: var(--text); }
+
+    blockquote {
+      margin: 9px 0;
+      padding: 7px 11px;
+      border-left: 3.5px solid var(--primary);
+      background-color: var(--surface-var);
+      border-radius: 0 8px 8px 0;
+      color: var(--text);
+    }
+
+    blockquote p { margin: 3px 0; }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      background-color: var(--code-bg);
+      padding: 1.5px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+
+    pre {
+      margin: 9px 0;
+      padding: 10px 12px;
+      background-color: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+
+    pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 12.8px;
+    }
+
+    .table-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin: 9px 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      line-height: 1.48;
+    }
+
+    th, td {
+      padding: 6px 9px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    th {
+      white-space: nowrap;
+      text-align: center;
+    }
+
+    th:last-child, td:last-child { border-right: none; }
+    tr:last-child td { border-bottom: none; }
+
+    thead th {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      font-weight: 700;
+    }
+
+    tbody tr:nth-child(even) {
+      background-color: var(--table-stripe);
+    }
+
+    .math-block {
+      margin: 9px 0;
+      padding: 8px 10px;
+      background-color: var(--code-bg);
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      text-align: center;
+    }
+
+    .math-block .katex {
+      font-size: 0.94em;
+    }
+
+    .math-inline .katex {
+      font-size: 1.04em;
+    }
+
+    .katex-display {
+      margin: 2px 0;
+      display: inline-block;
+      min-width: 100%;
+      text-align: center;
+    }
+
+    .sec-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      margin: 2px 4px 2px 0;
+      border-radius: 6px;
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      font-weight: 700;
+      font-size: 13.2px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat-wrap">
+    <div id="contextCard" class="ctx-card" style="display:none;"></div>
+    <div id="emptyState" class="empty-hero" style="display:none;"></div>
+    <div id="turns" class="turns"></div>
+    <div id="suggestions" class="suggestions" style="display:none;"></div>
+    <div id="disclaimer" class="disclaimer" style="display:none;">AI 解析仅供参考，请结合教材独立思考核对</div>
+  </div>
+
+  <script src="./marked.min.js"></script>
+  <script src="./katex.min.js"></script>
+  <script>
+    (function () {
+      const ctxCardEl = document.getElementById('contextCard');
+      const emptyStateEl = document.getElementById('emptyState');
+      const turnsEl = document.getElementById('turns');
+      const suggestionsEl = document.getElementById('suggestions');
+      const disclaimerEl = document.getElementById('disclaimer');
+
+      let ctxImagesExpanded = false;
+      let currentContext = null;
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      const SVG_PATHS = {
+        doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+        image: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+        chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+        chevronUp: '<polyline points="18 15 12 9 6 15"/>',
+        paperclip: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+        check: '<polyline points="20 6 9 17 4 12"/>',
+        plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+        layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+        example: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>',
+        derivation: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+        pitfall: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+        sparkle: '<path d="M12 2L14.2 8.8L21 11L14.2 13.2L12 20L9.8 13.2L3 11L9.8 8.8Z"/>',
+        code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+        book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+        feather: '<path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/>'
+      };
+
+      function svgIcon(name, size) {
+        const inner = SVG_PATHS[name] || '';
+        if (!inner) return '';
+        const s = size || 13;
+        return '<svg class="ico" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+      }
+
+      if (window.marked) {
+        const renderer = new window.marked.Renderer();
+        renderer.html = function (token) {
+          const raw = typeof token === 'string' ? token : (token && token.text) || '';
+          return escapeHtml(raw);
+        };
+        renderer.link = function (token) {
+          const text = (token && (token.text || token.raw)) || '';
+          return '<span style="text-decoration:underline;color:var(--primary)">' + escapeHtml(text) + '</span>';
+        };
+        window.marked.setOptions({
+          renderer: renderer,
+          gfm: true,
+          breaks: true
+        });
+      }
+
+      function renderMathSafe(markdownText) {
+        const src = String(markdownText || '');
+        if (!src.trim()) return '';
+
+        const codeBlocks = [];
+        const codeInlines = [];
+        const mathBlocks = [];
+        const mathInlines = [];
+
+        let text = src;
+
+        text = text.replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, function (match) {
+          const id = '@@CODEB_' + codeBlocks.length + '@@';
+          const stripped = match.replace(/^```[^\n]*\n?/, '').replace(/```\s*$/, '');
+          codeBlocks.push('<pre><code>' + escapeHtml(stripped) + '</code></pre>');
+          return id;
+        });
+
+        text = text.replace(/`([^`\n]+)`/g, function (_, inner) {
+          const id = '@@CODEI_' + codeInlines.length + '@@';
+          codeInlines.push('<code>' + escapeHtml(inner) + '</code>');
+          return id;
+        });
+
+        text = text.replace(/\$\$([\s\S]+?)\$\$/g, function (_, expr) {
+          const id = '@@MATHD_' + mathBlocks.length + '@@';
+          mathBlocks.push(expr.trim());
+          return '\n\n' + id + '\n\n';
+        });
+        text = text.replace(/\\\[([\s\S]+?)\\\]/g, function (_, expr) {
+          const id = '@@MATHD_' + mathBlocks.length + '@@';
+          mathBlocks.push(expr.trim());
+          return '\n\n' + id + '\n\n';
+        });
+
+        text = text.replace(/\\\(([^\n]+?)\\\)/g, function (_, expr) {
+          const id = '@@MATHI_' + mathInlines.length + '@@';
+          mathInlines.push(expr.trim());
+          return id;
+        });
+        text = text.replace(/\$(?!\s)([^\n$]+?)(?<!\s)\$/g, function (_, expr) {
+          const id = '@@MATHI_' + mathInlines.length + '@@';
+          mathInlines.push(expr.trim());
+          return id;
+        });
+
+        let html = window.marked ? window.marked.parse(text) : escapeHtml(text).replace(/\n/g, '<br/>');
+        html = html.replace(/(【[^】\n]{2,16}】)/g, '<span class="sec-badge">$1</span>');
+        html = html.replace(/<table>([\s\S]*?)<\/table>/g, '<div class="table-wrap"><table>$1</table></div>');
+
+        html = html.replace(/@@MATHD_(\d+)@@/g, function (_, idxStr) {
+          const expr = mathBlocks[Number(idxStr)] || '';
+          if (window.katex) {
+            return '<div class="math-block">' + window.katex.renderToString(expr, {
+              displayMode: true,
+              throwOnError: false,
+              strict: false
+            }) + '</div>';
+          }
+          return '<div class="math-block"><code>' + escapeHtml(expr) + '</code></div>';
+        });
+
+        html = html.replace(/@@MATHI_(\d+)@@/g, function (_, idxStr) {
+          const expr = mathInlines[Number(idxStr)] || '';
+          if (window.katex) {
+            return '<span class="math-inline">' + window.katex.renderToString(expr, {
+              displayMode: false,
+              throwOnError: false,
+              strict: false
+            }) + '</span>';
+          }
+          return '<code>' + escapeHtml(expr) + '</code>';
+        });
+
+        html = html.replace(/@@CODEI_(\d+)@@/g, function (_, idxStr) {
+          return codeInlines[Number(idxStr)] || '';
+        });
+        html = html.replace(/@@CODEB_(\d+)@@/g, function (_, idxStr) {
+          return codeBlocks[Number(idxStr)] || '';
+        });
+
+        return html;
+      }
+
+      window.applyTheme = function (theme) {
+        if (!theme) return;
+        const rootStyle = document.documentElement.style;
+        if (theme.bg) rootStyle.setProperty('--bg', theme.bg);
+        if (theme.surfaceVar) rootStyle.setProperty('--surface-var', theme.surfaceVar);
+        if (theme.surfaceContainer) rootStyle.setProperty('--surface-container', theme.surfaceContainer);
+        if (theme.primary) rootStyle.setProperty('--primary', theme.primary);
+        if (theme.primaryContainer) rootStyle.setProperty('--primary-container', theme.primaryContainer);
+        if (theme.onPrimaryContainer) rootStyle.setProperty('--on-primary-container', theme.onPrimaryContainer);
+        if (theme.text) rootStyle.setProperty('--text', theme.text);
+        if (theme.textMuted) rootStyle.setProperty('--text-muted', theme.textMuted);
+        if (theme.border) rootStyle.setProperty('--border', theme.border);
+        if (theme.codeBg) rootStyle.setProperty('--code-bg', theme.codeBg);
+      };
+
+      function renderContextCard() {
+        const c = currentContext;
+        const atts = (c && Array.isArray(c.attachments)) ? c.attachments : [];
+        if (!c || (!c.title && (!c.imageDataUrls || c.imageDataUrls.length === 0) && atts.length === 0)) {
+          ctxCardEl.style.display = 'none';
+          ctxCardEl.innerHTML = '';
+          return;
+        }
+        ctxCardEl.style.display = 'block';
+        const imgs = Array.isArray(c.imageDataUrls) ? c.imageDataUrls : [];
+        const totalImagesHint = c.imageCount || imgs.length;
+
+        let pillHtml = '';
+        if (totalImagesHint > 0) {
+          pillHtml = '<span id="ctxImgPill" class="ctx-img-pill">' +
+            svgIcon('image', 13) +
+            '<span>附图 (' + totalImagesHint + ')</span>' +
+            svgIcon(ctxImagesExpanded ? 'chevronUp' : 'chevronDown', 12) +
+          '</span>';
+        }
+
+        let imgsHtml = '';
+        if (imgs.length > 0) {
+          imgsHtml = '<div id="ctxImagesWrap" class="ctx-images' + (ctxImagesExpanded ? ' open' : '') + '">';
+          for (let i = 0; i < imgs.length; i++) {
+            imgsHtml += '<img class="ctx-thumb" data-idx="' + i + '" src="' + escapeHtml(imgs[i]) + '" alt="原题附图" />';
+          }
+          imgsHtml += '</div>';
+        }
+
+        let attsHtml = '';
+        if (atts.length > 0) {
+          attsHtml = '<div class="ctx-atts">';
+          for (let i = 0; i < atts.length; i++) {
+            const a = atts[i];
+            const cls = !a.supported ? 'att-pill disabled' : (a.selected ? 'att-pill active' : 'att-pill');
+            const statusIcon = a.loading
+              ? '<span class="att-spinner" aria-hidden="true"></span>'
+              : (a.selected ? svgIcon('check', 12) : (a.supported ? svgIcon('plus', 12) : ''));
+            const metaText = a.meta ? ' (' + escapeHtml(a.meta) + ')' : '';
+            const pageBtn = (a.selected && a.totalPages > 4)
+              ? '<button class="att-pages-btn" data-att-pages="' + escapeHtml(a.id) + '">' + svgIcon('layers', 11) + '<span>选页</span></button>'
+              : '';
+            attsHtml +=
+              '<div class="att-group">' +
+                '<button class="' + cls + '" data-att-id="' + escapeHtml(a.id) + '">' +
+                  statusIcon +
+                  svgIcon('paperclip', 12) +
+                  '<span class="att-pill-text">' + escapeHtml(a.name) + metaText + '</span>' +
+                '</button>' +
+                pageBtn +
+              '</div>';
+          }
+          attsHtml += '</div>';
+        }
+
+        ctxCardEl.innerHTML =
+          '<div id="ctxHeader" class="ctx-header">' +
+            '<div class="ctx-info">' +
+              '<div class="ctx-title">' + svgIcon('doc', 14) + '<span class="ctx-title-text">' + escapeHtml(c.title || '题目解析') + '</span></div>' +
+              (c.subtitle ? '<div class="ctx-sub">' + escapeHtml(c.subtitle) + '</div>' : '') +
+            '</div>' +
+            pillHtml +
+          '</div>' +
+          imgsHtml +
+          attsHtml;
+
+        const headerEl = document.getElementById('ctxHeader');
+        if (headerEl && totalImagesHint > 0) {
+          headerEl.addEventListener('click', function () {
+            ctxImagesExpanded = !ctxImagesExpanded;
+            renderContextCard();
+          });
+        }
+        const thumbs = ctxCardEl.querySelectorAll('.ctx-thumb');
+        thumbs.forEach(function (imgEl) {
+          imgEl.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            const idx = Number(imgEl.getAttribute('data-idx') || 0);
+            if (window.AndroidBridge && window.AndroidBridge.onImageClick) {
+              window.AndroidBridge.onImageClick(idx);
+            }
+          });
+        });
+        ctxCardEl.querySelectorAll('.att-pill').forEach(function (btn) {
+          btn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            const attId = btn.getAttribute('data-att-id');
+            if (attId && window.AndroidBridge && window.AndroidBridge.onToggleAttachment) {
+              window.AndroidBridge.onToggleAttachment(attId);
+            }
+          });
+        });
+        ctxCardEl.querySelectorAll('.att-pages-btn').forEach(function (btn) {
+          btn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            const attId = btn.getAttribute('data-att-pages');
+            if (attId && window.AndroidBridge && window.AndroidBridge.onPickPdfPages) {
+              window.AndroidBridge.onPickPdfPages(attId);
+            }
+          });
+        });
+      }
+
+      window.setQuestionContext = function (ctx) {
+        currentContext = ctx || null;
+        renderContextCard();
+      };
+
+      window.renderChat = function (state, scrollMode) {
+        const doc = document.scrollingElement || document.documentElement || document.body;
+        const distFromBottom = doc.scrollHeight - doc.scrollTop - doc.clientHeight;
+        const wasNearBottom = distFromBottom < 180;
+
+        const turns = (state && Array.isArray(state.turns)) ? state.turns : [];
+        if (turns.length === 0 && state && state.emptyState) {
+          const es = state.emptyState;
+          let startersHtml = '';
+          if (Array.isArray(es.starters) && es.starters.length > 0) {
+            startersHtml = '<div class="starter-grid">';
+            es.starters.forEach(function (s, idx) {
+              startersHtml += '<button class="suggestion-chip" data-starter="' + idx + '">' + svgIcon(s.icon, 13) + '<span>' + escapeHtml(s.label) + '</span></button>';
+            });
+            startersHtml += '</div>';
+          }
+          emptyStateEl.innerHTML =
+            '<div class="empty-badge">' + svgIcon('sparkle', 24) + '</div>' +
+            '<div class="empty-title">' + escapeHtml(es.title || '上理 AI 助手') + '</div>' +
+            (es.subtitle ? '<div class="empty-sub">' + escapeHtml(es.subtitle) + '</div>' : '') +
+            startersHtml;
+          emptyStateEl.style.display = 'flex';
+          emptyStateEl.querySelectorAll('.suggestion-chip').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const idx = Number(btn.getAttribute('data-starter') || 0);
+              const item = es.starters[idx];
+              if (item && window.AndroidBridge && window.AndroidBridge.onSuggestionClick) {
+                window.AndroidBridge.onSuggestionClick(item.label, item.prompt);
+              }
+            });
+          });
+        } else {
+          emptyStateEl.style.display = 'none';
+          emptyStateEl.innerHTML = '';
+        }
+
+        let turnsHtml = '';
+        for (let i = 0; i < turns.length; i++) {
+          const t = turns[i];
+          if (t.role === 'user') {
+            let userImgsHtml = '';
+            if (Array.isArray(t.images) && t.images.length > 0) {
+              userImgsHtml = '<div class="turn-user-imgs">';
+              for (let j = 0; j < t.images.length; j++) {
+                userImgsHtml += '<img class="turn-user-thumb" src="' + escapeHtml(t.images[j]) + '" alt="附图" />';
+              }
+              userImgsHtml += '</div>';
+            }
+            const userText = (t.markdown || '') ? '<div>' + escapeHtml(t.markdown) + '</div>' : '';
+            turnsHtml +=
+              '<div class="turn-user-wrap">' +
+                '<div class="turn-user-bubble">' + userImgsHtml + userText + '</div>' +
+              '</div>';
+          } else {
+            let bodyHtml = renderMathSafe(t.markdown || '');
+            let footerHtml = '';
+            if (t.streaming) {
+              const stText = escapeHtml(t.statusText || '正在生成...');
+              footerHtml =
+                '<div class="streaming-status">' +
+                  '<span class="dot-pulse"></span>' +
+                  '<span>' + stText + '</span>' +
+                '</div>';
+            } else if ((t.markdown || '').trim().length > 0) {
+              const regenBtn = (i === turns.length - 1 || i <= 1)
+                ? '<button class="turn-action-btn" data-act="regen" data-idx="' + i + '">' + svgIcon('refresh', 13) + '<span>重新生成</span></button>'
+                : '';
+              const metaSpan = t.meta ? '<span class="turn-meta">' + escapeHtml(t.meta) + '</span>' : '';
+              footerHtml =
+                '<div class="turn-actions">' +
+                  '<button class="turn-action-btn" data-act="copy" data-idx="' + i + '">' + svgIcon('copy', 13) + '<span>复制</span></button>' +
+                  regenBtn +
+                  metaSpan +
+                '</div>';
+            } else if (t.statusText) {
+              footerHtml = '<div class="streaming-status"><span>' + escapeHtml(t.statusText) + '</span></div>';
+            }
+            turnsHtml += '<div class="turn-assistant">' + bodyHtml + footerHtml + '</div>';
+          }
+        }
+        turnsEl.innerHTML = turnsHtml;
+
+        turnsEl.querySelectorAll('.turn-action-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const act = btn.getAttribute('data-act');
+            const idx = Number(btn.getAttribute('data-idx') || 0);
+            if (!window.AndroidBridge) return;
+            if (act === 'copy' && window.AndroidBridge.onCopy) {
+              window.AndroidBridge.onCopy(idx);
+            } else if (act === 'regen' && window.AndroidBridge.onRegenerate) {
+              window.AndroidBridge.onRegenerate();
+            }
+          });
+        });
+
+        const showSugg = !!(state && state.showSuggestions && Array.isArray(state.suggestions) && state.suggestions.length > 0);
+        if (showSugg) {
+          let suggHtml = '';
+          state.suggestions.forEach(function (s, idx) {
+            suggHtml += '<button class="suggestion-chip" data-idx="' + idx + '">' + svgIcon(s.icon, 13) + '<span>' + escapeHtml(s.label) + '</span></button>';
+          });
+          suggestionsEl.innerHTML = suggHtml;
+          suggestionsEl.style.display = 'flex';
+          suggestionsEl.querySelectorAll('.suggestion-chip').forEach(function (chip) {
+            chip.addEventListener('click', function () {
+              const idx = Number(chip.getAttribute('data-idx') || 0);
+              const item = state.suggestions[idx];
+              if (item && window.AndroidBridge && window.AndroidBridge.onSuggestionClick) {
+                window.AndroidBridge.onSuggestionClick(item.label, item.prompt);
+              }
+            });
+          });
+        } else {
+          suggestionsEl.style.display = 'none';
+          suggestionsEl.innerHTML = '';
+        }
+
+        disclaimerEl.style.display = turns.length > 0 ? 'block' : 'none';
+
+        const shouldScrollBottom = (scrollMode === 'force') || (scrollMode === 'follow' && wasNearBottom) || (scrollMode === true && wasNearBottom);
+        if (shouldScrollBottom) {
+          requestAnimationFrame(function () {
+            doc.scrollTop = doc.scrollHeight;
+          });
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
