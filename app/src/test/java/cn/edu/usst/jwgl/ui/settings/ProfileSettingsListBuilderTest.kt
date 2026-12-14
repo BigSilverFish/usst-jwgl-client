@@ -34,6 +34,7 @@ class ProfileSettingsListBuilderTest {
             className = "计算机2201",
             gradeDisplay = "2022级 (4年制)",
             gender = "男",
+            englishLevel = "英语提高班",
             isArchiveExpanded = isArchiveExpanded,
             isGuestMode = isGuestMode,
             isTabletLandscape = isTabletLandscape,
@@ -59,7 +60,7 @@ class ProfileSettingsListBuilderTest {
             hasOverlayPermission = true,
             isPowerfulReminderEnabled = true,
             missingDiagnosticCount = missingDiagnosticCount,
-            appVersionLabel = "v1.3.4",
+            appVersionLabel = "v1.3.1",
             semesterSummary = "2026-2027-1 · 第 1 周 2026-09-07"
         )
     }
@@ -133,7 +134,7 @@ class ProfileSettingsListBuilderTest {
     }
 
     @Test
-    fun `guest mode hides navigation controls`() {
+    fun `guest mode hides account switch and navigation controls`() {
         val rows = ProfileSettingsListBuilder.build(
             baseState(isGuestMode = true, isTabletLandscape = false)
         )
@@ -145,6 +146,7 @@ class ProfileSettingsListBuilderTest {
 
         val profileCard = rows.filterIsInstance<SettingsRowModel.ProfileCardRow>().single()
         assertEquals("张", profileCard.avatarInitial)
+        assertEquals("英语提高班", profileCard.englishLevel)
     }
 
     @Test
@@ -264,7 +266,7 @@ class ProfileSettingsListBuilderTest {
         }
         if (current.isNotEmpty()) groups += current
 
-        assertEquals(5, groups.size)
+        assertEquals(6, groups.size)
         for (g in groups) {
             if (g.size == 1) {
                 assertEquals(listOf(GroupPosition.SINGLE), g)
@@ -286,5 +288,41 @@ class ProfileSettingsListBuilderTest {
         assertEquals("大号", ProfileSettingsListBuilder.formatFontSizeLabel(72))
         assertEquals("标准", ProfileSettingsListBuilder.formatFontSizeLabel(null))
         assertEquals("标准", ProfileSettingsListBuilder.formatFontSizeLabel(99))
+    }
+
+    @Test
+    fun `rollcall diagnostic log row reflects log count`() {
+        val emptyRow = ProfileSettingsListBuilder.build(baseState())
+            .filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.ROLLCALL_DIAGNOSTIC_LOG }
+        assertEquals("暂无", emptyRow.valueText)
+
+        val populatedRow = ProfileSettingsListBuilder.build(
+            baseState().copy(rollcallDiagnosticLogCount = 7)
+        )
+            .filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.ROLLCALL_DIAGNOSTIC_LOG }
+        assertEquals("7 条", populatedRow.valueText)
+    }
+
+    @Test
+    fun `ai assistant row reflects configured state`() {
+        val unconfigured = ProfileSettingsListBuilder.build(baseState())
+            .filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.AI_LLM_CONFIG }
+        assertNull(unconfigured.valueText)
+        assertEquals("去配置", unconfigured.badgeText)
+        assertEquals(StatusTone.WARNING, unconfigured.badgeTone)
+        assertTrue(unconfigured.subtitle!!.contains("ai.usst.edu.cn"))
+
+        val configured = ProfileSettingsListBuilder.build(
+            baseState().copy(isAiConfigured = true, aiModelLabel = "DeepSeek-V4-Flash")
+        )
+            .filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.AI_LLM_CONFIG }
+        assertNull(configured.valueText)
+        assertEquals("已就绪", configured.badgeText)
+        assertEquals(StatusTone.SUCCESS, configured.badgeTone)
+        assertTrue(configured.subtitle!!.contains("DeepSeek-V4-Flash"))
     }
 }

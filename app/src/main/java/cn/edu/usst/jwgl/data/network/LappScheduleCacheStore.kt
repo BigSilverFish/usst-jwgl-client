@@ -2,6 +2,7 @@ package cn.edu.usst.jwgl.data.network
 
 import android.content.Context
 import android.util.Log
+import cn.edu.usst.jwgl.data.local.GsonSafeNormalizer
 import cn.edu.usst.jwgl.data.local.ScheduleCacheCrypto
 import cn.edu.usst.jwgl.data.model.LappCourseItem
 import com.google.gson.Gson
@@ -26,6 +27,7 @@ internal object LappScheduleCacheStore {
     val fullScheduleMemoryCache = ConcurrentHashMap<String, Pair<Long, List<LappCourseItem>>>()
     val fullScheduleReads = SharedRequest<List<LappCourseItem>>(CoroutineScope(SupervisorJob() + Dispatchers.IO))
     val verifiedFullSchedules = ConcurrentHashMap.newKeySet<String>()
+    val manualImportedSchedules = ConcurrentHashMap.newKeySet<String>()
     val failedFullSyncAt = ConcurrentHashMap<String, Long>()
 
     fun readScheduleCache(context: Context, key: String): Pair<Long, Pair<Int, List<LappCourseItem>>>? {
@@ -40,7 +42,8 @@ internal object LappScheduleCacheStore {
             val total = root.optInt("total", 0)
             val itemsJson = root.optString("items", "[]")
             val type = object : TypeToken<List<LappCourseItem>>() {}.type
-            val list: List<LappCourseItem> = gson.fromJson(itemsJson, type) ?: emptyList()
+            val list: List<LappCourseItem> = (gson.fromJson<List<LappCourseItem>>(itemsJson, type) ?: emptyList())
+                .map { GsonSafeNormalizer.normalizeLappCourseItem(it) }
             val pair = Pair(total, list)
             memoryScheduleCache[key] = pair
             Pair(ts, pair)
@@ -93,14 +96,15 @@ internal object LappScheduleCacheStore {
                 is String -> gson.fromJson<List<LappCourseItem>>(itemsObj, type) ?: return null
                 is JSONArray -> gson.fromJson<List<LappCourseItem>>(itemsObj.toString(), type) ?: return null
                 else -> return null
-            }
+            }.map { GsonSafeNormalizer.normalizeLappCourseItem(it) }
             if (list.isNotEmpty()) {
                 return Pair(ts, list)
             }
         } catch (_: Exception) {}
 
         try {
-            val list: List<LappCourseItem> = gson.fromJson(jsonStr, type) ?: emptyList()
+            val list: List<LappCourseItem> = (gson.fromJson<List<LappCourseItem>>(jsonStr, type) ?: emptyList())
+                .map { GsonSafeNormalizer.normalizeLappCourseItem(it) }
             if (list.isNotEmpty()) {
                 return Pair(fallbackTime, list)
             }
@@ -140,13 +144,16 @@ internal object LappScheduleCacheStore {
             val encFile = getFullEncryptedCacheFile(context, xn, xq)
             var localPair: Pair<Long, List<LappCourseItem>>? = null
             var locallyVerified = false
+            var isManualImport = key in manualImportedSchedules
             if (encFile.exists() && encFile.length() > 0L) {
                 try {
                     val jsonStr = ScheduleCacheCrypto.readAndDecrypt(context, encFile)
                     if (!jsonStr.isNullOrBlank()) {
                         localPair = tryParseFullScheduleJson(jsonStr, encFile.lastModified())
                         val metadata = JSONObject(jsonStr)
-                        locallyVerified = metadata.optBoolean("complete", false) &&
+                        isManualImport = metadata.optString("source") == "manual_csv"
+                        if (isManualImport) manualImportedSchedules.add(key)
+                        locallyVerified = (isManualImport || metadata.optBoolean("complete", false)) &&
                             metadata.optInt("expectedCount", -1) == localPair?.second?.size
                         if (locallyVerified) verifiedFullSchedules.add(key)
                     }
@@ -170,7 +177,7 @@ internal object LappScheduleCacheStore {
             val presetSize = presetPair?.second?.size ?: 0
             val localSize = localPair?.second?.size
 
-            if (presetPair != null && shouldSelfHealWithPreset(localSize, locallyVerified, presetSize)) {
+            if (presetPair != null && shouldSelfHealWithPreset(localSize, locallyVerified, presetSize, isManualImport)) {
                 Log.w(TAG, "Local cache is empty, incomplete or poisoned (localSize=$localSize vs presetSize=$presetSize, verified=$locallyVerified). Self-healing with built-in asset preset...")
                 val savedTime = saveFullSchoolSchedule(context, xn, xq, presetPair.second, verified = true)
                 val finalPair = Pair(savedTime, presetPair.second)
@@ -197,7 +204,13 @@ internal object LappScheduleCacheStore {
         }
     }
 
-    fun shouldSelfHealWithPreset(localSize: Int?, locallyVerified: Boolean, presetSize: Int): Boolean {
+    fun shouldSelfHealWithPreset(
+        localSize: Int?,
+        locallyVerified: Boolean,
+        presetSize: Int,
+        isManualImport: Boolean = false
+    ): Boolean {
+        if (isManualImport && localSize != null && localSize > 0) return false
         if (presetSize <= 0) return false
         if (localSize == null || localSize <= 0) return true
         if (localSize < (presetSize * 0.5)) return true
@@ -210,7 +223,14 @@ internal object LappScheduleCacheStore {
         return false
     }
 
-    fun saveFullSchoolSchedule(context: Context, xn: String, xq: String, list: List<LappCourseItem>, verified: Boolean = false): Long {
+    fun saveFullSchoolSchedule(
+        context: Context,
+        xn: String,
+        xq: String,
+        list: List<LappCourseItem>,
+        verified: Boolean = false,
+        manualImport: Boolean = false
+    ): Long {
         val now = System.currentTimeMillis()
         if (list.isEmpty()) {
             Log.w(TAG, "Refusing to overwrite full schedule cache for ${xn.trim()}_${xq.trim()} with empty list")
@@ -218,23 +238,49 @@ internal object LappScheduleCacheStore {
         }
         val key = fullScheduleKey(xn, xq)
         fullScheduleMemoryCache[key] = Pair(now, list)
-        val isTrulyVerified = verified || list.size >= 5000
+        val isTrulyVerified = manualImport || verified || list.size >= 5000
         if (isTrulyVerified) verifiedFullSchedules.add(key) else verifiedFullSchedules.remove(key)
+        if (manualImport) {
+            manualImportedSchedules.add(key)
+            failedFullSyncAt.remove(key)
+        } else {
+            manualImportedSchedules.remove(key)
+        }
+        invalidateSingleQueryCaches(context, xn, xq)
         try {
             val encFile = getFullEncryptedCacheFile(context, xn, xq)
             val root = JSONObject().apply {
                 put("time", now)
                 put("complete", isTrulyVerified)
                 put("expectedCount", list.size)
+                if (manualImport) put("source", "manual_csv")
                 put("items", gson.toJson(list))
             }
             ScheduleCacheCrypto.encryptAndWrite(context, encFile, root.toString())
-            Log.i(TAG, "Saved encrypted full schedule cache to ${encFile.absolutePath} (${list.size} courses)")
+            Log.i(TAG, "Saved encrypted full schedule cache to ${encFile.absolutePath} (${list.size} courses, manualImport=$manualImport)")
             val legacyFile = getLegacyCacheFile(context, xn, xq)
             if (legacyFile.exists()) legacyFile.delete()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write encrypted full schedule cache for $key", e)
         }
         return now
+    }
+
+    private fun invalidateSingleQueryCaches(context: Context, xn: String, xq: String) {
+        val prefix = "sched_${xn.trim()}_${xq.trim()}_"
+        memoryScheduleCache.keys.removeIf { it.startsWith(prefix) }
+        try {
+            val prefs = context.getSharedPreferences(PREF_LAPP_CACHE, Context.MODE_PRIVATE)
+            val keysToRemove = prefs.all.keys.filter {
+                it.startsWith("data_$prefix") || it.startsWith("time_$prefix")
+            }
+            if (keysToRemove.isNotEmpty()) {
+                val editor = prefs.edit()
+                for (k in keysToRemove) editor.remove(k)
+                editor.apply()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to invalidate single-query Lapp cache for $prefix", e)
+        }
     }
 }

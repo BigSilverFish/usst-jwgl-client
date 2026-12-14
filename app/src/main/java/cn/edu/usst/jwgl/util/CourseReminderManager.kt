@@ -161,10 +161,13 @@ object CourseReminderManager {
         // Step 1: Cancel previous reminders in window
         cancelAllReminders(context)
 
-        // Step 2: Load active timetable & time details
+        // Step 2: Load all timetables and resolve per-day ongoing semester (decoupled from UI default table)
         val db = cn.edu.usst.jwgl.data.wakeup.AppDatabase.getDatabase(context, currentStudentId)
-        val activeTable = db.tableDao.getDefaultTable()
-        val times = db.timeDetailDao.getTimeDetails(activeTable.timeTable)
+        val allTables = db.tableDao.getAllTables()
+        if (allTables.isEmpty()) return
+
+        val coursesByTableId = mutableMapOf<Int, List<cn.edu.usst.jwgl.data.wakeup.CourseBean>>()
+        val timesByTimeTableId = mutableMapOf<Int, List<cn.edu.usst.jwgl.data.wakeup.TimeDetailBean>>()
         val advanceMins = getCourseReminderAdvanceMinutes(context)
         val powerfulMode = isPowerfulReminderEnabled(context)
         val now = System.currentTimeMillis()
@@ -175,7 +178,6 @@ object CourseReminderManager {
             true
         }
 
-        val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
         val sdfDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
         var scheduledCount = 0
 
@@ -184,11 +186,17 @@ object CourseReminderManager {
             val dayCal = Calendar.getInstance().apply {
                 add(Calendar.DAY_OF_YEAR, dayOffset)
             }
-            val dateStr = sdfDate.format(dayCal.time)
-            val targetWeek = cn.edu.usst.jwgl.data.wakeup.CourseUtils.countWeek(activeTable.startDate, dayCal)
+            val ongoingTarget = cn.edu.usst.jwgl.data.wakeup.CourseUtils.findOngoingTableForDate(allTables, dayCal)
+                ?: continue
+            val activeTable = ongoingTarget.table
+            val targetWeek = ongoingTarget.week
 
-            if (targetWeek !in 1..activeTable.maxWeek) {
-                continue
+            val dateStr = sdfDate.format(dayCal.time)
+            val allCourses = coursesByTableId.getOrPut(activeTable.id) {
+                db.courseBaseDao.getCourseOfTable(activeTable.id)
+            }
+            val times = timesByTimeTableId.getOrPut(activeTable.timeTable) {
+                db.timeDetailDao.getTimeDetails(activeTable.timeTable)
             }
 
             val dayOfWeek = dayCal.get(Calendar.DAY_OF_WEEK)
@@ -298,6 +306,10 @@ object CourseReminderManager {
                             }
                         }
                         scheduledCount++
+                        Log.d(
+                            TAG,
+                            "Scheduled reminder: [${activeTable.tableName} W$targetWeek] ${course.courseName} ($dateStr ${String.format("%02d:%02d", hour, minute)}, req=$requestCode)"
+                        )
                     } catch (e: Throwable) {
                         Log.e(TAG, "Failed to schedule alarm for ${course.courseName}: ${e.message}")
                     }

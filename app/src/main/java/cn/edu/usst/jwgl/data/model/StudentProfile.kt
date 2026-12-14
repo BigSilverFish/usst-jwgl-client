@@ -16,4 +16,13 @@ data class StudentProfile(
     val educationLevel: String = "本科",
     val studentCategory: String = "",
     val phone: String = ""
-) : Serializable
+) : Serializable {
+
+    fun extractMajorCode(): String {
+        val match = Regex("""[（(](\d{4,6})[)）]""").find(major.trim())
+        return match?.groupValues?.get(1)?.trim().orEmpty()
+    }
+
+    fun cleanMajorName(): String =
+        major.trim().replace(Regex("""[（(]\d{4,6}[)）]\s*$"""), "").trim()
+}

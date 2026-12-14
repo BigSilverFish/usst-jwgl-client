@@ -1,5 +1,6 @@
 package cn.edu.usst.jwgl.data.model
 
+import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import java.io.Serializable
 
 data class LappCourseItem(
@@ -32,25 +33,36 @@ data class LappCourseItem(
     val weekList: List<Int>
         get() {
             val z = zc
-            if (!z.isNullOrEmpty()) {
+            if (z.isNotBlank()) {
                 val parsed = mutableListOf<Int>()
-                for (part in z.split(",")) {
+                val isShortTerm = z.contains("短") || z.contains("夏季")
+                for (part in z.split(",", "，", ";", "；")) {
                     val trimmed = part.trim()
-                    if (trimmed.contains("-")) {
-                        val rangeParts = trimmed.split("-")
-                        val start = rangeParts.getOrNull(0)?.trim()?.toIntOrNull()
-                        val end = rangeParts.getOrNull(1)?.trim()?.toIntOrNull()
+                    if (trimmed.isEmpty()) continue
+                    val isOdd = trimmed.contains("单")
+                    val isEven = trimmed.contains("双")
+                    val rangeMatch = Regex("""(\d{1,2})\s*[-~至]\s*(\d{1,2})""").find(trimmed)
+                    if (rangeMatch != null) {
+                        val start = rangeMatch.groupValues[1].toIntOrNull()
+                        val end = rangeMatch.groupValues[2].toIntOrNull()
                         if (start != null && end != null && end >= start) {
                             for (w in start..end) {
-                                if (w in 1..30) parsed.add(w)
+                                if (isOdd && w % 2 == 0) continue
+                                if (isEven && w % 2 != 0) continue
+                                val mapped = if (isShortTerm && w in 1..6) 18 + w else w
+                                if (mapped in 1..30) parsed.add(mapped)
                             }
                         }
                     } else {
-                        val w = trimmed.toIntOrNull()
-                        if (w != null && w in 1..30) parsed.add(w)
+                        Regex("""\d{1,2}""").findAll(trimmed).forEach { m ->
+                            val raw = m.value.toIntOrNull() ?: return@forEach
+                            val mapped = if (isShortTerm && raw in 1..6) 18 + raw else raw
+                            if (mapped in 1..30) parsed.add(mapped)
+                        }
                     }
                 }
                 if (parsed.isNotEmpty()) return parsed.distinct()
+                if (isShortTerm) return listOf(19, 20)
             }
             if (qsz in 1..30 && jsz >= qsz) {
                 return (qsz..jsz).toList()
@@ -77,12 +89,11 @@ data class LappCourseItem(
             "第" + jc + "节"
         }
 
+    val isLegacy12NodeSemester: Boolean
+        get() = CourseUtils.isLegacy12NodeSemester(xn, xq, bjmc.ifBlank { bjdm })
+
     val formattedTime: String
-        get() {
-            val start = if (classTimeBegin.length >= 5) classTimeBegin.substring(0, 5) else classTimeBegin
-            val end = if (classTimeEnd.length >= 5) classTimeEnd.substring(0, 5) else classTimeEnd
-            return if (start.isNotEmpty() && end.isNotEmpty()) start + "-" + end else ""
-        }
+        get() = CourseTimeSlot.formatSlotTime(jc, jccd, classTimeBegin, classTimeEnd, isLegacy12NodeSemester)
 
     val formattedWeeks: String
         get() {

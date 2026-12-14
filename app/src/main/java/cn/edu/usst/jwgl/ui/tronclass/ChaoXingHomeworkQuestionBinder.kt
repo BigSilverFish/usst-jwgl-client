@@ -23,7 +23,13 @@ import cn.edu.usst.jwgl.databinding.ItemTronclassOptionCardBinding
  * 超星作业/测验题目列表动态渲染绑定器
  */
 internal object ChaoXingHomeworkQuestionBinder {
-    fun renderChaoXingQuestions(fragment: Fragment, b: ActivityTronclassHomeworkBinding, questions: List<ChaoXingQuestionItem>, onCreateAttachmentView: (ChaoXingCourseAttachment) -> View) {
+    fun renderChaoXingQuestions(
+        fragment: Fragment,
+        b: ActivityTronclassHomeworkBinding,
+        questions: List<ChaoXingQuestionItem>,
+        onCreateAttachmentView: (ChaoXingCourseAttachment) -> View,
+        onAiHelpClick: ((ChaoXingQuestionItem) -> Unit)? = null
+    ) {
         val context = fragment.context ?: return
         val density = fragment.resources.displayMetrics.density
 
@@ -125,6 +131,35 @@ internal object ChaoXingHomeworkQuestionBinder {
                     setTextColor(primaryColor)
                 }
                 headerLayout.addView(pointTv)
+            }
+
+            if (onAiHelpClick != null) {
+                val chipTextColor = ContextCompat.getColor(context, R.color.on_primary_container)
+                val sparkleDrawable = ContextCompat.getDrawable(context, R.drawable.ic_ai_sparkle)?.mutate()?.apply {
+                    val iconSize = (13 * density).toInt()
+                    setBounds(0, 0, iconSize, iconSize)
+                    setTint(chipTextColor)
+                }
+                val aiChip = TextView(context).apply {
+                    text = "AI"
+                    textSize = 11f
+                    gravity = Gravity.CENTER_VERTICAL
+                    compoundDrawablePadding = (3 * density).toInt()
+                    setCompoundDrawablesRelative(sparkleDrawable, null, null, null)
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(chipTextColor)
+                    setBackgroundResource(R.drawable.bg_badge_rounded)
+                    backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.primary_container))
+                    setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginStart = (8 * density).toInt()
+                    }
+                    setOnClickListener { onAiHelpClick(q) }
+                }
+                headerLayout.addView(aiChip)
             }
             qRoot.addView(headerLayout)
 

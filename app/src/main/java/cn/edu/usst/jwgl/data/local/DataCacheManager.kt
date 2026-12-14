@@ -203,8 +203,7 @@ class DataCacheManager(private val context: Context) {
             studentId
         } else {
             try {
-                context.getSharedPreferences("usst_jwgl_auth_prefs", Context.MODE_PRIVATE)
-                    .getString("pref_student_id", "") ?: ""
+                AuthPreferences.currentStudentId(context)
             } catch (_: Exception) {
                 ""
             }
@@ -301,22 +300,6 @@ class DataCacheManager(private val context: Context) {
         if (prefs !== securePrefs && prefs.contains(keyJson)) {
             prefs.edit().remove(keyJson).remove(keyTime).apply()
         }
-
-        // 保存轻量非敏感档案概要，供冷启动首帧渲染使用
-        try {
-            val accId = if (targetSid.isNotBlank()) targetSid else AuthPreferences.currentStudentId(context)
-            if (accId.isNotBlank()) {
-                prefs.edit()
-                    .putString("fast_profile_sid", accId)
-                    .putString("fast_profile_name", profile.name)
-                    .putString("fast_profile_college", profile.college)
-                    .putString("fast_profile_major", profile.major)
-                    .putString("fast_profile_class", profile.className)
-                    .apply()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to save fast profile hint", e)
-        }
     }
 
     fun clearProfile(studentId: String? = null) {
@@ -334,28 +317,7 @@ class DataCacheManager(private val context: Context) {
      * 完整加密档案由调用方在后台线程异步水合。
      */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? {
-        return try {
-            val savedSid = prefs.getString("fast_profile_sid", "") ?: ""
-            val targetSid = if (!studentId.isNullOrBlank()) studentId else savedSid
-            if (targetSid.isBlank() || (savedSid.isNotBlank() && savedSid != targetSid)) return null
-            val name = prefs.getString("fast_profile_name", "") ?: ""
-            val college = prefs.getString("fast_profile_college", "") ?: ""
-            val major = prefs.getString("fast_profile_major", "") ?: ""
-            val className = prefs.getString("fast_profile_class", "") ?: ""
-            if (name.isBlank() && college.isBlank() && major.isBlank()) {
-                return null
-            }
-            StudentProfile(
-                studentId = targetSid,
-                name = name,
-                college = college,
-                major = major,
-                className = className
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to read fast profile hint", e)
-            null
-        }
+        return null
     }
 
     fun getProfile(studentId: String? = null): StudentProfile? {
@@ -381,6 +343,7 @@ class DataCacheManager(private val context: Context) {
             if (!json.isNullOrEmpty()) {
                 try {
                     val legacyProfile = gson.fromJson(json, StudentProfile::class.java)
+                        ?.let { GsonSafeNormalizer.normalizeProfile(it) }
                     val targetSid = if (!studentId.isNullOrBlank()) studentId else AuthPreferences(context).getStudentId()
                     // 仅当旧档案学号与目标学号匹配或无学号时予以继承
                     if (legacyProfile != null && (targetSid.isBlank() || legacyProfile.studentId.isBlank() || legacyProfile.studentId == targetSid)) {
@@ -399,6 +362,7 @@ class DataCacheManager(private val context: Context) {
         if (json.isNullOrEmpty()) return null
         return try {
             gson.fromJson(json, StudentProfile::class.java)
+                ?.let { GsonSafeNormalizer.normalizeProfile(it) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse cached StudentProfile", e)
             null
@@ -438,6 +402,7 @@ class DataCacheManager(private val context: Context) {
         val json = prefs.getString(keyJson, null) ?: return null
         return try {
             gson.fromJson(json, TimetableData::class.java)
+                ?.let { GsonSafeNormalizer.normalizeTimetable(it) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse cached TimetableData for key $keyJson", e)
             null
@@ -461,6 +426,7 @@ class DataCacheManager(private val context: Context) {
             if (k.startsWith(targetPrefix) && v is String) {
                 try {
                     val data = gson.fromJson(v, TimetableData::class.java)
+                        ?.let { GsonSafeNormalizer.normalizeTimetable(it) }
                     if (data != null) list.add(data)
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to parse cached TimetableData for key $k", e)
@@ -613,6 +579,7 @@ class DataCacheManager(private val context: Context) {
         readFastEncryptedBundle(fastFile)?.let { (ts, fastJson) ->
             try {
                 val progress = gson.fromJson(fastJson, AcademicProgress::class.java)
+                    ?.let { GsonSafeNormalizer.normalizeAcademicProgress(it) }
                 if (progress != null) {
                     memAcademicProgress[prefix] = progress
                     if (ts > 0L) {
@@ -629,7 +596,9 @@ class DataCacheManager(private val context: Context) {
         val json = securePrefs.getString(keyJson, null) ?: prefs.getString(keyJson, null)
         if (json.isNullOrEmpty()) return null
         return try {
-            gson.fromJson(json, AcademicProgress::class.java)?.also { progress ->
+            gson.fromJson(json, AcademicProgress::class.java)
+                ?.let { GsonSafeNormalizer.normalizeAcademicProgress(it) }
+                ?.also { progress ->
                 memAcademicProgress[prefix] = progress
                 val ts = progress.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 memAcademicUpdateTime[prefix] = ts

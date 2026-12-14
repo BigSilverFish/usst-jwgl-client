@@ -342,7 +342,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     /**
-     * 获取或生成本机专属的畅课设备标识 (deviceId)
+     * 获取或生成当前账号专属的设备机器码 (deviceId)。
      */
     fun getDeviceId(studentId: String? = null): String {
         val prefix = getAccountPrefix(studentId)

@@ -12,7 +12,9 @@ data class AppConfig(
     @SerializedName("adjustments")
     val adjustments: List<ScheduleAdjustment> = emptyList(),
     @SerializedName("announcement")
-    val announcement: AnnouncementInfo? = null
+    val announcement: AnnouncementInfo? = null,
+    @SerializedName("selection_windows")
+    val selectionWindows: List<SelectionWindowConfig>? = emptyList()
 )
 
 data class SemesterConfigItem(
@@ -119,4 +121,20 @@ data class AnnouncementInfo(
     val content: String = "",
     @SerializedName("show_dialog")
     val showDialog: Boolean = false
+)
+
+/**
+ * 选课轮次与分年级开选时间配置（可选提示字段：优先按 grade_start_times 匹配当前学生入学年份）
+ */
+data class SelectionWindowConfig(
+    @SerializedName("semester_id")
+    val semesterId: String = "",
+    @SerializedName("round_name")
+    val roundName: String = "",
+    @SerializedName("start_time")
+    val startTime: String = "",
+    @SerializedName("end_time")
+    val endTime: String = "",
+    @SerializedName("grade_start_times")
+    val gradeStartTimes: Map<String, String> = emptyMap()
 )

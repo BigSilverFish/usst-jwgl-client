@@ -11,7 +11,9 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
+import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.ChaoXingActiveItem
 import cn.edu.usst.jwgl.data.model.LearningPlatform
 import cn.edu.usst.jwgl.data.model.UnifiedActiveRollcall
@@ -31,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 畅课与超星双平台课堂签到交互协调器（扫码/雷达/数字）
+ * 畅课与超星双平台课堂签到交互协调器（扫码/雷达/数字签到弹窗）
  */
 internal class TronClassRollcallUiCoordinator(
     private val fragment: TronClassFragment
@@ -158,7 +160,7 @@ internal class TronClassRollcallUiCoordinator(
 
         val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
         if (signTypeName == "二维码签到") {
-            startChaoXingQrScan(course, activeItem)
+            openChaoXingQrCamera(course.courseId, course.classId, activeItem.id, course.courseName)
         } else {
             openChaoXingWebSign(course, activeItem)
         }
@@ -265,7 +267,7 @@ internal class TronClassRollcallUiCoordinator(
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val effectiveEnc = enc
+            val effectiveEnc = if (signType == "口令签到") enc else (enc ?: signDetail?.signCode)
             val effectiveSignCode = signCodeOverride ?: if (signType == "二维码签到") null else effectiveEnc
             val res = chaoXingClient.submitSign(
                 courseId = course.courseId,
@@ -447,6 +449,15 @@ internal class TronClassRollcallUiCoordinator(
                 performChaoXingSign(active.rawChaoXingSign.first, active.rawChaoXingSign.second)
                 return
             } else if (active.rawTronClassRollcall != null) {
+                val ctx = context
+                val sid = ctx?.let { AuthPreferences.currentStudentId(it) }.orEmpty()
+                val localState = if (ctx != null && sid.isNotBlank()) {
+                    cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx).state(sid, active.effectiveId)
+                } else null
+                if (localState == "unknown") {
+                    fragment.verifyUnverifiedRollcallNow(active)
+                    return
+                }
                 dispatchRollcallByType(active.rawTronClassRollcall)
                 return
             }
@@ -553,7 +564,7 @@ internal class TronClassRollcallUiCoordinator(
         when (rollcall.getNormalizedType()) {
             "radar" -> showTronClassRadarRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
             "number" -> showTronClassNumberRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
-            "qr_code" -> startCameraQrRollcall(rollcall.getEffectiveId(), rollcall.courseName)
+            "qr_code" -> startTronClassQrScan()
             else -> showManualRollcallGuideDialog(rollcall.getEffectiveId(), rollcall.courseName)
         }
     }
@@ -627,22 +638,18 @@ internal class TronClassRollcallUiCoordinator(
         dialog.show(fragment.parentFragmentManager, "NumberRollcallBottomSheet")
     }
 
-    fun startCameraQrRollcall(
+    private fun openChaoXingQrCamera(
+        chaoXingCourseId: String,
+        chaoXingClassId: String,
         rollcallId: Long,
-        courseName: String? = null,
-        chaoXingCourseId: String? = null,
-        chaoXingClassId: String? = null
+        courseName: String?
     ) {
-        if (!chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()) {
-            pendingChaoXingQrCourseId = chaoXingCourseId
-            pendingChaoXingQrClassId = chaoXingClassId
-            pendingChaoXingQrActiveId = rollcallId
-            pendingChaoXingQrCourseName = courseName
-            val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
-            tronClassMlKitScannerLauncher.launch(intent)
-        } else {
-            startTronClassQrScan()
-        }
+        pendingChaoXingQrCourseId = chaoXingCourseId
+        pendingChaoXingQrClassId = chaoXingClassId
+        pendingChaoXingQrActiveId = rollcallId
+        pendingChaoXingQrCourseName = courseName
+        val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
+        tronClassMlKitScannerLauncher.launch(intent)
     }
 
 }

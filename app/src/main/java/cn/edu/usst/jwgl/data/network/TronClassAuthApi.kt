@@ -449,7 +449,7 @@ internal class TronClassAuthApi(
             }
         }
 
-        // 尝试使用当前登录账号保存的加密密码进行全自动静默登录
+        // 尝试使用本地保存的密码进行静默登录
         val authPrefs = AuthPreferences(context)
         val pwd = if (authPrefs.getStudentId() == studentId) authPrefs.getPassword() else ""
         if (pwd.isNotBlank()) {
@@ -466,8 +466,4 @@ internal class TronClassAuthApi(
 
         Result.failure(Exception("账号未保存有效畅课凭据且未保存密码"))
     }
-
-    /**
-     * 9.5 一键为所有已保存账号提交【数字口令】签到
-     */
 }

@@ -32,19 +32,11 @@ data class CourseTimeSlot(
     val formattedSections: String
         get() = if (jccd > 1) "第${jc}-${jc + jccd - 1}节" else "第${jc}节"
 
+    val isLegacy12Node: Boolean
+        get() = rawItem.isLegacy12NodeSemester
+
     val formattedTime: String
-        get() {
-            var start = if (classTimeBegin.length >= 5) classTimeBegin.substring(0, 5) else classTimeBegin
-            var end = if (classTimeEnd.length >= 5) classTimeEnd.substring(0, 5) else classTimeEnd
-            if (start.isBlank()) {
-                start = getStandardStartTime(jc)
-            }
-            if (end.isBlank()) {
-                val endSec = if (jccd > 1) jc + jccd - 1 else jc
-                end = getStandardEndTime(endSec)
-            }
-            return if (start.isNotEmpty() && end.isNotEmpty()) "$start-$end" else ""
-        }
+        get() = formatSlotTime(jc, jccd, classTimeBegin, classTimeEnd, isLegacy12Node)
 
     val formattedWeeks: String
         get() {
@@ -85,8 +77,56 @@ data class CourseTimeSlot(
             11 to "18:40", 12 to "19:25", 13 to "20:10"
         )
 
-        fun getStandardStartTime(section: Int): String = standardSectionStartTimes[section] ?: ""
-        fun getStandardEndTime(section: Int): String = standardSectionEndTimes[section] ?: ""
+        private val legacySectionStartTimes = mapOf(
+            1 to "08:00", 2 to "08:50", 3 to "09:55", 4 to "10:45", 5 to "11:35",
+            6 to "13:15", 7 to "14:05", 8 to "15:05", 9 to "15:55",
+            10 to "18:00", 11 to "18:50", 12 to "19:40"
+        )
+        private val legacySectionEndTimes = mapOf(
+            1 to "08:45", 2 to "09:35", 3 to "10:40", 4 to "11:30", 5 to "12:20",
+            6 to "14:00", 7 to "14:50", 8 to "15:50", 9 to "16:40",
+            10 to "18:45", 11 to "19:35", 12 to "20:25"
+        )
+
+        private val timePrefixRegex = Regex("""^(\d{1,2}:\d{2})""")
+
+        fun getStandardStartTime(section: Int, isLegacy12Node: Boolean = false): String =
+            (if (isLegacy12Node) legacySectionStartTimes else standardSectionStartTimes)[section] ?: ""
+
+        fun getStandardEndTime(section: Int, isLegacy12Node: Boolean = false): String =
+            (if (isLegacy12Node) legacySectionEndTimes else standardSectionEndTimes)[section] ?: ""
+
+        fun normalizeTimeHHmm(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return ""
+            val match = timePrefixRegex.find(trimmed) ?: return ""
+            val hhmm = match.groupValues[1]
+            val colonIdx = hhmm.indexOf(':')
+            return if (colonIdx == 1) "0$hhmm" else hhmm
+        }
+
+        fun formatSlotTime(
+            jc: Int,
+            jccd: Int,
+            classTimeBegin: String?,
+            classTimeEnd: String?,
+            isLegacy12Node: Boolean
+        ): String {
+            val endSec = if (jccd > 1) jc + jccd - 1 else jc
+            val cleanedBegin = normalizeTimeHHmm(classTimeBegin)
+            val cleanedEnd = normalizeTimeHHmm(classTimeEnd)
+            val start = if (isLegacy12Node) {
+                getStandardStartTime(jc, isLegacy12Node = true).ifEmpty { cleanedBegin }
+            } else {
+                cleanedBegin.ifEmpty { getStandardStartTime(jc, isLegacy12Node = false) }
+            }
+            val end = if (isLegacy12Node) {
+                getStandardEndTime(endSec, isLegacy12Node = true).ifEmpty { cleanedEnd }
+            } else {
+                cleanedEnd.ifEmpty { getStandardEndTime(endSec, isLegacy12Node = false) }
+            }
+            return if (start.isNotEmpty() && end.isNotEmpty()) "$start-$end" else ""
+        }
     }
 }
 
@@ -114,10 +154,12 @@ data class MergedSchoolCourse(
      * 区分本研课程：
      * 本科课程班级号格式：(xxxx-xxxx-x)-xxxxxxxx-xx，例如 (2026-2027-1)-22000210-10
      * 研究生课程班级号格式：xxxxxxxx-xxxxx-xxx班，例如 32000010-26271-军工路01班、12000449-26271-营口路1班
+     * 显式含“重修”的班级不按研究生课程处理。
      */
     val isGraduate: Boolean
         get() {
             val text = if (bjmc.isNotBlank()) bjmc else bjdm
+            if (text.contains("重修") || kcmc.contains("重修")) return false
             // 研究生课程典型特征：形如 xxxxxxxx-xxxxx-xxx班，或包含"-26271-"且以"班"结尾
             val graduateRegex = Regex("""^\d{6,10}-\d{4,6}-.+班$""")
             return graduateRegex.matches(text.trim()) || text.contains("-26271-") || (text.endsWith("班") && !text.startsWith("("))
@@ -126,6 +168,7 @@ data class MergedSchoolCourse(
     val isUndergraduate: Boolean
         get() {
             val text = if (bjmc.isNotBlank()) bjmc else bjdm
+            if (text.contains("重修") || kcmc.contains("重修")) return true
             // 本科课程典型特征：形如 (xxxx-xxxx-x)-xxxxxxxx-xx
             val undergraduateRegex = Regex("""^\(\d{4}-\d{4}-\d\)-\d{6,10}-\d{2}$""")
             return undergraduateRegex.matches(text.trim()) || text.startsWith("(") || (!isGraduate && text.isNotBlank())
@@ -252,8 +295,10 @@ data class MergedSchoolCourse(
                         if (next.jc == currentEndSection) {
                             // 节次恰好紧密相连 (例如 current 为第3节，next 为第4节；或 current 为第3-4节，next 为第5节)
                             val mergedJccd = current.jccd + next.jccd
-                            val beginTime = current.classTimeBegin.ifBlank { next.classTimeBegin }
-                            val endTime = next.classTimeEnd.ifBlank { current.classTimeEnd }
+                            val beginTime = CourseTimeSlot.normalizeTimeHHmm(current.classTimeBegin)
+                                .ifBlank { CourseTimeSlot.normalizeTimeHHmm(next.classTimeBegin) }
+                            val endTime = CourseTimeSlot.normalizeTimeHHmm(next.classTimeEnd)
+                                .ifBlank { CourseTimeSlot.normalizeTimeHHmm(current.classTimeEnd) }
                             current = current.copy(
                                 jccd = mergedJccd,
                                 classTimeBegin = beginTime,
@@ -268,7 +313,8 @@ data class MergedSchoolCourse(
                             // 部分重叠节次
                             val maxEnd = maxOf(currentEndSection, next.jc + next.jccd)
                             val mergedJccd = maxEnd - current.jc
-                            val endTime = if (next.classTimeEnd.isNotBlank()) next.classTimeEnd else current.classTimeEnd
+                            val endTime = CourseTimeSlot.normalizeTimeHHmm(next.classTimeEnd)
+                                .ifBlank { CourseTimeSlot.normalizeTimeHHmm(current.classTimeEnd) }
                             current = current.copy(
                                 jccd = mergedJccd,
                                 classTimeEnd = endTime

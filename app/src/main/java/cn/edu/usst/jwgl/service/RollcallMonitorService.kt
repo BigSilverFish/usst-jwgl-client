@@ -21,6 +21,7 @@ import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.network.RollcallPollingSource
 import cn.edu.usst.jwgl.data.network.TronClassClient
+import cn.edu.usst.jwgl.util.RollcallAlertStage
 import cn.edu.usst.jwgl.util.RollcallNotificationHelper
 import cn.edu.usst.jwgl.util.RollcallOverlayAlert
 import cn.edu.usst.jwgl.util.RollcallScheduleHelper
@@ -324,7 +325,7 @@ class RollcallMonitorService : Service() {
             val normType = rollcall.getNormalizedType()
             val cName = rollcall.courseName ?: session.courseName
 
-            // 仅提醒模式：立即标记已处理并通知用户手动签到
+            // 标记已处理并通知用户手动签到
             prefs.markRollcallHandled(rollcallId)
             Log.i(TAG, "Notifying user for manual rollcall: id=$rollcallId, type=$normType")
             when (normType) {
@@ -342,7 +343,7 @@ class RollcallMonitorService : Service() {
                         courseName = cName,
                         building = null,
                         success = false,
-                        message = "已检测到课堂雷达签到，点击使用本机定位签到",
+                        message = "已检测到课堂雷达签到，点击手动选择点位签到",
                         classroom = room,
                         latitude = rollcall.latitude,
                         longitude = rollcall.longitude,

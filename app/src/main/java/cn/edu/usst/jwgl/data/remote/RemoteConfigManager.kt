@@ -209,6 +209,9 @@ object RemoteConfigManager {
 
     fun getSemesters(): List<cn.edu.usst.jwgl.data.model.SemesterConfigItem> = cachedConfig.semesters
 
+    fun getSelectionWindows(): List<cn.edu.usst.jwgl.data.model.SelectionWindowConfig> =
+        cn.edu.usst.jwgl.data.local.GsonSafeNormalizer.normalizeSelectionWindows(cachedConfig.selectionWindows)
+
     /**
      * Resolves the accurate startDate for a given TimetableData using cached remote semesters,
      * falling back to academic-year estimation so past semesters never inherit current semester's startDate.

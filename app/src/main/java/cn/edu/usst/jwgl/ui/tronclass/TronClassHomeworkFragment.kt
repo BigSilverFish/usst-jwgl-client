@@ -57,6 +57,8 @@ import cn.edu.usst.jwgl.databinding.ActivityTronclassHomeworkBinding
 import cn.edu.usst.jwgl.databinding.ItemTronclassAttachmentBinding
 import cn.edu.usst.jwgl.databinding.ItemTronclassOptionCardBinding
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.ai.AiQuestionTutorActivity
+import cn.edu.usst.jwgl.ui.ai.QuestionPromptBuilder
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 import eightbitlab.com.blurview.RenderEffectBlur
 import kotlinx.coroutines.async
@@ -698,9 +700,18 @@ class TronClassHomeworkFragment : Fragment() {
         val descHtml = act?.data?.description ?: "教师未提供文字说明"
         val cleanedDesc = TronClassHtmlHelper.cleanHtmlForDarkTheme(descHtml)
         val descSpanned = HtmlCompat.fromHtml(cleanedDesc, HtmlCompat.FROM_HTML_MODE_LEGACY)
-        binding.tvRequirementDesc.text = if (descSpanned.isNotBlank()) descSpanned.trim() else "教师未提供文字说明"
+        val descDisplay = if (descSpanned.isNotBlank()) descSpanned.trim().toString() else "教师未提供文字说明"
+        binding.tvRequirementDesc.text = descDisplay
 
         val imageUrls = TronClassHtmlHelper.extractImageUrls(descHtml)
+        val teacherUploads = act?.uploads ?: emptyList()
+        val aiAttachments = QuestionPromptBuilder.fromTronClassUploads(teacherUploads)
+        bindHomeworkRequirementAiButton(
+            homeworkId = "tc_$activityId",
+            requirementText = descDisplay,
+            imageUrls = imageUrls,
+            attachments = aiAttachments
+        )
         binding.llRequirementImages.removeAllViews()
         if (imageUrls.isNotEmpty()) {
             binding.llRequirementImages.visibility = View.VISIBLE
@@ -712,7 +723,6 @@ class TronClassHomeworkFragment : Fragment() {
             binding.llRequirementImages.visibility = View.GONE
         }
 
-        val teacherUploads = act?.uploads ?: emptyList()
         binding.llTeacherAttachments.removeAllViews()
         if (teacherUploads.isNotEmpty()) {
             binding.tvTeacherAttachmentsHeader.visibility = View.VISIBLE
@@ -976,27 +986,35 @@ class TronClassHomeworkFragment : Fragment() {
                 q.cleanMyAnswer.isNotBlank()
         }
 
+        val imageUrls = TronClassHtmlHelper.extractImageUrls(cleanedRawHtml)
         if (effectiveQuestions.isNotEmpty()) {
+            binding.btnHomeworkAiHelp.visibility = View.GONE
             renderChaoXingQuestions(effectiveQuestions)
         } else {
             binding.llChaoXingQuestions.visibility = View.GONE
             binding.tvRequirementDesc.visibility = View.VISIBLE
-            if (cleanedRawHtml.isNotBlank()) {
+            val descText = if (cleanedRawHtml.isNotBlank()) {
                 val cleanedDesc = TronClassHtmlHelper.cleanHtmlForDarkTheme(cleanedRawHtml)
                 val descSpanned = HtmlCompat.fromHtml(cleanedDesc, HtmlCompat.FROM_HTML_MODE_LEGACY)
                 val cleanFallback = if (TronClassHtmlHelper.isChaoXingNoiseText(detail.cleanContent)) "" else detail.cleanContent.orEmpty()
-                binding.tvRequirementDesc.text = when {
-                    descSpanned.isNotBlank() -> descSpanned.trim()
+                when {
+                    descSpanned.isNotBlank() -> descSpanned.trim().toString()
                     cleanFallback.isNotBlank() -> cleanFallback
                     else -> "教师未提供文字说明"
                 }
             } else {
-                binding.tvRequirementDesc.text = "教师未提供文字说明"
+                "教师未提供文字说明"
             }
+            binding.tvRequirementDesc.text = descText
+            bindHomeworkRequirementAiButton(
+                homeworkId = "cx_${chaoXingWork?.workId ?: titleText.hashCode()}",
+                requirementText = descText,
+                imageUrls = imageUrls,
+                attachments = QuestionPromptBuilder.fromChaoXingAttachments(detail.teacherAttachments)
+            )
         }
 
         // Images in requirement
-        val imageUrls = TronClassHtmlHelper.extractImageUrls(cleanedRawHtml)
         binding.llRequirementImages.removeAllViews()
         if (imageUrls.isNotEmpty()) {
             binding.llRequirementImages.visibility = View.VISIBLE
@@ -1114,8 +1132,43 @@ class TronClassHomeworkFragment : Fragment() {
         )
     }
 
+    private fun bindHomeworkRequirementAiButton(
+        homeworkId: String,
+        requirementText: String,
+        imageUrls: List<String> = emptyList(),
+        attachments: List<cn.edu.usst.jwgl.ui.ai.AiAttachmentRef> = emptyList()
+    ) {
+        val cleaned = requirementText.trim()
+        if ((cleaned.isNotEmpty() && cleaned != "教师未提供文字说明") || imageUrls.isNotEmpty() || attachments.isNotEmpty()) {
+            binding.btnHomeworkAiHelp.visibility = View.VISIBLE
+            binding.btnHomeworkAiHelp.setOnClickListener {
+                val payload = QuestionPromptBuilder.fromHomeworkRequirement(
+                    courseName = courseNameText,
+                    homeworkId = homeworkId,
+                    homeworkTitle = titleText,
+                    requirementText = cleaned,
+                    imageUrls = imageUrls,
+                    attachments = attachments
+                )
+                AiQuestionTutorActivity.start(requireContext(), payload)
+            }
+        } else {
+            binding.btnHomeworkAiHelp.visibility = View.GONE
+            binding.btnHomeworkAiHelp.setOnClickListener(null)
+        }
+    }
+
     private fun renderChaoXingQuestions(questions: List<ChaoXingQuestionItem>) =
-        ChaoXingHomeworkQuestionBinder.renderChaoXingQuestions(this, binding, questions, ::createChaoXingAttachmentItemView)
+        ChaoXingHomeworkQuestionBinder.renderChaoXingQuestions(
+            fragment = this,
+            b = binding,
+            questions = questions,
+            onCreateAttachmentView = ::createChaoXingAttachmentItemView,
+            onAiHelpClick = { q ->
+                val payload = QuestionPromptBuilder.fromChaoXingQuestion(courseNameText, q)
+                AiQuestionTutorActivity.start(requireContext(), payload)
+            }
+        )
 
     private fun createChaoXingAttachmentItemView(attachment: ChaoXingCourseAttachment): View =
         attachmentViewHelper.createChaoXingAttachmentItemView(attachment)

@@ -67,6 +67,11 @@ internal object JwglTimetableParser {
             val classCode = item.optStr("jxbmc")
                 .ifEmpty { item.optStr("jxb") }
                 .ifEmpty { item.optStr("jxb_id") }
+            val jxbId = item.optStr("jxb_id")
+            val kchId = item.optStr("kch_id").ifEmpty { courseCode }
+            val kklxdm = item.optStr("kklxdm")
+            val campusId = item.optStr("xqh_id")
+            val campusName = item.optStr("xqmc")
 
             var examType = item.optStr("khfsmc").ifEmpty { item.optStr("khfs") }
             if (examType.isEmpty()) {
@@ -159,7 +164,12 @@ internal object JwglTimetableParser {
                         colorIndex = colorIdx,
                         courseCode = courseCode,
                         examType = examType,
-                        classCode = classCode
+                        classCode = classCode,
+                        jxbId = jxbId,
+                        kchId = kchId,
+                        kklxdm = kklxdm,
+                        campusId = campusId,
+                        campusName = campusName
                     )
                 )
             }
@@ -167,6 +177,7 @@ internal object JwglTimetableParser {
 
         val scheduledNames = courses.map { it.name.trim() }.toSet()
         val filteredUnscheduled = unscheduledCourses.filter { it.name.trim() !in scheduledNames }
+        val resolvedCampus = resolveDominantCampus(courses)
 
         return TimetableData(
             academicYear = xnm,
@@ -176,8 +187,18 @@ internal object JwglTimetableParser {
             className = className,
             courses = courses.distinct(),
             currentWeek = currentWeek,
-            unscheduledCourses = filteredUnscheduled
+            unscheduledCourses = filteredUnscheduled,
+            campusId = resolvedCampus.first,
+            campusName = resolvedCampus.second
         )
+    }
+
+    private fun resolveDominantCampus(courses: List<CourseItem>): Pair<String, String> {
+        val pairs = courses.mapNotNull { c ->
+            if (c.campusId.isNotBlank() || c.campusName.isNotBlank()) c.campusId to c.campusName else null
+        }
+        if (pairs.isEmpty()) return "" to ""
+        return pairs.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: pairs.first()
     }
 
     fun parseStandardTimetableJson(
@@ -218,6 +239,11 @@ internal object JwglTimetableParser {
             val courseType = item.optString("kcxz", "").trim()
             val courseCode = item.optString("kch", item.optString("kch_id", "")).trim()
             val classCode = item.optString("jxbmc", item.optString("jxb", "")).trim()
+            val jxbId = item.optString("jxb_id", "").trim()
+            val kchId = item.optString("kch_id", courseCode).trim()
+            val kklxdm = item.optString("kklxdm", "").trim()
+            val campusId = item.optString("xqh_id", "").trim()
+            val campusName = item.optString("xqmc", "").trim()
 
             var examType = item.optString("khfsmc", item.optString("khfs", "")).trim()
             if (examType.isEmpty()) {
@@ -278,7 +304,12 @@ internal object JwglTimetableParser {
                     colorIndex = colorIdx,
                     courseCode = courseCode,
                     examType = examType,
-                    classCode = classCode
+                    classCode = classCode,
+                    jxbId = jxbId,
+                    kchId = kchId,
+                    kklxdm = kklxdm,
+                    campusId = campusId,
+                    campusName = campusName
                 )
             )
         }
@@ -317,6 +348,9 @@ internal object JwglTimetableParser {
 
         val scheduledNames = courses.map { it.name.trim() }.toSet()
         val filteredUnscheduled = unscheduledCourses.filter { it.name.trim() !in scheduledNames }
+        val resolvedCampus = resolveDominantCampus(courses)
+        val gradeCode = xsxx?.optString("NJDM_ID", "")?.trim() ?: ""
+        val majorCode = xsxx?.optString("ZYH_ID", "")?.trim() ?: ""
 
         return TimetableData(
             academicYear = xnm,
@@ -326,7 +360,11 @@ internal object JwglTimetableParser {
             className = className,
             courses = courses,
             currentWeek = currentWeek,
-            unscheduledCourses = filteredUnscheduled
+            unscheduledCourses = filteredUnscheduled,
+            campusId = resolvedCampus.first,
+            campusName = resolvedCampus.second,
+            gradeCode = gradeCode,
+            majorCode = majorCode
         )
     }
 

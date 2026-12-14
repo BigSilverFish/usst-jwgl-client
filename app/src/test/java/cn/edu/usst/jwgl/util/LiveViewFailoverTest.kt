@@ -5,6 +5,7 @@ import cn.edu.usst.jwgl.data.model.LiveCameraConstant
 import cn.edu.usst.jwgl.data.model.LiveDeviceViewDto
 import cn.edu.usst.jwgl.data.network.LiveUsstClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveViewFailoverTest {

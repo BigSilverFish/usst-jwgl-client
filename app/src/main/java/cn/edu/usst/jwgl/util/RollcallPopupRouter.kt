@@ -25,7 +25,9 @@ object RollcallPopupRouter {
     fun resolveEffectiveMode(
         userMode: RollcallAlertMode,
         stage: RollcallAlertStage
-    ): RollcallAlertMode = userMode
+    ): RollcallAlertMode = when (stage) {
+        RollcallAlertStage.MANUAL_DETECTED -> userMode
+    }
 
     fun decide(
         effectiveMode: RollcallAlertMode,

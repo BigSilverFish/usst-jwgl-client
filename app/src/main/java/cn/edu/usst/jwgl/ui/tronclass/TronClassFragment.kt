@@ -45,6 +45,7 @@ import cn.edu.usst.jwgl.data.model.UnifiedCourse
 import cn.edu.usst.jwgl.data.model.UnifiedTodo
 import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
+import cn.edu.usst.jwgl.data.network.RollcallVerificationState
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.LayoutPageTronclassBinding
 import cn.edu.usst.jwgl.ui.MainActivity
@@ -123,6 +124,8 @@ class TronClassFragment : Fragment() {
     private var loadDataJob: kotlinx.coroutines.Job? = null
     private var localCacheJob: kotlinx.coroutines.Job? = null
     private var silentRollcallJob: kotlinx.coroutines.Job? = null
+    private var unverifiedRecheckJob: kotlinx.coroutines.Job? = null
+    private var unverifiedRecheckKey: String? = null
     private var dualTodosRefreshJob: kotlinx.coroutines.Job? = null
     private var initialLoadJob: kotlinx.coroutines.Job? = null
     private var appliedTabletLandscapeLayout: Boolean? = null
@@ -222,6 +225,16 @@ class TronClassFragment : Fragment() {
         fun onRollcallCompleted(effectiveId: Long) {
             instanceRef?.get()?.markRollcallCompleted(effectiveId)
         }
+
+        fun refreshRollcallCardState() {
+            instanceRef?.get()?.let { frag ->
+                frag.activity?.runOnUiThread {
+                    if (frag._binding != null) {
+                        frag.updateHeroCardAndSignButtonState()
+                    }
+                }
+            }
+        }
     }
 
     override fun onCreateView(
@@ -297,6 +310,7 @@ class TronClassFragment : Fragment() {
                 if (AuthPreferences.currentStudentId(ctx) != requestAccount) return@launch
                 if (res.isSuccess) {
                     val ongoing = res.getOrDefault(emptyList())
+                    reconcileOngoingRollcallsWithLocalStore(ctx, requestAccount, ongoing)
                     if (ongoing != tronClassActiveRollcalls) {
                         tronClassActiveRollcalls = ongoing
                         val nonTc = allUnifiedActiveRollcalls.filter { it.platform != LearningPlatform.TRONCLASS }
@@ -318,6 +332,30 @@ class TronClassFragment : Fragment() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Silent rollcall check failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun reconcileOngoingRollcallsWithLocalStore(
+        ctx: Context,
+        account: String,
+        ongoing: List<TronClassRollcall>
+    ) {
+        if (account.isBlank() || ongoing.isEmpty()) return
+        val store = cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+        for (tc in ongoing) {
+            val rid = tc.getEffectiveId()
+            if (rid <= 0L) continue
+            val key = "$account|$rid"
+            if (tc.isConfirmedAttendance()) {
+                store.record(account, rid, "confirmed")
+                signedRollcallKeys.add(key)
+                latestRollcallMyStatus.remove(key)
+            } else if (tc.isExplicitlyAbsent()) {
+                // Only invalidates polluted/stale "confirmed"; preserves pending "unknown" until server confirms/rejects.
+                store.invalidateConfirmed(account, rid)
+                signedRollcallKeys.remove(key)
+                latestRollcallMyStatus.remove(key)
             }
         }
     }
@@ -1576,6 +1614,7 @@ class TronClassFragment : Fragment() {
                 // 3. 处理正在进行的课堂签到（合并在顶部 Hero 卡片中展示）
                 if (rollcallsRes.isSuccess) {
                     tronClassActiveRollcalls = rollcallsRes.getOrDefault(emptyList())
+                    reconcileOngoingRollcallsWithLocalStore(ctx, requestAccount, tronClassActiveRollcalls)
                     val nonTcRollcalls = allUnifiedActiveRollcalls.filter { it.platform != LearningPlatform.TRONCLASS }
                     val newTcRollcalls = tronClassActiveRollcalls.map { tc ->
                         UnifiedActiveRollcall(
@@ -2125,12 +2164,21 @@ class TronClassFragment : Fragment() {
         b.tvTronClassUserNo.setTextColor(Color.parseColor("#E0FFFFFF"))
 
         if (active != null && cardState != RollcallHeroCardState.NO_ROLLCALL) {
+            if (cardState != RollcallHeroCardState.ACTIVE_UNVERIFIED) {
+                unverifiedRecheckJob?.cancel()
+                unverifiedRecheckJob = null
+                unverifiedRecheckKey = null
+            }
             val isSigned = cardState == RollcallHeroCardState.ACTIVE_SIGNED
-            // 有签到未签 -> 蓝色；签到成功 -> 绿色
-            val cardBg = if (isSigned) {
-                if (isDark) Color.parseColor("#1B4D2E") else Color.parseColor("#15803D")
-            } else {
-                if (isDark) Color.parseColor("#1E3A5F") else Color.parseColor("#1D4ED8")
+            val isUnverified = cardState == RollcallHeroCardState.ACTIVE_UNVERIFIED
+            // 有签到未签 -> 蓝色；已提交待官方确认 -> 琥珀黄；官方已核实签到成功 -> 绿色
+            val cardBg = when (cardState) {
+                RollcallHeroCardState.ACTIVE_SIGNED ->
+                    if (isDark) Color.parseColor("#1B4D2E") else Color.parseColor("#15803D")
+                RollcallHeroCardState.ACTIVE_UNVERIFIED ->
+                    if (isDark) Color.parseColor("#78350F") else Color.parseColor("#B45309")
+                else ->
+                    if (isDark) Color.parseColor("#1E3A5F") else Color.parseColor("#1D4ED8")
             }
             val btnTextColor = cardBg
 
@@ -2139,15 +2187,26 @@ class TronClassFragment : Fragment() {
             b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
             b.btnTronClassSmartSign.setTextColor(btnTextColor)
             b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(btnTextColor)
-            b.tvTronClassHeroRollcallAction.text = if (isSigned) "已签到 ✓" else "立即签到 ›"
+            b.tvTronClassHeroRollcallAction.text = when (cardState) {
+                RollcallHeroCardState.ACTIVE_SIGNED -> "已签到 ✓"
+                RollcallHeroCardState.ACTIVE_UNVERIFIED -> "核实状态 ›"
+                else -> "立即签到 ›"
+            }
 
-            val statusPrefix = if (isSigned) "已签到" else "当前签到"
+            val statusPrefix = when (cardState) {
+                RollcallHeroCardState.ACTIVE_SIGNED -> "已签到"
+                RollcallHeroCardState.ACTIVE_UNVERIFIED -> "待确认"
+                else -> "当前签到"
+            }
 
             if (active.platform.isChaoXing) {
                 val typeName = active.typeDisplayName
                 if (isSigned) {
                     b.btnTronClassSmartSign.text = "已签到"
                     b.btnTronClassSmartSign.setIconResource(R.drawable.ic_check_circle)
+                } else if (isUnverified) {
+                    b.btnTronClassSmartSign.text = "核实状态"
+                    b.btnTronClassSmartSign.setIconResource(R.drawable.ic_refresh)
                 } else {
                     when (typeName) {
                         "手势签到" -> {
@@ -2182,6 +2241,9 @@ class TronClassFragment : Fragment() {
                 if (isSigned) {
                     b.btnTronClassSmartSign.text = "已签到"
                     b.btnTronClassSmartSign.setIconResource(R.drawable.ic_check_circle)
+                } else if (isUnverified) {
+                    b.btnTronClassSmartSign.text = "核实状态"
+                    b.btnTronClassSmartSign.setIconResource(R.drawable.ic_refresh)
                 } else {
                     when (tc?.getNormalizedType()) {
                         "radar" -> {
@@ -2206,6 +2268,9 @@ class TronClassFragment : Fragment() {
                 b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName} · $typeDesc"
                 val activeRollcallId = active.effectiveId
                 if (activeRollcallId > 0) {
+                    if (isUnverified && currentStudentId.isNotBlank()) {
+                        scheduleAutoRecheckForUnverified(active, currentStudentId)
+                    }
                     viewLifecycleOwner.lifecycleScope.launch {
                         val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             tronClassClient.fetchRollcallAttendanceStats(activeRollcallId, currentStudentId)
@@ -2215,31 +2280,8 @@ class TronClassFragment : Fragment() {
                             AuthPreferences.currentStudentId(ctx) != currentStudentId
                         ) return@launch
                         statsResult.onSuccess { stats ->
-                            val myStatus = stats.myStatus
-                            val resolvedNow = if (isAttendedRollcallStatus(myStatus) && currentStudentId.isNotBlank()) {
-                                latestRollcallMyStatus["$currentStudentId|$activeRollcallId"] = myStatus!!
-                                cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
-                                    .record(currentStudentId, activeRollcallId, "confirmed")
-                                if (!isSigned) {
-                                    updateHeroCardAndSignButtonState()
-                                    return@onSuccess
-                                }
-                                true
-                            } else if (!myStatus.isNullOrBlank() && currentStudentId.isNotBlank()) {
-                                latestRollcallMyStatus["$currentStudentId|$activeRollcallId"] = myStatus
-                                signedRollcallKeys.remove("$currentStudentId|$activeRollcallId")
-                                cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
-                                    .releaseUnconfirmedToRejected(currentStudentId, activeRollcallId)
-                                if (isSigned) {
-                                    updateHeroCardAndSignButtonState()
-                                    return@onSuccess
-                                }
-                                false
-                            } else {
-                                isSigned
-                            }
-                            val effectivePrefix = if (resolvedNow) "已签到" else "当前签到"
-                            _binding?.tvTronClassHeroRollcallCourse?.text = "$effectivePrefix：【畅课】${active.courseName} · $typeDesc · ${stats.formatBadgeText()}"
+                            _binding?.tvTronClassHeroRollcallCourse?.text =
+                                "$statusPrefix：【畅课】${active.courseName} · $typeDesc · ${stats.formatBadgeText()}"
                         }
                     }
                 }
@@ -2249,6 +2291,9 @@ class TronClassFragment : Fragment() {
 
         } else {
             // 无签到时：卡片恢复为默认红色，隐藏底部签到课程条
+            unverifiedRecheckJob?.cancel()
+            unverifiedRecheckJob = null
+            unverifiedRecheckKey = null
             val redBg = if (isDark) Color.parseColor("#4A151B") else ContextCompat.getColor(ctx, R.color.primary)
             val redBtnTextColor = if (isDark) Color.parseColor("#8C1D27") else ContextCompat.getColor(ctx, R.color.primary)
 
@@ -2265,12 +2310,134 @@ class TronClassFragment : Fragment() {
         }
     }
 
+    private fun scheduleAutoRecheckForUnverified(active: UnifiedActiveRollcall, studentId: String) {
+        val key = "$studentId|${active.effectiveId}"
+        if (unverifiedRecheckJob?.isActive == true && unverifiedRecheckKey == key) return
+        unverifiedRecheckJob?.cancel()
+        unverifiedRecheckKey = key
+        unverifiedRecheckJob = viewLifecycleOwner.lifecycleScope.launch {
+            val delaysMs = listOf(3_000L, 5_000L, 8_000L, 10_000L)
+            for (waitMs in delaysMs) {
+                kotlinx.coroutines.delay(waitMs)
+                val ctx = context ?: return@launch
+                if (_binding == null || !isAdded ||
+                    AuthPreferences.currentStudentId(ctx) != studentId ||
+                    allUnifiedActiveRollcalls.firstOrNull()?.effectiveId != active.effectiveId
+                ) {
+                    return@launch
+                }
+                val state = tronClassClient.verifyRollcallAttendance(
+                    rollcallId = active.effectiveId,
+                    studentId = studentId,
+                    expectedAccount = studentId,
+                    courseIdHint = active.rawTronClassRollcall?.courseId ?: 0L
+                )
+                if (_binding == null || !isAdded ||
+                    AuthPreferences.currentStudentId(ctx) != studentId ||
+                    allUnifiedActiveRollcalls.firstOrNull()?.effectiveId != active.effectiveId
+                ) {
+                    return@launch
+                }
+                when (state) {
+                    RollcallVerificationState.CONFIRMED -> {
+                        cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                            .record(studentId, active.effectiveId, "confirmed")
+                        signedRollcallKeys.add(key)
+                        latestRollcallMyStatus.remove(key)
+                        updateHeroCardAndSignButtonState()
+                        return@launch
+                    }
+                    RollcallVerificationState.NOT_CONFIRMED -> {
+                        signedRollcallKeys.remove(key)
+                        latestRollcallMyStatus.remove(key)
+                        cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                            .releaseUnconfirmedToRejected(studentId, active.effectiveId)
+                        updateHeroCardAndSignButtonState()
+                        return@launch
+                    }
+                    RollcallVerificationState.UNAVAILABLE -> Unit
+                }
+            }
+        }
+    }
+
+    internal fun verifyUnverifiedRollcallNow(active: UnifiedActiveRollcall) {
+        val ctx = context ?: return
+        val currentStudentId = AuthPreferences.currentStudentId(ctx)
+        if (currentStudentId.isBlank() || active.effectiveId <= 0L) return
+        val progress = ProgressDialog(ctx).apply {
+            setMessage("正在向畅课官方核实签到状态...")
+            setCancelable(false)
+            show()
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val state = try {
+                tronClassClient.verifyRollcallAttendance(
+                    rollcallId = active.effectiveId,
+                    studentId = currentStudentId,
+                    expectedAccount = currentStudentId,
+                    courseIdHint = active.rawTronClassRollcall?.courseId ?: 0L
+                )
+            } finally {
+                progress.dismiss()
+            }
+            if (_binding == null || !isAdded || AuthPreferences.currentStudentId(ctx) != currentStudentId) {
+                return@launch
+            }
+            val key = "$currentStudentId|${active.effectiveId}"
+            when (state) {
+                RollcallVerificationState.CONFIRMED -> {
+                    cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                        .record(currentStudentId, active.effectiveId, "confirmed")
+                    signedRollcallKeys.add(key)
+                    latestRollcallMyStatus.remove(key)
+                    updateHeroCardAndSignButtonState()
+                    Toast.makeText(ctx, "官方花名册已确认签到成功", Toast.LENGTH_SHORT).show()
+                }
+                RollcallVerificationState.NOT_CONFIRMED -> {
+                    signedRollcallKeys.remove(key)
+                    latestRollcallMyStatus.remove(key)
+                    cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                        .releaseUnconfirmedToRejected(currentStudentId, active.effectiveId)
+                    updateHeroCardAndSignButtonState()
+                    Toast.makeText(ctx, "官方显示尚未签上，已解锁重新签到", Toast.LENGTH_SHORT).show()
+                    active.rawTronClassRollcall?.let { rollcallCoordinator.dispatchRollcallByType(it) }
+                }
+                RollcallVerificationState.UNAVAILABLE -> {
+                    MaterialAlertDialogBuilder(ctx)
+                        .setTitle("暂无法从官方核实")
+                        .setMessage("本活动已提交过签到请求，但当前课程暂不允许查询个人出勤或网络异常，请前往畅课官方页面确认是否已签上。")
+                        .setPositiveButton("再次核实") { _, _ ->
+                            verifyUnverifiedRollcallNow(active)
+                        }
+                        .apply {
+                            active.rawTronClassRollcall?.let { tc ->
+                                setNeutralButton("确认官方未签，强制重签") { _, _ ->
+                                    signedRollcallKeys.remove(key)
+                                    latestRollcallMyStatus.remove(key)
+                                    cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx)
+                                        .releaseUnconfirmedToRejected(currentStudentId, active.effectiveId)
+                                    updateHeroCardAndSignButtonState()
+                                    rollcallCoordinator.dispatchRollcallByType(tc)
+                                }
+                            }
+                        }
+                        .setNegativeButton("稍后", null)
+                        .show()
+                }
+            }
+        }
+    }
+
     private fun updateSmartSignButtonState() {
         updateHeroCardAndSignButtonState()
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
+        unverifiedRecheckJob?.cancel()
+        unverifiedRecheckJob = null
+        unverifiedRecheckKey = null
         initialLoadJob?.cancel()
         dualTodosRefreshJob?.cancel()
         appliedTabletLandscapeLayout = null

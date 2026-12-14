@@ -37,7 +37,8 @@ object ProfileSettingsListBuilder {
                 major = state.major.ifBlank { "未知专业" },
                 className = state.className.ifBlank { "--" },
                 gradeDisplay = state.gradeDisplay.ifBlank { "--" },
-                gender = state.gender.ifBlank { "--" }
+                gender = state.gender.ifBlank { "--" },
+                englishLevel = state.englishLevel.ifBlank { "--" }
             )
         }
 
@@ -283,9 +284,35 @@ object ProfileSettingsListBuilder {
                 badgeTone = diagnosticBadgeTone,
                 iconRes = R.drawable.ic_shield,
                 iconTone = IconTone.PURPLE
+            ),
+            SettingsRowModel.ActionRow(
+                id = SettingsItemId.ROLLCALL_DIAGNOSTIC_LOG,
+                title = "签到诊断日志",
+                subtitle = "查看、一键复制或导出畅课签到脱敏日志（Release 包可用）",
+                valueText = if (state.rollcallDiagnosticLogCount > 0) "${state.rollcallDiagnosticLogCount} 条" else "暂无",
+                iconRes = R.drawable.ic_rollcall_history,
+                iconTone = IconTone.PURPLE
             )
         )
         appendGroup(out, "reliability", "提醒保障与诊断", reliabilityItems)
+
+        // 4.5 AI 学习助手
+        val aiItems = listOf(
+            SettingsRowModel.ActionRow(
+                id = SettingsItemId.AI_LLM_CONFIG,
+                title = "AI 大模型配置",
+                subtitle = if (state.isAiConfigured) {
+                    "${state.aiModelLabel} · 课堂讲义与作业解析"
+                } else {
+                    "登录 ai.usst.edu.cn 同步上理免费模型"
+                },
+                badgeText = if (state.isAiConfigured) "已就绪" else "去配置",
+                badgeTone = if (state.isAiConfigured) StatusTone.SUCCESS else StatusTone.WARNING,
+                iconRes = R.drawable.ic_bolt,
+                iconTone = IconTone.PRIMARY
+            )
+        )
+        appendGroup(out, "ai_assistant", "AI 学习助手", aiItems)
 
         // 5. 系统与关于
         val systemItems = listOf(

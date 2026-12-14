@@ -186,6 +186,90 @@ object CourseUtils {
         }
     }
 
+    /**
+     * Exact academic week calculation for background scheduling (reminders, widgets, rollcall):
+     * - Returns <= 0 when [targetDate] is before [startDateStr] (0 for pre-semester)
+     * - Returns -1 if [startDateStr] is blank or invalid
+     */
+    fun countExactWeek(startDateStr: String, targetDate: Calendar): Int {
+        val trimmed = startDateStr.trim()
+        if (trimmed.isBlank()) return -1
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
+                isLenient = false
+            }
+            val parsed = sdf.parse(trimmed) ?: return -1
+            val startCal = Calendar.getInstance().apply {
+                time = parsed
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val target = (targetDate.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val diffDays = Math.round((target.timeInMillis - startCal.timeInMillis).toDouble() / (24L * 3600L * 1000L)).toInt()
+            if (diffDays < 0) 0 else (diffDays / 7) + 1
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    /**
+     * Resolves the ongoing timetable and exact week for [targetDate], decoupled from UI default table selection.
+     * Returns null when [targetDate] is not within any table's [1..maxWeek] range (e.g., winter/summer vacation).
+     */
+    fun findOngoingTableForDate(tables: List<TableBean>, targetDate: Calendar): AutoScheduleTarget? {
+        if (tables.isEmpty()) return null
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
+            isLenient = false
+        }
+        val targetSemester = cn.edu.usst.jwgl.util.SemesterHelper.getCurrentSemester(targetDate)
+
+        data class Candidate(
+            val table: TableBean,
+            val week: Int,
+            val semMatchRank: Int,
+            val startMs: Long
+        )
+
+        val candidates = tables.mapNotNull { table ->
+            val exactWeek = countExactWeek(table.startDate, targetDate)
+            if (exactWeek !in 1..table.maxWeek) return@mapNotNull null
+
+            val parsedSem = cn.edu.usst.jwgl.util.SemesterHelper.parseSemesterFromTableName(table.tableName)
+            val semMatchRank = when {
+                parsedSem == targetSemester -> 2
+                parsedSem == null -> 1
+                else -> 0
+            }
+            val startMs = try {
+                sdf.parse(table.startDate.trim())?.time ?: 0L
+            } catch (_: Exception) {
+                0L
+            }
+            Candidate(table = table, week = exactWeek, semMatchRank = semMatchRank, startMs = startMs)
+        }
+
+        if (candidates.isEmpty()) return null
+
+        val preferred = candidates.filter { it.semMatchRank > 0 }.ifEmpty { candidates }
+        val chosen = preferred.maxWith(
+            compareBy<Candidate>(
+                { it.table.type == 1 },
+                { it.semMatchRank },
+                { it.startMs },
+                { it.table.id }
+            )
+        )
+        return AutoScheduleTarget(chosen.table, chosen.week)
+    }
+
     fun getDateStringFromWeek(startDateStr: String, targetWeek: Int, sundayFirst: Boolean): List<String> {
         val dateList = ArrayList<String>()
         try {
@@ -317,6 +401,37 @@ object CourseUtils {
             startYear == 2025 -> term <= 2 // 包括 2025-2026-2
             else -> false // 2026-2027 及以后为 13 节新课表
         }
+    }
+
+    /**
+     * 根据学年 (xn) 与学期 (xq) 判断是否属于使用 12 节老时刻表的学期（2025-2026-2 及更早）。
+     * 当 xn/xq 缺失时，回退使用 [fallbackTitle]（如班级名称 `(2025-2026-2)-...`）。
+     */
+    fun isLegacy12NodeSemester(xn: String, xq: String, fallbackTitle: String = ""): Boolean {
+        val cleanXn = xn.trim()
+        val cleanXq = xq.trim()
+        if (cleanXn.isNotEmpty()) {
+            if (cleanXq.isNotEmpty()) {
+                if (isLegacy12NodeSemester("$cleanXn-$cleanXq")) return true
+                val singleYear = cleanXn.toIntOrNull()
+                if (singleYear != null) {
+                    val termNum = cleanXq.toIntOrNull() ?: 1
+                    return singleYear < 2025 || (singleYear == 2025 && termNum <= 2)
+                }
+                if (Regex("""\d{4}[^\d]+\d{4}""").containsMatchIn(cleanXn)) {
+                    return false
+                }
+            } else {
+                val startYear = Regex("""(\d{4})""").find(cleanXn)?.groupValues?.get(1)?.toIntOrNull()
+                if (startYear != null) {
+                    return startYear <= 2025
+                }
+            }
+        }
+        if (fallbackTitle.isNotBlank()) {
+            return isLegacy12NodeSemester(fallbackTitle)
+        }
+        return false
     }
 
     fun isBefore2025_2026_2(semesterTitle: String): Boolean = isLegacy12NodeSemester(semesterTitle)
