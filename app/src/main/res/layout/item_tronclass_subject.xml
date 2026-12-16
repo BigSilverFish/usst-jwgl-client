@@ -73,6 +73,27 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/btnSubjectAiHelp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_badge_rounded"
+                android:backgroundTint="@color/primary_container"
+                android:clickable="true"
+                android:drawablePadding="3dp"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="AI"
+                android:textColor="@color/on_primary_container"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:drawableStartCompat="@drawable/ic_ai_sparkle"
+                app:drawableTint="@color/on_primary_container" />
+
         </LinearLayout>
 
         <!-- Question Title / Stem -->

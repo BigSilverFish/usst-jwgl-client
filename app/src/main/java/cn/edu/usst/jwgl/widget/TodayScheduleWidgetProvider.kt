@@ -70,7 +70,7 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
             val dayNumber = if (dayOfWeek == Calendar.SUNDAY) 7 else (dayOfWeek - 1)
             val dayStr = CourseUtils.getDayStr(dayNumber)
 
-            var weekNum = 1
+            var weekNum = 0
             var badgeText = "无课"
             var isHoliday = false
             var holidayName = ""
@@ -80,39 +80,42 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
 
             try {
                 val db = AppDatabase.getDatabase(context)
-                val activeTable = db.tableDao.getDefaultTable()
-                weekNum = CourseUtils.countWeek(activeTable.startDate, targetCal)
-                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(targetCal.time)
-                val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
+                val ongoingTarget = CourseUtils.findOngoingTableForDate(db.tableDao.getAllTables(), targetCal)
+                if (ongoingTarget != null) {
+                    val activeTable = ongoingTarget.table
+                    weekNum = ongoingTarget.week
+                    val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(targetCal.time)
+                    val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
 
-                val resolved = CourseAdjustmentResolver.resolve(
-                    db,
-                    activeTable.id,
-                    dateStr,
-                    weekNum,
-                    dayNumber,
-                    allCourses
-                )
-
-                if (resolved.isHolidayOff) {
-                    isHoliday = true
-                    holidayName = resolved.holidayName ?: "放假"
-                    badgeText = "放假: $holidayName"
-                } else if (resolved.isSwapped) {
-                    isSwapped = true
-                    swapRemark = resolved.swapRemark ?: "补课"
-                    courseCount = resolved.courses.size
-                    badgeText = "$swapRemark · ${courseCount}节课"
-                } else {
-                    val weekType = if (weekNum % 2 != 0) 1 else 2
-                    val dayCourses = db.courseBaseDao.getCourseByDayAndWeekOfTable(
-                        dayNumber,
+                    val resolved = CourseAdjustmentResolver.resolve(
+                        db,
+                        activeTable.id,
+                        dateStr,
                         weekNum,
-                        weekType,
-                        activeTable.id
+                        dayNumber,
+                        allCourses
                     )
-                    courseCount = dayCourses.size
-                    badgeText = if (courseCount > 0) "共 $courseCount 门课" else "无课"
+
+                    if (resolved.isHolidayOff) {
+                        isHoliday = true
+                        holidayName = resolved.holidayName ?: "放假"
+                        badgeText = "放假: $holidayName"
+                    } else if (resolved.isSwapped) {
+                        isSwapped = true
+                        swapRemark = resolved.swapRemark ?: "补课"
+                        courseCount = resolved.courses.size
+                        badgeText = "$swapRemark · ${courseCount}节课"
+                    } else {
+                        val weekType = if (weekNum % 2 != 0) 1 else 2
+                        val dayCourses = db.courseBaseDao.getCourseByDayAndWeekOfTable(
+                            dayNumber,
+                            weekNum,
+                            weekType,
+                            activeTable.id
+                        )
+                        courseCount = dayCourses.size
+                        badgeText = if (courseCount > 0) "共 $courseCount 门课" else "无课"
+                    }
                 }
             } catch (e: Exception) {
                 // DB might be initializing
@@ -132,14 +135,25 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.llWidgetRoot, "setBackgroundResource", bgResId)
 
             val primaryTextColor = if (isDark) Color.parseColor("#F3F4F6") else Color.parseColor("#1D2939")
+            val secondaryTextColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#667085")
+            val tertiaryTextColor = if (isDark) Color.parseColor("#9CA3AF") else Color.parseColor("#98A2B3")
             views.setTextColor(R.id.tvWidgetHeaderDate, primaryTextColor)
+            views.setTextColor(R.id.tvWidgetEmptyTitle, secondaryTextColor)
+            views.setTextColor(R.id.tvWidgetEmptySubtitle, tertiaryTextColor)
+
+            val badgeStyle = WidgetFeedItemBinder.resolveBadgeStyle(isDark)
+            views.setInt(R.id.tvWidgetStatusBadge, "setBackgroundResource", badgeStyle.bgResId)
+            views.setTextColor(R.id.tvWidgetStatusBadge, badgeStyle.textColor)
+            views.setInt(R.id.btnWidgetResetToday, "setBackgroundResource", badgeStyle.bgResId)
+            views.setTextColor(R.id.btnWidgetResetToday, badgeStyle.textColor)
 
             // 3. Set Header Title & Badge
+            val weekSegment = if (weekNum > 0) "第 $weekNum 周" else "假期"
             val headerTitle = when (dayOffset) {
-                0 -> "第 $weekNum 周 · $dayStr ($dateDisplay)"
-                1 -> "明天 · 第 $weekNum 周 · $dayStr ($dateDisplay)"
-                -1 -> "昨天 · 第 $weekNum 周 · $dayStr ($dateDisplay)"
-                else -> "${if (dayOffset > 0) "+${dayOffset}天" else "${dayOffset}天"} · 第 $weekNum 周 · $dayStr ($dateDisplay)"
+                0 -> "$weekSegment · $dayStr ($dateDisplay)"
+                1 -> "明天 · $weekSegment · $dayStr ($dateDisplay)"
+                -1 -> "昨天 · $weekSegment · $dayStr ($dateDisplay)"
+                else -> "${if (dayOffset > 0) "+${dayOffset}天" else "${dayOffset}天"} · $weekSegment · $dayStr ($dateDisplay)"
             }
             views.setTextViewText(R.id.tvWidgetHeaderDate, headerTitle)
             views.setTextViewText(R.id.tvWidgetStatusBadge, badgeText)
@@ -211,7 +225,7 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
             val serviceIntent = Intent(context, TodayScheduleWidgetService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_DAY_OFFSET, dayOffset)
-                data = Uri.parse("usst_widget://${appWidgetId}_offset_$dayOffset")
+                data = Uri.parse("usst_widget://today_$appWidgetId")
             }
             views.setRemoteAdapter(R.id.lvWidgetCourses, serviceIntent)
             views.setEmptyView(R.id.lvWidgetCourses, R.id.llWidgetEmpty)
@@ -264,9 +278,9 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.btnWidgetQuickSign, View.GONE)
             }
 
-            // Notify data changed and update widget
-            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.lvWidgetCourses)
+            // Update widget first, then notify dataset changed so RemoteViewsFactory reads fresh state
             appWidgetManager.updateAppWidget(appWidgetId, views)
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.lvWidgetCourses)
         }
     }
 

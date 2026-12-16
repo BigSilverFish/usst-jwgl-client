@@ -19,6 +19,7 @@ import com.google.android.material.button.MaterialButton
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.network.FreeClassroomInfo
 import cn.edu.usst.jwgl.data.network.LappClient
+import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -61,13 +62,29 @@ class FreeClassroomBottomSheet : BottomSheetDialogFragment() {
             )
         }
 
-    private val sectionOptions = listOf(
-        Pair("1-2节 (08:00-09:25)", "1-2"),
-        Pair("3-5节 (09:45-11:55)", "3-5"),
-        Pair("6-7节 (13:00-14:25)", "6-7"),
-        Pair("8-10节 (14:45-16:55)", "8-9"),
-        Pair("10-12节 (16:15-19:25)", "10-12")
-    )
+    private val sectionOptions: List<Pair<String, String>>
+        get() {
+            val (curXnm, curXqm) = cn.edu.usst.jwgl.util.SemesterHelper.getCurrentSemester()
+            val currentXn = "$curXnm-${(curXnm.toIntOrNull() ?: 2026) + 1}"
+            val currentXq = if (curXqm == "3") "1" else if (curXqm == "12") "2" else "3"
+            return if (CourseUtils.isLegacy12NodeSemester(currentXn, currentXq)) {
+                listOf(
+                    Pair("1-2节 (08:00-09:35)", "1-2"),
+                    Pair("3-5节 (09:55-12:20)", "3-5"),
+                    Pair("6-7节 (13:15-14:50)", "6-7"),
+                    Pair("8-9节 (15:05-16:40)", "8-9"),
+                    Pair("10-12节 (18:00-20:25)", "10-12")
+                )
+            } else {
+                listOf(
+                    Pair("1-2节 (08:00-09:25)", "1-2"),
+                    Pair("3-5节 (09:45-11:55)", "3-5"),
+                    Pair("6-7节 (13:00-14:25)", "6-7"),
+                    Pair("8-10节 (14:45-16:55)", "8-9"),
+                    Pair("11-13节 (18:00-20:10)", "10-12")
+                )
+            }
+        }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -112,18 +129,19 @@ class FreeClassroomBottomSheet : BottomSheetDialogFragment() {
         selectedDay = todayZj
 
         // Setup Section Spinner (Pick appropriate section by current hour)
-        val sAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, sectionOptions.map { it.first })
+        val currentSectionList = sectionOptions
+        val sAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, currentSectionList.map { it.first })
         spSection.adapter = sAdapter
         val currentHour = cal.get(Calendar.HOUR_OF_DAY)
         val defaultSectionIdx = when {
             currentHour < 10 -> 0 // 1-2节
             currentHour < 12 -> 1 // 3-5节
             currentHour < 14 -> 2 // 6-7节
-            currentHour < 16 -> 3 // 8-9节
-            else -> 4 // 10-12节
+            currentHour < 16 -> 3 // 8-9/8-10节
+            else -> 4 // 10-12/11-13节
         }
         spSection.setSelection(defaultSectionIdx)
-        selectedSection = sectionOptions[defaultSectionIdx].second
+        selectedSection = currentSectionList[defaultSectionIdx].second
 
         var currentTargetWeek = 1
 

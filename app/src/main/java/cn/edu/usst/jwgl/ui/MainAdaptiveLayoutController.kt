@@ -89,11 +89,9 @@ internal class MainAdaptiveLayoutController(
         if (foldGrades) {
             mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_nav_grades)
             mb.tvMoreGradeReportsTitle.text = "成绩与证明"
-            mb.tvMoreGradeReportsSubtitle.text = "成绩绩点查询 · 证明下载"
         } else {
             mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_download)
             mb.tvMoreGradeReportsTitle.text = "成绩单与证明"
-            mb.tvMoreGradeReportsSubtitle.text = "中英文成绩与排名证明"
         }
     }
 
@@ -150,6 +148,18 @@ internal class MainAdaptiveLayoutController(
         activity.moreFeaturesBinding?.let { syncMoreFeaturesPageAdaptiveState(it) }
         currentTab?.let { updateBottomNavActiveTab(it) }
         applyContentBottomPadding()
+    }
+
+    fun syncBottomNavVisibilityForTab(tab: MainTab) {
+        if (isGuestMode || isTabletLandscapeMode) return
+        if (!isPhoneBottomBarMode()) {
+            binding.blurViewBottomNav.visibility = View.GONE
+            return
+        }
+        if (binding.blurViewBottomNav.visibility != View.VISIBLE) {
+            binding.blurViewBottomNav.visibility = View.VISIBLE
+            activity.ensureBottomNavBlur()
+        }
     }
 
     fun onTimetableEmptySpaceDoubleTapped(): Boolean {

@@ -13,6 +13,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -25,6 +26,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.MenuItemCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -47,10 +49,15 @@ import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.model.TronClassRollcall
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.network.LiveUsstClient
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityWebViewBinding
 import cn.edu.usst.jwgl.ui.tronclass.ChaoXingNavigator
 import cn.edu.usst.jwgl.util.CookieSyncHelper
+import cn.edu.usst.livemedia.R as LiveMediaR
+import cn.edu.usst.livemedia.api.LiveMediaController
+import cn.edu.usst.livemedia.api.LiveMediaHostBridge
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.view.Menu
 import android.view.MenuItem
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -73,6 +80,7 @@ class JwglWebActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "JwglWebActivity"
         const val DEFAULT_TARGET_URL = "https://jwgl.usst.edu.cn/sso/jziotlogin"
+        const val COURSE_SELECTION_TARGET_URL = "https://jwgl.usst.edu.cn/jwglxt/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default"
         const val XG_TARGET_URL = "https://new2017.webvpn.usst.edu.cn/default.aspx"
         const val LIVE_TARGET_URL = "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0&returnUri=https%3A%2F%2Flive.usst.edu.cn%2Fjy-mobile-resourcemanage-ui%2F%23%2FliveList%3Ftype%3Dcas"
         const val LIVE_DESKTOP_TARGET_URL = "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0&returnUri=https%3A%2F%2Flive.usst.edu.cn%2Fjy-application-resourcemanage-ui%2F%3Ftype%3Dcas"
@@ -97,6 +105,7 @@ class JwglWebActivity : AppCompatActivity() {
 
         private const val MENU_TOGGLE_CHASE_FRAME = Menu.FIRST + 103
         private const val MENU_SYNC_LIVE_NOW = Menu.FIRST + 104
+        private const val MENU_LIVE_MEDIA_PANEL = Menu.FIRST + 110
 
         fun createChaoXingSignIntent(
             context: Context,
@@ -188,6 +197,8 @@ class JwglWebActivity : AppCompatActivity() {
     private var liveChaseController: LiveStreamChaseController? = null
     private var liveMenuItems: List<MenuItem> = emptyList()
     private var itemToggleChaseFrame: MenuItem? = null
+    private var liveMediaController: LiveMediaController? = null
+    private var itemLiveMediaPanel: MenuItem? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -426,6 +437,43 @@ class JwglWebActivity : AppCompatActivity() {
         updateDesktopMenuItemTitle()
 
         if (!isChaoXingSignMode) {
+            val mediaCtrl = LiveMediaController(
+                context = this,
+                scope = lifecycleScope,
+                hostBridge = object : LiveMediaHostBridge {
+                    override fun getOverlayRoot() = binding.root
+                    override fun getWebView() = binding.webView
+                    override fun getCookiesForUrl(url: String): String {
+                        val webCookie = CookieManager.getInstance().getCookie(url).orEmpty()
+                        if (webCookie.isNotBlank()) return webCookie
+                        val parsed = url.toHttpUrlOrNull() ?: return ""
+                        return JwglClient.getCookies()
+                            .filter { it.matches(parsed) }
+                            .joinToString("; ") { "${it.name}=${it.value}" }
+                    }
+                    override suspend fun getJwtToken(): String? = LiveUsstClient(this@JwglWebActivity).ensureJwtToken()
+                    override fun isDesktopMode(): Boolean = this@JwglWebActivity.isDesktopMode
+                }
+            )
+            liveMediaController = mediaCtrl
+            binding.webView.addJavascriptInterface(mediaCtrl.createJsBridge(), "AndroidLiveSniffer")
+            itemLiveMediaPanel = binding.toolbar.menu.add(
+                Menu.NONE,
+                MENU_LIVE_MEDIA_PANEL,
+                90,
+                getString(LiveMediaR.string.live_media_menu_entry)
+            ).apply {
+                setIcon(LiveMediaR.drawable.live_media_ic_subtitles)
+                MenuItemCompat.setIconTintList(
+                    this,
+                    ContextCompat.getColorStateList(this@JwglWebActivity, R.color.text_primary)
+                )
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                isVisible = false
+            }
+        }
+
+        if (!isChaoXingSignMode) {
             val chaseCtrl = LiveStreamChaseController(this, binding.webView)
             liveChaseController = chaseCtrl
 
@@ -483,12 +531,17 @@ class JwglWebActivity : AppCompatActivity() {
                     liveChaseController?.triggerManualSyncLiveNow() ?: return@setOnMenuItemClickListener false
                     true
                 }
+                MENU_LIVE_MEDIA_PANEL -> {
+                    liveMediaController?.openPanel(supportFragmentManager) ?: return@setOnMenuItemClickListener false
+                    true
+                }
                 else -> false
             }
         }
     }
 
     private fun updateLiveSessionForPage(isLiveUrl: Boolean) {
+        itemLiveMediaPanel?.isVisible = isLiveUrl
         val chaseCtrl = liveChaseController ?: return
         liveMenuItems.forEach { it.isVisible = isLiveUrl }
         itemToggleChaseFrame?.title = if (chaseCtrl.isLiveChaseFrameEnabled) {
@@ -739,6 +792,7 @@ class JwglWebActivity : AppCompatActivity() {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                liveMediaController?.onFullscreenChanged(true)
                 if (binding.fabNumberRollcall.visibility == View.VISIBLE) {
                     binding.fabNumberRollcall.bringToFront()
                 }
@@ -765,16 +819,30 @@ class JwglWebActivity : AppCompatActivity() {
                     show(WindowInsetsCompat.Type.systemBars())
                 }
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                liveMediaController?.onFullscreenChanged(false)
             }
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                liveMediaController?.onPassiveRequestSniffed(request)
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                liveMediaController?.onPageStarted(url)
                 val host = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 Log.w(TAG, "onPageStarted: host=$host, url=$url")
                 if (!isTrustedCasLoginUrl(url)) {
                     casAttemptCount = 0
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (!isChaoXingSignMode) {
+                    liveMediaController?.onUrlChanged(url)
                 }
             }
 
@@ -891,6 +959,7 @@ class JwglWebActivity : AppCompatActivity() {
                 val isLivePage = url != null && url.contains("live.usst.edu.cn")
                 if (!isChaoXingSignMode) {
                     updateLiveSessionForPage(isLivePage)
+                    liveMediaController?.onPageFinished(url)
                 }
 
                 // If on the Live video platform and course/date was specified, auto-navigate to playback
@@ -1471,6 +1540,8 @@ class JwglWebActivity : AppCompatActivity() {
         chaoXingSignProbeJob?.cancel()
         chaoXingSignProbeJob = null
         liveChaseController = null
+        liveMediaController?.release()
+        liveMediaController = null
         if (customVideoView != null) {
             binding.webView.webChromeClient?.onHideCustomView()
         }

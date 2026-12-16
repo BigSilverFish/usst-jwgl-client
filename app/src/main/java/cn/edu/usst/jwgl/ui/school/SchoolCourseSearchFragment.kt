@@ -1,8 +1,10 @@
 package cn.edu.usst.jwgl.ui.school
 
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -13,6 +15,7 @@ import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
@@ -20,11 +23,15 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.jwgl.data.model.LappCourseItem
 import cn.edu.usst.jwgl.data.model.MergedSchoolCourse
 import cn.edu.usst.jwgl.data.network.CourseCatalogService
+import cn.edu.usst.jwgl.data.network.CsvScheduleImportPreview
 import cn.edu.usst.jwgl.data.network.LappClient
+import cn.edu.usst.jwgl.data.network.LappScheduleCsvImporter
 import cn.edu.usst.jwgl.data.wakeup.AppDatabase
 import cn.edu.usst.jwgl.data.wakeup.CourseConflictInfo
+import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.databinding.LayoutPageCourseSearchBinding
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.util.SemesterHelper
@@ -55,6 +62,13 @@ class SchoolCourseSearchFragment : Fragment() {
     private var selectedSearchDay = -1
     private var selectedSearchSection = "-1"
     private var defaultSlotQueryJob: Job? = null
+    private var onApplyImportedTerm: ((xn: String, xq: String, items: List<LappCourseItem>) -> Unit)? = null
+
+    private val importCsvLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            handleSelectedCsvUri(uri)
+        }
+    }
 
     companion object {
         private const val ARG_INITIAL_QUERY = "arg_initial_query"
@@ -303,6 +317,35 @@ class SchoolCourseSearchFragment : Fragment() {
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         val minute = cal.get(Calendar.MINUTE)
         val totalMinutes = hour * 60 + minute
+        val isLegacy = CourseUtils.isLegacy12NodeSemester(currentSearchXn, currentSearchXq)
+
+        if (isLegacy) {
+            if (totalMinutes < 7 * 60 || totalMinutes > 20 * 60 + 25) {
+                return null
+            }
+            return when {
+                totalMinutes <= 9 * 60 + 35 -> {
+                    val status = if (totalMinutes < 8 * 60) "即将开始 (08:00开课)" else "正在上课 (08:00-09:35)"
+                    CurrentSlotSpec("第1-2节", "1-2", status, "08:00-09:35")
+                }
+                totalMinutes <= 12 * 60 + 20 -> {
+                    val status = if (totalMinutes < 9 * 60 + 55) "即将开始 (09:55开课)" else "正在上课 (09:55-12:20)"
+                    CurrentSlotSpec("第3-5节", "3-5", status, "09:55-12:20")
+                }
+                totalMinutes <= 14 * 60 + 50 -> {
+                    val status = if (totalMinutes < 13 * 60 + 15) "即将开始 (13:15开课)" else "正在上课 (13:15-14:50)"
+                    CurrentSlotSpec("第6-7节", "6-7", status, "13:15-14:50")
+                }
+                totalMinutes <= 16 * 60 + 40 -> {
+                    val status = if (totalMinutes < 15 * 60 + 5) "即将开始 (15:05开课)" else "正在上课 (15:05-16:40)"
+                    CurrentSlotSpec("第8-9节", "8-9", status, "15:05-16:40")
+                }
+                else -> {
+                    val status = if (totalMinutes < 18 * 60) "即将开始 (18:00开课)" else "正在上课 (18:00-20:25)"
+                    CurrentSlotSpec("第10-12节", "10-12", status, "18:00-20:25")
+                }
+            }
+        }
 
         if (totalMinutes < 7 * 60 || totalMinutes > 20 * 60 + 15) {
             return null
@@ -371,7 +414,8 @@ class SchoolCourseSearchFragment : Fragment() {
             }
         }
         val defaultSemIndex = semesterOptions.indexOfFirst { it.second == Pair(currentSearchXn, currentSearchXq) }.coerceAtLeast(0)
-        val semAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, semesterOptions.map { it.first })
+        val semesterLabels = semesterOptions.map { it.first }.toMutableList()
+        val semAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, semesterLabels)
 
         val weekOptions = mutableListOf(Pair("全部周次", -1))
         for (w in 1..20) {
@@ -391,15 +435,27 @@ class SchoolCourseSearchFragment : Fragment() {
         )
         val dayAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, dayOptions.map { it.first })
 
-        val sectionOptions = listOf(
+        val new13SectionOptions = listOf(
             Pair("全部时段", "-1"),
             Pair("1-2节 (08:00-09:25)", "1-2"),
             Pair("3-5节 (09:45-11:55)", "3-5"),
             Pair("6-7节 (13:00-14:25)", "6-7"),
             Pair("8-10节 (14:45-16:55)", "8-9"),
-            Pair("11-13节 (18:00-20:15)", "10-12")
+            Pair("11-13节 (18:00-20:10)", "10-12")
         )
-        val sectionAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, sectionOptions.map { it.first })
+        val legacy12SectionOptions = listOf(
+            Pair("全部时段", "-1"),
+            Pair("1-2节 (08:00-09:35)", "1-2"),
+            Pair("3-5节 (09:55-12:20)", "3-5"),
+            Pair("6-7节 (13:15-14:50)", "6-7"),
+            Pair("8-9节 (15:05-16:40)", "8-9"),
+            Pair("10-12节 (18:00-20:25)", "10-12")
+        )
+        val currentSectionOptions = mutableListOf<Pair<String, String>>().apply {
+            addAll(if (CourseUtils.isLegacy12NodeSemester(currentSearchXn, currentSearchXq)) legacy12SectionOptions else new13SectionOptions)
+        }
+        val sectionLabels = currentSectionOptions.map { it.first }.toMutableList()
+        val sectionAdapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, sectionLabels)
 
         val levelOptions = listOf(
             Pair("全部层次 (本科/研究生)", "ALL"),
@@ -451,6 +507,25 @@ class SchoolCourseSearchFragment : Fragment() {
         dialogSpinnerDay.adapter = dayAdapter
         dialogSpinnerSection.adapter = sectionAdapter
 
+        fun refreshSectionOptionsForSemester(xn: String, xq: String) {
+            val targetOptions = if (CourseUtils.isLegacy12NodeSemester(xn, xq)) {
+                legacy12SectionOptions
+            } else {
+                new13SectionOptions
+            }
+            val currentIdx = dialogSpinnerSection.selectedItemPosition
+                .takeIf { it in currentSectionOptions.indices }
+                ?: currentSectionOptions.indexOfFirst { it.second == selectedSearchSection }.coerceAtLeast(0)
+            currentSectionOptions.clear()
+            currentSectionOptions.addAll(targetOptions)
+            sectionLabels.clear()
+            sectionLabels.addAll(targetOptions.map { it.first })
+            sectionAdapter.notifyDataSetChanged()
+            val targetIdx = currentIdx.coerceIn(0, currentSectionOptions.lastIndex)
+            dialogSpinnerSection.setSelection(targetIdx, false)
+            selectedSearchSection = currentSectionOptions[targetIdx].second
+        }
+
         fun updateFilterBadge() {
             val conditions = mutableListOf<String>()
             if (currentSearchXn != curYearSpan || currentSearchXq != curTermNum) {
@@ -472,7 +547,7 @@ class SchoolCourseSearchFragment : Fragment() {
                 conditions.add(days.getOrElse(selectedSearchDay) { "" })
             }
             if (selectedSearchSection != "-1") {
-                val secLabel = sectionOptions.firstOrNull { it.second == selectedSearchSection }?.first
+                val secLabel = currentSectionOptions.firstOrNull { it.second == selectedSearchSection }?.first
                 if (secLabel != null) {
                     val shortLabel = secLabel.substringBefore(" ")
                     conditions.add(shortLabel)
@@ -492,6 +567,7 @@ class SchoolCourseSearchFragment : Fragment() {
                 val pair = semesterOptions[position].second
                 currentSearchXn = pair.first
                 currentSearchXq = pair.second
+                refreshSectionOptionsForSemester(currentSearchXn, currentSearchXq)
                 updateFilterBadge()
             }
             override fun onNothingSelected(p0: AdapterView<*>?) {}
@@ -531,8 +607,10 @@ class SchoolCourseSearchFragment : Fragment() {
 
         dialogSpinnerSection.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p0: AdapterView<*>?, p1: View?, position: Int, id: Long) {
-                selectedSearchSection = sectionOptions[position].second
-                updateFilterBadge()
+                if (position in currentSectionOptions.indices) {
+                    selectedSearchSection = currentSectionOptions[position].second
+                    updateFilterBadge()
+                }
             }
             override fun onNothingSelected(p0: AdapterView<*>?) {}
         }
@@ -546,9 +624,10 @@ class SchoolCourseSearchFragment : Fragment() {
             dialogSpinnerWeek.setSelection(0)
             dialogSpinnerCollege.setSelection(0)
             dialogSpinnerDay.setSelection(0)
-            dialogSpinnerSection.setSelection(0)
             currentSearchXn = curYearSpan
             currentSearchXq = curTermNum
+            refreshSectionOptionsForSemester(currentSearchXn, currentSearchXq)
+            dialogSpinnerSection.setSelection(0)
             selectedSearchLevel = "ALL"
             selectedSearchWeek = -1
             selectedSearchCollege = ""
@@ -581,36 +660,196 @@ class SchoolCourseSearchFragment : Fragment() {
         }
 
         page.btnClearSearch.setOnClickListener {
-            val hasActive = !page.etSearchCourse.text.isNullOrBlank() ||
-                    !page.etSearchTeacher.text.isNullOrBlank() ||
-                    selectedSearchCollege.isNotEmpty() ||
-                    selectedSearchDay != -1 ||
-                    selectedSearchWeek != -1 ||
-                    selectedSearchSection != "-1" ||
-                    selectedSearchLevel != "ALL"
-            if (hasActive) {
+            if (hasActiveSearchFilters()) {
                 executeSearch(forceRefresh = true)
             } else {
                 checkAndLoadDefaultCourseSearch(isUserInitiatedReset = true, forceRefresh = true)
             }
         }
 
+        page.btnImportScheduleCsv.setOnClickListener {
+            importCsvLauncher.launch(
+                arrayOf(
+                    "text/csv",
+                    "text/comma-separated-values",
+                    "application/csv",
+                    "text/plain",
+                    "*/*"
+                )
+            )
+        }
+
+        onApplyImportedTerm = { importedXn, importedXq, importedItems ->
+            var semIdx = semesterOptions.indexOfFirst { it.second == Pair(importedXn, importedXq) }
+            if (semIdx < 0) {
+                semesterOptions.add(0, Pair("$importedXn 第${importedXq}学期 (CSV导入)", Pair(importedXn, importedXq)))
+                semAdapter.clear()
+                semAdapter.addAll(semesterOptions.map { it.first })
+                semAdapter.notifyDataSetChanged()
+                semIdx = 0
+            }
+            currentSearchXn = importedXn
+            currentSearchXq = importedXq
+            dialogSpinnerSemester.setSelection(semIdx, false)
+            refreshSectionOptionsForSemester(importedXn, importedXq)
+            updateFilterBadge()
+
+            val importedColleges = importedItems.map { it.xy.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val addedColleges = importedColleges.filter { it !in defaultColleges }
+            if (addedColleges.isNotEmpty()) {
+                defaultColleges.addAll(addedColleges.sorted())
+                collegeAdapter.notifyDataSetChanged()
+            }
+        }
+
         checkAndLoadDefaultCourseSearch(isUserInitiatedReset = false, forceRefresh = false)
     }
 
-    fun checkAndLoadDefaultCourseSearch(isUserInitiatedReset: Boolean = false, forceRefresh: Boolean = false) {
-        val page = _binding ?: return
-        val context = context ?: return
-
-        val hasActiveSearch = !page.etSearchCourse.text.isNullOrBlank() ||
+    private fun hasActiveSearchFilters(): Boolean {
+        val page = _binding ?: return false
+        return !page.etSearchCourse.text.isNullOrBlank() ||
                 !page.etSearchTeacher.text.isNullOrBlank() ||
                 selectedSearchCollege.isNotEmpty() ||
                 selectedSearchDay != -1 ||
                 selectedSearchWeek != -1 ||
                 selectedSearchSection != "-1" ||
                 selectedSearchLevel != "ALL"
+    }
 
-        if (hasActiveSearch && !isUserInitiatedReset) {
+    private fun handleSelectedCsvUri(uri: Uri) {
+        val context = context ?: return
+        val page = _binding ?: return
+        page.progressBarSearch.visibility = View.VISIBLE
+        page.btnImportScheduleCsv.isEnabled = false
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val parseOutcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val displayName = resolveDisplayName(context, uri)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取所选文件，请重新选择")
+                    val preview = LappScheduleCsvImporter.parseBytes(
+                        bytes = bytes,
+                        fileName = displayName,
+                        fallbackXn = currentSearchXn,
+                        fallbackXq = currentSearchXq
+                    ).getOrThrow()
+                    val existingSizes = preview.termGroups.associate { group ->
+                        val existing = LappClient.getFullSchoolScheduleCached(context, group.xn, group.xq)?.second?.size
+                        (group.xn to group.xq) to existing
+                    }
+                    preview to existingSizes
+                }
+            }
+
+            val curPage = _binding ?: return@launch
+            curPage.progressBarSearch.visibility = View.GONE
+            curPage.btnImportScheduleCsv.isEnabled = true
+
+            parseOutcome.onSuccess { (preview, existingSizes) ->
+                showCsvImportConfirmDialog(preview, existingSizes)
+            }.onFailure { err ->
+                Toast.makeText(context, "CSV 解析失败：${err.message ?: "格式不支持"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun resolveDisplayName(context: android.content.Context, uri: Uri): String {
+        try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        } catch (_: Exception) {}
+        return uri.lastPathSegment.orEmpty()
+    }
+
+    private fun showCsvImportConfirmDialog(
+        preview: CsvScheduleImportPreview,
+        existingSizes: Map<Pair<String, String>, Int?>
+    ) {
+        val context = context ?: return
+        val details = buildString {
+            if (preview.fileName.isNotBlank()) {
+                append("文件：${preview.fileName}\n")
+            }
+            append("编码：${preview.encoding}\n\n")
+            for (group in preview.termGroups) {
+                val existingCount = existingSizes[group.xn to group.xq]
+                val overwriteHint = if (existingCount != null && existingCount > 0) {
+                    "（将覆盖本地 $existingCount 条）"
+                } else {
+                    "（新建本地全量缓存）"
+                }
+                append("• ${group.xn} 第${group.xq}学期：${group.items.size} 条排课（${group.teachingClassCount} 个教学班）$overwriteHint\n")
+            }
+            if (preview.skippedRows > 0) {
+                append("\n已跳过无效行：${preview.skippedRows} 条")
+            }
+        }.trim()
+
+        MaterialAlertDialogBuilder(context)
+            .setTitle("导入全校课表 CSV")
+            .setMessage(details)
+            .setPositiveButton("确认导入") { _, _ ->
+                performCsvImport(preview)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun performCsvImport(preview: CsvScheduleImportPreview) {
+        val context = context ?: return
+        val page = _binding ?: return
+        page.progressBarSearch.visibility = View.VISIBLE
+        page.btnImportScheduleCsv.isEnabled = false
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val saveOutcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    for (group in preview.termGroups) {
+                        LappClient.importFullSchoolSchedule(context, group.xn, group.xq, group.items)
+                    }
+                    preview.termGroups.first()
+                }
+            }
+
+            val curPage = _binding ?: return@launch
+            curPage.progressBarSearch.visibility = View.GONE
+            curPage.btnImportScheduleCsv.isEnabled = true
+
+            saveOutcome.onSuccess { primary ->
+                onApplyImportedTerm?.invoke(primary.xn, primary.xq, primary.items)
+                Toast.makeText(
+                    context,
+                    "已导入 ${primary.xn} 第${primary.xq}学期 ${primary.items.size} 条排课（${primary.teachingClassCount} 个教学班）",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (hasActiveSearchFilters()) {
+                    executeSearch(forceRefresh = false)
+                } else {
+                    checkAndLoadDefaultCourseSearch(isUserInitiatedReset = false, forceRefresh = false)
+                    if (getCurrentWeekdaySlot() == null) {
+                        curPage.tvCourseSearchSubtitle.text =
+                            "已导入 ${primary.xn}-${primary.xq} 全校课表（${primary.items.size} 条 / ${primary.teachingClassCount} 个教学班），可立即检索"
+                    }
+                }
+            }.onFailure { err ->
+                Toast.makeText(context, "导入失败：${err.message ?: "写入缓存失败"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun checkAndLoadDefaultCourseSearch(isUserInitiatedReset: Boolean = false, forceRefresh: Boolean = false) {
+        val page = _binding ?: return
+        val context = context ?: return
+
+        if (hasActiveSearchFilters() && !isUserInitiatedReset) {
             return
         }
 
@@ -695,15 +934,9 @@ class SchoolCourseSearchFragment : Fragment() {
                         rawItems
                     }
 
+                    val isLegacyTerm = CourseUtils.isLegacy12NodeSemester(currentSearchXn, currentSearchXq)
                     val validSlotItems = thisWeekItems.filter { item ->
-                        when (slot.queryJc) {
-                            "1-2" -> item.jc in 1..2
-                            "3-5" -> item.jc in 3..5
-                            "6-7" -> item.jc in 6..8
-                            "8-9" -> item.jc in 8..10
-                            "10-12" -> item.jc in 11..13
-                            else -> true
-                        }
+                        LappClient.matchesSection(item, slot.queryJc, isLegacyTerm)
                     }
 
                     val merged = MergedSchoolCourse.fromLappItems(validSlotItems)
@@ -920,7 +1153,8 @@ class SchoolCourseSearchFragment : Fragment() {
                         filtered = filtered.filter { it.zj == selectedSearchDay }
                     }
                     if (selectedSearchSection != "-1") {
-                        filtered = filtered.filter { LappClient.matchesSection(it, selectedSearchSection) }
+                        val isLegacyTerm = CourseUtils.isLegacy12NodeSemester(currentSearchXn, currentSearchXq)
+                        filtered = filtered.filter { LappClient.matchesSection(it, selectedSearchSection, isLegacyTerm) }
                     }
 
                     val merged = MergedSchoolCourse.fromLappItems(filtered)
@@ -1054,6 +1288,7 @@ class SchoolCourseSearchFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         defaultSlotQueryJob?.cancel()
+        onApplyImportedTerm = null
         _binding = null
     }
 }

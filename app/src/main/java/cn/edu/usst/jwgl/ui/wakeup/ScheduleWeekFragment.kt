@@ -40,6 +40,7 @@ class ScheduleWeekFragment : Fragment() {
     private lateinit var flScheduleContent: FrameLayout
 
     private var hasRendered = false
+    private var lastExamSessionHeightPx: Int = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -171,15 +172,46 @@ class ScheduleWeekFragment : Fragment() {
         }
 
         val itemHeightPx = dpToPx(table.itemHeight.toFloat())
-        val examSessionHeightPx = dpToPx(105f)
         val marTopPx = dpToPx(2f)
+
+        applyContentPadding()
+
+        val viewportHeightPx = svScheduleContent.height - svScheduleContent.paddingTop - svScheduleContent.paddingBottom
+        val examSessionHeightPx = computeExamSessionHeightPx(
+            viewportHeightPx = viewportHeightPx,
+            itemHeightPx = itemHeightPx,
+            marTopPx = marTopPx,
+            minHeightPx = dpToPx(156f),
+            maxHeightPx = dpToPx(204f),
+            sessionCount = ExamHelper.SESSIONS.size
+        )
+
+        if (isExamWeek) {
+            lastExamSessionHeightPx = examSessionHeightPx
+            if (svScheduleContent.height <= 0) {
+                svScheduleContent.post {
+                    if (!isAdded || svScheduleContent.height <= 0) return@post
+                    val updatedViewportHeightPx =
+                        svScheduleContent.height - svScheduleContent.paddingTop - svScheduleContent.paddingBottom
+                    val updatedExamHeightPx = computeExamSessionHeightPx(
+                        viewportHeightPx = updatedViewportHeightPx,
+                        itemHeightPx = itemHeightPx,
+                        marTopPx = marTopPx,
+                        minHeightPx = dpToPx(156f),
+                        maxHeightPx = dpToPx(204f),
+                        sessionCount = ExamHelper.SESSIONS.size
+                    )
+                    if (updatedExamHeightPx != lastExamSessionHeightPx) {
+                        renderSchedule()
+                    }
+                }
+            }
+        }
 
         val showDayParts = !isExamWeek && TimetableSettingHelper.isDayPartDividersEnabled(context)
         val morningEndNode = 5
         val afternoonEndNode = if (table.nodes <= 12) 9 else 10
         val eveningStartNode = afternoonEndNode + 1
-
-        applyContentPadding()
 
         // 3. Sidebar Nodes
         llSidebarNodes.removeAllViews()
@@ -275,6 +307,13 @@ class ScheduleWeekFragment : Fragment() {
         // 4. Week Columns and Course Cards
         llWeekColumnsContainer.removeAllViews()
 
+        val examColorMap = if (isExamWeek) {
+            buildExamColorMap(cachedExams, allCourses)
+        } else {
+            emptyMap()
+        }
+        val examAlphaHex = String.format("%02X", (255 * (table.itemAlpha.coerceIn(0, 100) / 100f)).toInt())
+
         val totalDays = 7
         val visibleDaysCount = run {
             var count = 0
@@ -341,29 +380,40 @@ class ScheduleWeekFragment : Fragment() {
                     val cardTopMargin = (sessionIdx - 1) * (examSessionHeightPx + marTopPx) + marTopPx
 
                     val examCard = TextView(context).apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            isForceDarkAllowed = false
+                        }
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             examSessionHeightPx
                         ).apply {
                             topMargin = cardTopMargin
                         }
-                        textSize = 10f
+                        textSize = table.itemTextSize.toFloat()
                         typeface = Typeface.DEFAULT_BOLD
-                        setPadding(dpToPx(4f), dpToPx(4f), dpToPx(4f), dpToPx(4f))
+                        val hPad = dpToPx(4f)
+                        val vPad = dpToPx(4f)
+                        setPadding(hPad, vPad, hPad, vPad)
                         gravity = Gravity.CENTER
-                        setLineSpacing(0f, 1.15f)
+                        setLineSpacing(0f, 1.05f)
+                        includeFontPadding = false
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        val singleLineHeight = lineHeight.coerceAtLeast(paint.getFontMetricsInt(null))
+                        maxLines = computeCardMaxLines(examSessionHeightPx, vPad, singleLineHeight)
 
                         val bgDrawable = (ContextCompat.getDrawable(context, R.drawable.course_item_bg)!!.mutate()) as GradientDrawable
-                        bgDrawable.setStroke(dpToPx(1.5f), 0xFF1565C0.toInt())
-                        bgDrawable.setColor(0xEE1E88E5.toInt())
+                        bgDrawable.setStroke(0, Color.TRANSPARENT)
+                        val rawHex = examColorMap[examColorKey(exam)] ?: CourseUtils.getColorHex(0)
+                        val baseHex = rawHex.removePrefix("#").takeLast(6)
+                        try {
+                            bgDrawable.setColor(Color.parseColor("#$examAlphaHex$baseHex"))
+                        } catch (e: Exception) {
+                            bgDrawable.setColor(Color.parseColor(rawHex))
+                        }
                         background = bgDrawable
                         setTextColor(Color.WHITE)
 
-                        val loc = if (exam.location.isNotBlank()) "@${exam.location}" else "@考场待定"
-                        val seat = if (exam.seatNumber.isNotBlank()) "座号:${exam.seatNumber}" else exam.examMethod.ifBlank { "考试" }
-                        val timeStr = exam.getTimeRangeString()
-
-                        text = "${exam.courseName}\n$loc\n$seat\n$timeStr"
+                        text = formatExamCardText(exam)
 
                         setOnClickListener {
                             showExamDetailDialog(exam)
@@ -788,6 +838,110 @@ class ScheduleWeekFragment : Fragment() {
             val availableHeight = (cardHeight - verticalPadding * 2).coerceAtLeast(1)
             val safeLineHeight = lineHeightPx.coerceAtLeast(1)
             return (availableHeight / safeLineHeight).coerceAtLeast(2)
+        }
+
+        fun computeExamSessionHeightPx(
+            viewportHeightPx: Int,
+            itemHeightPx: Int,
+            marTopPx: Int,
+            minHeightPx: Int,
+            maxHeightPx: Int,
+            sessionCount: Int = ExamHelper.SESSIONS.size
+        ): Int {
+            val safeMin = minHeightPx.coerceAtLeast(1)
+            val safeMax = maxHeightPx.coerceAtLeast(safeMin)
+            val count = sessionCount.coerceAtLeast(1)
+            val rawHeight = if (viewportHeightPx > 0) {
+                (viewportHeightPx - marTopPx * (count + 1)) / count
+            } else {
+                itemHeightPx * 3 + marTopPx * 2
+            }
+            return rawHeight.coerceIn(safeMin, safeMax)
+        }
+
+        fun examColorKey(exam: ExamItem): String {
+            val code = exam.courseCode.trim()
+            return if (code.isNotEmpty()) {
+                code.uppercase(java.util.Locale.ROOT)
+            } else {
+                exam.courseName.trim().lowercase(java.util.Locale.ROOT)
+            }
+        }
+
+        private fun normalizeHexColor(rawColor: String): String? {
+            val cleaned = rawColor.trim().removePrefix("#")
+            return when (cleaned.length) {
+                6 -> "#${cleaned.uppercase(java.util.Locale.ROOT)}"
+                8 -> "#${cleaned.substring(2).uppercase(java.util.Locale.ROOT)}"
+                else -> null
+            }
+        }
+
+        fun buildExamColorMap(exams: List<ExamItem>, allCourses: List<CourseBean>): Map<String, String> {
+            val colorByCode = mutableMapOf<String, String>()
+            val colorByName = mutableMapOf<String, String>()
+            for (course in allCourses) {
+                val normalizedColor = normalizeHexColor(course.color) ?: continue
+                val code = course.classCode.trim().uppercase(java.util.Locale.ROOT)
+                if (code.isNotEmpty() && !colorByCode.containsKey(code)) {
+                    colorByCode[code] = normalizedColor
+                }
+                val name = course.courseName.trim().lowercase(java.util.Locale.ROOT)
+                if (name.isNotEmpty() && !colorByName.containsKey(name)) {
+                    colorByName[name] = normalizedColor
+                }
+            }
+
+            val distinctExams = linkedMapOf<String, ExamItem>()
+            for (exam in exams) {
+                val key = examColorKey(exam)
+                if (key.isNotEmpty() && !distinctExams.containsKey(key)) {
+                    distinctExams[key] = exam
+                }
+            }
+
+            val result = linkedMapOf<String, String>()
+            val usedColors = mutableSetOf<String>()
+
+            // Pass 1: reuse matching regular-week course colors
+            for ((key, exam) in distinctExams) {
+                val code = exam.courseCode.trim().uppercase(java.util.Locale.ROOT)
+                val name = exam.courseName.trim().lowercase(java.util.Locale.ROOT)
+                val matchedColor = (if (code.isNotEmpty()) colorByCode[code] else null)
+                    ?: (if (name.isNotEmpty()) colorByName[name] else null)
+                if (matchedColor != null) {
+                    result[key] = matchedColor
+                    usedColors.add(matchedColor)
+                }
+            }
+
+            // Pass 2: assign distinct fallback palette colors avoiding already-used colors
+            val paletteSize = CourseUtils.CUSTOMIZED_COLORS.size
+            var fallbackIdx = 0
+            for (key in distinctExams.keys) {
+                if (result.containsKey(key)) continue
+                var pickedColor: String? = null
+                for (offset in 0 until paletteSize) {
+                    val candidate = normalizeHexColor(CourseUtils.getColorHex(offset)) ?: continue
+                    if (!usedColors.contains(candidate)) {
+                        pickedColor = candidate
+                        break
+                    }
+                }
+                if (pickedColor == null) {
+                    pickedColor = normalizeHexColor(CourseUtils.getColorHex(fallbackIdx++)) ?: "#4A90E2"
+                }
+                result[key] = pickedColor
+                usedColors.add(pickedColor)
+            }
+
+            return result
+        }
+
+        fun formatExamCardText(exam: ExamItem): String {
+            val loc = if (exam.location.isNotBlank()) "@${exam.location}" else "@考场待定"
+            val seat = if (exam.seatNumber.isNotBlank()) "座号:${exam.seatNumber}" else exam.examMethod.ifBlank { "考试" }
+            return "${exam.courseName}\n$loc\n$seat"
         }
 
         fun newInstance(week: Int, tableId: Int = -1): ScheduleWeekFragment {

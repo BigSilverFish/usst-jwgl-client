@@ -535,6 +535,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupMoreFeaturesPageListeners(mb: LayoutPageMoreFeaturesBinding) {
         mb.btnOpenDrawerMoreFeatures.setOnClickListener { openNavDrawer() }
         mb.rowMoreCourseSearch.setOnClickListener { switchTab(MainTab.COURSE_SEARCH) }
+        mb.rowMoreCourseSelection.setOnClickListener { openCourseSelectionWeb() }
+        mb.rowMoreAiChat.setOnClickListener {
+            cn.edu.usst.jwgl.ui.ai.AiChatActivity.start(this)
+        }
         mb.rowMoreFreeClassroom.setOnClickListener { switchTab(MainTab.FREE_CLASSROOM) }
         mb.rowMoreExamQuery.setOnClickListener { switchTab(MainTab.EXAM_QUERY) }
         mb.rowMoreGradeReports.setOnClickListener {
@@ -582,6 +586,10 @@ class MainActivity : AppCompatActivity() {
                 .setBlurRadius(20f)
             isMoreFeaturesBlurInitialized = true
         } catch (_: Exception) {}
+    }
+
+    private fun openCourseSelectionWeb() {
+        JwglWebActivity.start(this, JwglWebActivity.COURSE_SELECTION_TARGET_URL, "教务选课")
     }
 
     private fun scheduleStaggeredWarmup() {
@@ -1121,7 +1129,7 @@ class MainActivity : AppCompatActivity() {
                         if (cachedList.isNotEmpty() && db.courseBaseDao.getCourseOfTable(defaultT.id).isEmpty()) {
                             for (cached in cachedList) {
                                 val resolvedStartDate = RemoteConfigManager.resolveStartDateForTimetable(cached)
-                                WakeupScheduleImporter.importTimetableData(db, cached, resolvedStartDate)
+                                WakeupScheduleImporter.importTimetableData(db, cached, resolvedStartDate, setAsDefault = false)
                             }
                         }
                     } catch (e: Exception) {
@@ -1147,6 +1155,10 @@ class MainActivity : AppCompatActivity() {
                 val targetWeek = autoTarget?.week ?: 1
 
                 db.tableDao.setDefaultTable(targetTable.id)
+                try {
+                    CourseReminderManager.scheduleUpcomingReminders(this@MainActivity)
+                } catch (_: Exception) {
+                }
 
                 // 持久化当前课表配置供下次冷启动 0ms 秒级直出
                 TimetableSettingHelper.saveLastActiveTableInfo(
@@ -1428,6 +1440,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        adaptiveLayoutController.syncBottomNavVisibilityForTab(tab)
         syncActiveTabBlurAutoUpdate(tab)
     }
 
@@ -1509,6 +1522,12 @@ class MainActivity : AppCompatActivity() {
             sheet.setOnScheduleChangedListener {
                 currentWeek = -1
                 reloadTimetableFromDb()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        CourseReminderManager.scheduleUpcomingReminders(this@MainActivity)
+                    } catch (_: Exception) {
+                    }
+                }
             }
             sheet.show(supportFragmentManager, "ScheduleManagerBottomSheet")
         }
@@ -1651,7 +1670,7 @@ class MainActivity : AppCompatActivity() {
         val cachedExams = if (isExamWeek) cacheManager.getAllCachedExams() else emptyList()
         val allCourses = getTableCoursesCached(table.id)
 
-        binding.tvMonthHeader.text = if (isExamWeek) "${dateStrings[0]}\n月\n[考]" else "${dateStrings[0]}\n月"
+        binding.tvMonthHeader.text = if (isExamWeek) "${dateStrings[0]}月\n[考]" else "${dateStrings[0]}\n月"
         val isSysDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         val isDark = isSysDark || ThemeManager.getThemeMode(this) == ThemeManager.MODE_DARK
         binding.tvMonthHeader.setTextColor(if (isDark) Color.parseColor("#94A3B8") else androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary))
@@ -1938,6 +1957,16 @@ class MainActivity : AppCompatActivity() {
         binding.layoutDrawer.drawerItemSchoolSearch.setOnClickListener {
             closeNavDrawer()
             switchTab(MainTab.COURSE_SEARCH)
+        }
+
+        binding.layoutDrawer.drawerItemCourseSelection.setOnClickListener {
+            closeNavDrawer()
+            openCourseSelectionWeb()
+        }
+
+        binding.layoutDrawer.drawerItemAiChat.setOnClickListener {
+            closeNavDrawer()
+            cn.edu.usst.jwgl.ui.ai.AiChatActivity.start(this)
         }
 
         binding.layoutDrawer.drawerItemFreeClassroom.setOnClickListener {
