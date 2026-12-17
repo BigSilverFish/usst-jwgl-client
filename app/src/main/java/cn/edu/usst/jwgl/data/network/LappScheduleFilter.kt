@@ -101,14 +101,14 @@ internal object LappScheduleFilter {
         return false
     }
 
-    fun getQuerySectionRange(queryJc: String): IntRange? {
+    fun getQuerySectionRange(queryJc: String, isLegacy12Node: Boolean = false): IntRange? {
         if (queryJc == "-1" || queryJc.isBlank()) return null
         return when (queryJc) {
             "1-2", "01-02" -> 1..2
             "3-5", "03-05" -> 3..5
             "6-7", "06-07" -> 6..7
-            "8-9", "8-10", "08-09", "08-10" -> 8..10
-            "10-12", "11-13", "10-13" -> 11..13
+            "8-9", "8-10", "08-09", "08-10" -> if (isLegacy12Node) 8..9 else 8..10
+            "10-12", "11-13", "10-13" -> if (isLegacy12Node) 10..12 else 11..13
             else -> {
                 val parts = queryJc.split("-")
                 val start = parts[0].trim().toIntOrNull() ?: return null
@@ -118,8 +118,12 @@ internal object LappScheduleFilter {
         }
     }
 
-    fun matchesSection(c: LappCourseItem, queryJc: String): Boolean {
-        val qRange = getQuerySectionRange(queryJc) ?: return true
+    fun matchesSection(
+        c: LappCourseItem,
+        queryJc: String,
+        isLegacy12Node: Boolean = c.isLegacy12NodeSemester
+    ): Boolean {
+        val qRange = getQuerySectionRange(queryJc, isLegacy12Node) ?: return true
         val cStart = c.jc
         val cEnd = if (c.jccd > 0) c.jc + c.jccd - 1 else c.jc
         return maxOf(qRange.first, cStart) <= minOf(qRange.last, cEnd)

@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.network.FreeClassroomInfo
 import cn.edu.usst.jwgl.data.network.LappClient
+import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.databinding.LayoutPageFreeClassroomBinding
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
@@ -217,13 +218,27 @@ class FreeClassroomFragment : Fragment() {
         val todayIdx = dayOptions.indexOfFirst { it.second == todayZj }.coerceAtLeast(0)
         page.spinnerFreeDay.setSelection(todayIdx)
 
-        val sectionOptions = listOf(
-            Pair("1-2节 (08:00-09:25)", "1-2"),
-            Pair("3-5节 (09:45-11:55)", "3-5"),
-            Pair("6-7节 (13:00-14:25)", "6-7"),
-            Pair("8-10节 (14:45-16:55)", "8-9"),
-            Pair("11-13节(18:00-20:15)", "10-12")
-        )
+        val (curXnm, curXqm) = cn.edu.usst.jwgl.util.SemesterHelper.getCurrentSemester()
+        val currentXn = "$curXnm-${(curXnm.toIntOrNull() ?: 2026) + 1}"
+        val currentXq = if (curXqm == "3") "1" else if (curXqm == "12") "2" else "3"
+        val isLegacy = CourseUtils.isLegacy12NodeSemester(currentXn, currentXq)
+        val sectionOptions = if (isLegacy) {
+            listOf(
+                Pair("1-2节 (08:00-09:35)", "1-2"),
+                Pair("3-5节 (09:55-12:20)", "3-5"),
+                Pair("6-7节 (13:15-14:50)", "6-7"),
+                Pair("8-9节 (15:05-16:40)", "8-9"),
+                Pair("10-12节 (18:00-20:25)", "10-12")
+            )
+        } else {
+            listOf(
+                Pair("1-2节 (08:00-09:25)", "1-2"),
+                Pair("3-5节 (09:45-11:55)", "3-5"),
+                Pair("6-7节 (13:00-14:25)", "6-7"),
+                Pair("8-10节 (14:45-16:55)", "8-9"),
+                Pair("11-13节 (18:00-20:10)", "10-12")
+            )
+        }
         val sAdapter = ArrayAdapter(context, R.layout.item_spinner_free_classroom, sectionOptions.map { it.first })
         sAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown_free_classroom)
         page.spinnerFreeSection.adapter = sAdapter

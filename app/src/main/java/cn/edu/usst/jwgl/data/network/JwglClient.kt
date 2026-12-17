@@ -4,6 +4,8 @@ import android.util.Log
 import cn.edu.usst.jwgl.data.model.ExamItem
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.Interceptor
@@ -29,8 +31,11 @@ object JwglClient {
 
     private val gson = Gson()
     private val cookieJar = MemoryCookieJar()
+    private val sessionMutex = Mutex()
     @Volatile
     private var sessionOwnerStudentId: String? = null
+    @Volatile
+    private var lastLoginSuccessMs: Long = 0L
 
     // Deterministic redirect handler for CAS SSO multi-domain chains
     private val redirectInterceptor = Interceptor { chain ->
@@ -108,6 +113,7 @@ object JwglClient {
 
     fun clearSession() {
         sessionOwnerStudentId = null
+        lastLoginSuccessMs = 0L
         cookieJar.clear()
     }
 
@@ -135,6 +141,14 @@ object JwglClient {
     fun hasValidSession(): Boolean {
         val cookies = cookieJar.getAllCookies()
         return cookies.any { it.name.contains("JSESSIONID", ignoreCase = true) || it.name.contains("CASTGC", ignoreCase = true) }
+    }
+
+    suspend fun ensureSessionMatchesActiveAccount(context: android.content.Context?): Boolean {
+        if (context == null) return true
+        val expectedId = cn.edu.usst.jwgl.data.local.AuthPreferences.currentStudentId(context).trim()
+        if (expectedId.isBlank()) return true
+        if (sessionOwnerStudentId == expectedId && hasValidSession()) return true
+        return ensureSession(context)
     }
 
     suspend fun login(studentId: String, password: String): Result<StudentProfile> = withContext(Dispatchers.IO) {
@@ -174,6 +188,7 @@ object JwglClient {
                 if (casUrl.contains("jwglxt") || casUrl.contains("index_initMenu")) {
                     val profile = fetchStudentProfile(studentId)
                     sessionOwnerStudentId = profile.studentId.ifBlank { studentId.trim() }
+                    lastLoginSuccessMs = System.currentTimeMillis()
                     return@withContext Result.success(profile)
                 }
                 return@withContext Result.failure(IOException("无法解析 CAS 认证令牌"))
@@ -222,6 +237,7 @@ object JwglClient {
             Log.d(TAG, "Fetching student profile...")
             val profile = fetchStudentProfile(studentId)
             sessionOwnerStudentId = profile.studentId.ifBlank { studentId.trim() }
+            lastLoginSuccessMs = System.currentTimeMillis()
             Log.d(TAG, "Fetched student profile successfully for ${profile.name}")
             Result.success(profile)
         } catch (e: Exception) {
@@ -309,15 +325,27 @@ object JwglClient {
     }
 
     suspend fun ensureSession(context: android.content.Context): Boolean = withContext(Dispatchers.IO) {
-        val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
-        val id = auth.getStudentId()
-        val pwd = auth.getPassword()
-        if (id.isNotEmpty() && pwd.isNotEmpty()) {
+        val requestedAt = System.currentTimeMillis()
+        sessionMutex.withLock {
+            val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
+            val id = auth.getStudentId()
+            val pwd = auth.getPassword()
+            if (id.isEmpty() || pwd.isEmpty()) return@withLock false
+
+            val trimmedId = id.trim()
+            val elapsed = System.currentTimeMillis() - lastLoginSuccessMs
+            if (sessionOwnerStudentId == trimmedId &&
+                hasValidSession() &&
+                (lastLoginSuccessMs >= requestedAt || elapsed in 0..5_000L)
+            ) {
+                Log.d(TAG, "Ensuring session: reusing fresh CAS session for $trimmedId")
+                return@withLock true
+            }
+
             Log.d(TAG, "Ensuring session: performing silent CAS re-login...")
             val loginRes = login(id, pwd)
-            return@withContext loginRes.isSuccess
+            loginRes.isSuccess
         }
-        false
     }
 
     suspend fun fetchStudentProfile(
@@ -594,6 +622,9 @@ object JwglClient {
      */
     suspend fun fetchAcademicProgress(context: android.content.Context? = null): Result<cn.edu.usst.jwgl.data.model.AcademicProgress> = withContext(Dispatchers.IO) {
         try {
+            if (context != null && !ensureSessionMatchesActiveAccount(context)) {
+                return@withContext Result.failure(IOException("教务会话与当前账号不匹配，请重新登录"))
+            }
             val url = "https://jwgl.usst.edu.cn/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default"
             Log.d(TAG, "Fetching academic progress from $url...")
             val req = Request.Builder()
@@ -695,11 +726,11 @@ object JwglClient {
             return emptyList()
         }
 
-        return parseAcademicCourses(raw)
+        return parseAcademicCourses(raw, categoryId)
     }
 
-    internal fun parseAcademicCourses(raw: String): List<cn.edu.usst.jwgl.data.model.AcademicCourse> =
-        JwglAcademicParser.parseAcademicCourses(raw)
+    internal fun parseAcademicCourses(raw: String, categoryId: String = "", categoryName: String = ""): List<cn.edu.usst.jwgl.data.model.AcademicCourse> =
+        JwglAcademicParser.parseAcademicCourses(raw, categoryId, categoryName)
 
     suspend fun fetchTimetable(
         xnm: String = "2025",
@@ -726,6 +757,9 @@ object JwglClient {
         context: android.content.Context? = null
     ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
         try {
+            if (context != null && !ensureSessionMatchesActiveAccount(context)) {
+                return@withContext Result.failure(IOException("教务会话与当前账号不匹配，请重新登录"))
+            }
             Log.d(TAG, "Fetching fast timetable for xnm=$xnm, xqm=$xqm from $FAST_TIMETABLE_URL...")
             val formBody = FormBody.Builder()
                 .add("_search", "false")
@@ -801,6 +835,9 @@ object JwglClient {
         context: android.content.Context? = null
     ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
         try {
+            if (context != null && !ensureSessionMatchesActiveAccount(context)) {
+                return@withContext Result.failure(IOException("教务会话与当前账号不匹配，请重新登录"))
+            }
             Log.d(TAG, "Fetching standard timetable for xnm=$xnm, xqm=$xqm from $TIMETABLE_URL...")
             val formBody = FormBody.Builder()
                 .add("xnm", xnm)

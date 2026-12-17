@@ -186,6 +186,20 @@ data class TronClassCourse(
     }
 }
 
+internal val STRICT_ATTENDED_ROLLCALL_STATUSES = setOf(
+    "on_call_fine",
+    "on_call_arrive_late",
+    "on_call_leave_early",
+    "on_call_arrive_late_leave_early",
+    "present",
+    "attended",
+    "late",
+    "leave_early"
+)
+
+internal fun String?.cleanRollcallStatusToken(): String? =
+    this?.lowercase()?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+
 data class TronClassRollcall(
     @SerializedName("id")
     val id: Long,
@@ -242,9 +256,27 @@ data class TronClassRollcall(
     val rollcallTime: String? = null,
 
     @SerializedName("is_expired")
-    val isExpired: Boolean = false
+    val isExpired: Boolean = false,
+
+    @SerializedName("rollcall_status")
+    val rollcallStatus: String? = null
 ) : Serializable {
     fun getEffectiveId(): Long = if (id > 0) id else rollcallId
+
+    fun isConfirmedAttendance(): Boolean {
+        val explicitStudent = studentStatus.cleanRollcallStatusToken()
+        if (explicitStudent != null) return explicitStudent in STRICT_ATTENDED_ROLLCALL_STATUSES
+        val topStatus = status.cleanRollcallStatusToken()
+        val rcStatus = rollcallStatus.cleanRollcallStatusToken()
+        return topStatus in STRICT_ATTENDED_ROLLCALL_STATUSES || rcStatus in STRICT_ATTENDED_ROLLCALL_STATUSES
+    }
+
+    fun isExplicitlyAbsent(): Boolean {
+        if (isConfirmedAttendance()) return false
+        val explicitStudent = studentStatus.cleanRollcallStatusToken()
+        if (explicitStudent != null) return explicitStudent == "absent"
+        return status.cleanRollcallStatusToken() == "absent" || rollcallStatus.cleanRollcallStatusToken() == "absent"
+    }
 
     fun getNormalizedType(): String {
         val types = mutableSetOf<String>()
@@ -351,6 +383,20 @@ data class TronClassStudentRollcall(
     fun isLeave(): Boolean {
         val s = getEffectiveStatus()
         return s.contains("leave") && !s.contains("leave_early")
+    }
+
+    fun isConfirmedAttendanceForActiveRollcall(): Boolean {
+        val explicitStudent = studentStatus.cleanRollcallStatusToken()
+        if (explicitStudent != null) return explicitStudent in STRICT_ATTENDED_ROLLCALL_STATUSES
+        val topStatus = status.cleanRollcallStatusToken()
+        val rcStatus = rollcallStatus.cleanRollcallStatusToken()
+        return topStatus in STRICT_ATTENDED_ROLLCALL_STATUSES || rcStatus in STRICT_ATTENDED_ROLLCALL_STATUSES
+    }
+
+    fun isExplicitlyUnconfirmedForActiveRollcall(): Boolean {
+        if (isConfirmedAttendanceForActiveRollcall()) return false
+        val s = studentStatus.cleanRollcallStatusToken() ?: return true
+        return s in setOf("absent", "on_call", "in_progress")
     }
 
     fun getNormalizedType(): String {

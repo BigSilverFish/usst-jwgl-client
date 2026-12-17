@@ -226,13 +226,41 @@
                                 android:orientation="vertical"
                                 android:padding="16dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <LinearLayout
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:text="作业题目与要求说明"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold" />
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="作业题目与要求说明"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="15sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/btnHomeworkAiHelp"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:background="@drawable/bg_badge_rounded"
+                                        android:backgroundTint="@color/primary_container"
+                                        android:clickable="true"
+                                        android:drawablePadding="4dp"
+                                        android:focusable="true"
+                                        android:gravity="center_vertical"
+                                        android:paddingHorizontal="10dp"
+                                        android:paddingVertical="4dp"
+                                        android:text="AI 思路解析"
+                                        android:textColor="@color/on_primary_container"
+                                        android:textSize="11.5sp"
+                                        android:textStyle="bold"
+                                        android:visibility="gone"
+                                        app:drawableStartCompat="@drawable/ic_ai_sparkle"
+                                        app:drawableTint="@color/on_primary_container" />
+                                </LinearLayout>
 
                                 <TextView
                                     android:id="@+id/tvRequirementDesc"

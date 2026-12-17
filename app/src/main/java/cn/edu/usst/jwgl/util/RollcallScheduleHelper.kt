@@ -40,12 +40,10 @@ object RollcallScheduleHelper {
         val list = mutableListOf<ScheduledClassSession>()
         try {
             val db = AppDatabase.getDatabase(context)
-            val activeTable = db.tableDao.getDefaultTable()
-            val weekNum = CourseUtils.countWeek(activeTable.startDate, dayCal)
-
-            if (weekNum !in 1..activeTable.maxWeek) {
-                return emptyList()
-            }
+            val ongoingTarget = CourseUtils.findOngoingTableForDate(db.tableDao.getAllTables(), dayCal)
+                ?: return emptyList()
+            val activeTable = ongoingTarget.table
+            val weekNum = ongoingTarget.week
 
             val dayOfWeek = dayCal.get(Calendar.DAY_OF_WEEK)
             val dayNumber = if (dayOfWeek == Calendar.SUNDAY) 7 else (dayOfWeek - 1)

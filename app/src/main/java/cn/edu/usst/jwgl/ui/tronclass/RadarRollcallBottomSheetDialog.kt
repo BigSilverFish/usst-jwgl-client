@@ -130,7 +130,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
         if (!isChaoXingMode && rollcallId > 0) {
             binding.tvRadarAttendanceStats.visibility = View.VISIBLE
-            binding.tvRadarAttendanceStats.text = "正在查询已签到人数..."
+            binding.tvRadarAttendanceStats.text = "👥 正在查询已签到人数..."
             val client = TronClassClient(requireContext().applicationContext)
             viewLifecycleOwner.lifecycleScope.launch {
                 val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -151,15 +151,15 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
 
         binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
+
+        // 默认签到方式设为本机定位模式 (手机原生 GPS / 基站定位)
         binding.rbModeCurrentGps.isChecked = true
-        binding.layoutGpsStatus.visibility = View.VISIBLE
         checkLocationPermissionAndFetch()
     }
 
     private fun setupListeners() {
         binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
             if (checkedId == R.id.rbModeCurrentGps) {
-                binding.layoutGpsStatus.visibility = View.VISIBLE
                 checkLocationPermissionAndFetch()
             }
         }
@@ -239,7 +239,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         val locationManager = requireContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
             locationSelection.cancelDeviceRequest()
-            binding.tvGpsStatus.text = "设备无可用定位模块"
+            binding.tvGpsStatus.text = "设备无可用定位模块，建议切回教学楼基准"
             return
         }
 
@@ -259,12 +259,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
         val cachedAccepted = locationSelection.selected
         if (cachedAccepted != null && acceptedRawLoc != null) {
-            renderAcceptedDeviceLocation(cachedAccepted)
+            renderAcceptedDeviceLocation(cachedAccepted, acceptedRawLoc)
             if ((cachedAccepted.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
                 return
             }
         }
 
+        // 同时发起实时单次定位监听以获得最新高精数据（严格校验代次、2分钟有效期与100m精度门槛）
         var updateRequested = false
         try {
             val listener = object : LocationListener {
@@ -278,7 +279,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     if (locationSelection.acceptDeviceLocation(requestGen, candidate, System.currentTimeMillis())) {
                         val normalized = locationSelection.selected
                         if (normalized != null) {
-                            renderAcceptedDeviceLocation(normalized)
+                            renderAcceptedDeviceLocation(normalized, loc)
                         }
                         if ((normalized?.accuracyMeters ?: Double.MAX_VALUE) <= RadarLocationSelection.TARGET_DEVICE_ACCURACY_METERS) {
                             stopDeviceLocationUpdates()
@@ -316,7 +317,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             activeLocationListener = null
             if (locationSelection.selected == null) {
                 locationSelection.cancelDeviceRequest()
-                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，请检查系统定位设置"
+                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，建议使用教学楼基准定位"
             }
             return
         }
@@ -337,11 +338,11 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         }
     }
 
-    private fun renderAcceptedDeviceLocation(accepted: RollcallLocation) {
+    private fun renderAcceptedDeviceLocation(accepted: RollcallLocation, rawLoc: Location) {
         val b = _binding ?: return
         if (!isAdded) return
 
-        // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标
+        // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标，直接使用避免二次偏转
         selectedLatitude = accepted.latitude
         selectedLongitude = accepted.longitude
         selectedAccuracy = accepted.accuracyMeters ?: 15.0
@@ -439,7 +440,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
                 val res = result.getOrNull()
                 if (res != null && res.isSuccess) {
-                    Toast.makeText(requireContext(), "位置签到成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "🎉 位置签到成功", Toast.LENGTH_SHORT).show()
                     onSignSuccessListener?.invoke()
                     dismiss()
                 } else {
@@ -447,7 +448,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("重新定位重试", null)
+                        .setPositiveButton("调整基准重试", null)
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -472,7 +473,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
             val res = result.getOrNull()
             if (res != null && res.success) {
-                Toast.makeText(requireContext(), "雷达签到成功", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "🎉 雷达签到成功", Toast.LENGTH_SHORT).show()
                 onSignSuccessListener?.invoke()
                 dismiss()
             } else {
@@ -480,7 +481,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("重新定位重试", null)
+                    .setPositiveButton("调整基准重试", null)
                     .setNegativeButton("放弃", null)
                     .show()
             }
@@ -495,6 +496,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         super.onDestroyView()
         stopDeviceLocationUpdates()
         locationSelection.cancelDeviceRequest()
+        TronClassFragment.refreshRollcallCardState()
         _binding = null
     }
 

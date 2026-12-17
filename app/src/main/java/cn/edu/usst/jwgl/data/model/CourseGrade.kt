@@ -60,13 +60,18 @@ data class AcademicCourse(
     val credits: Double = 0.0,
     val term: String = "",
     val score: String = "",
-    val status: String = "other" // passed, inProgress, failed, notStarted, substituted, other
+    val status: String = "other", // passed, inProgress, failed, notStarted, substituted, other
+    val suggestedSemester: String = "", // 培养方案建议修读学期 (归一化为如 "2026-2027-2")
+    val suggestedTermOrder: Int = 0,    // 培养方案相对修读学期序号 (1..8)
+    val courseNature: String = "",      // 课程性质 (必修 / 限选 / 任选等)
+    val categoryId: String = "",        // 学分树所属节点ID
+    val categoryName: String = ""       // 学分树所属节点名称
 ) : Serializable {
     val isPassed: Boolean get() = status == "passed"
     val isInProgress: Boolean get() = status == "inProgress"
     val isFailed: Boolean get() = status == "failed"
     val isNotStarted: Boolean get() = status == "notStarted"
-    val isSubstituted: Boolean get() = status == "substituted" || (status == "other" && name.contains("工程学导论"))
+    val isSubstituted: Boolean get() = status == "substituted"
 
     val statusLabel: String
         get() = when {

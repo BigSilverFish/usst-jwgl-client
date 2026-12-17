@@ -20,6 +20,8 @@ enum class SettingsItemId {
     ROLLCALL_ALERT_MODE,
     POWERFUL_REMINDER,
     NOTIFICATION_DIAGNOSTIC,
+    ROLLCALL_DIAGNOSTIC_LOG,
+    AI_LLM_CONFIG,
     CHECK_UPDATE,
     GITHUB_REPO,
     DISCLAIMER,
@@ -59,6 +61,7 @@ data class ProfileSettingsState(
     val className: String,
     val gradeDisplay: String,
     val gender: String,
+    val englishLevel: String = "",
     val isArchiveExpanded: Boolean,
     val isGuestMode: Boolean,
     val isTabletLandscape: Boolean,
@@ -85,6 +88,9 @@ data class ProfileSettingsState(
     val hasOverlayPermission: Boolean,
     val isPowerfulReminderEnabled: Boolean,
     val missingDiagnosticCount: Int,
+    val rollcallDiagnosticLogCount: Int = 0,
+    val isAiConfigured: Boolean = false,
+    val aiModelLabel: String = "未配置",
     val appVersionLabel: String,
     val semesterSummary: String
 )
@@ -103,7 +109,8 @@ sealed class SettingsRowModel {
         val major: String,
         val className: String,
         val gradeDisplay: String,
-        val gender: String
+        val gender: String,
+        val englishLevel: String = ""
     ) : SettingsRowModel() {
         override val stableId: String = "profile_card"
     }

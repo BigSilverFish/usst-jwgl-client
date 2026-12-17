@@ -137,7 +137,11 @@ internal object JwglAcademicParser {
         return lastParent
     }
 
-    fun parseAcademicCourses(raw: String): List<AcademicCourse> {
+    fun parseAcademicCourses(
+        raw: String,
+        categoryId: String = "",
+        categoryName: String = ""
+    ): List<AcademicCourse> {
         val trimmed = raw.trim()
         if (!trimmed.startsWith("[")) return emptyList()
         val listType = object : TypeToken<List<Map<String, Any?>>>() {}.type
@@ -152,7 +156,7 @@ internal object JwglAcademicParser {
                 val v = this[key] ?: this[key.lowercase()] ?: this[key.uppercase()]
                 if (v != null) {
                     val s = v.toString().trim()
-                    if (s.isNotEmpty()) return s
+                    if (s.isNotEmpty() && !s.equals("null", ignoreCase = true)) return s
                 }
             }
             return ""
@@ -165,9 +169,19 @@ internal object JwglAcademicParser {
             val code = item.getVal("KCH", "kch", "KCH_ID", "kch_id")
             val creditsStr = item.getVal("XF", "xf", "JHXF", "jhxf")
             val credits = creditsStr.toDoubleOrNull() ?: 0.0
-            val xnm = item.getVal("XNMC", "xnmmc", "JYXDXNMC", "jyxdxnmmc", "CJXNMC", "cjxnmc")
-            val xqm = item.getVal("XQMMC", "xqmmc", "JYXDXQMC", "jyxdxqmc", "CJXQMC", "cjxqmc")
-            val term = "$xnm $xqm".trim()
+            // 实际修读/成绩学期
+            val takenXnm = item.getVal("XNMC", "xnmmc", "CJXNMC", "cjxnmc", "XNM", "xnm")
+            val takenXqm = item.getVal("XQMMC", "xqmmc", "CJXQMC", "cjxqmc", "XQM", "xqm")
+            // 培养方案建议修读学期（修正 jyxdxnmc 键名并兼容旧别名）
+            val planXnm = item.getVal("JYXDXNMC", "jyxdxnmc", "JYXDXNM", "jyxdxnm", "jyxdxnmmc")
+            val planXqm = item.getVal("JYXDXQMC", "jyxdxqmc", "JYXDXQM", "jyxdxqm", "KKXQ", "kkxq")
+
+            val effectiveDisplayXnm = takenXnm.ifEmpty { planXnm }
+            val effectiveDisplayXqm = takenXqm.ifEmpty { planXqm }
+            val term = "$effectiveDisplayXnm $effectiveDisplayXqm".trim()
+
+            val (suggestedSem, suggestedOrder) = normalizeSuggestedSemester(planXnm, planXqm)
+            val courseNature = item.getVal("KCXZMC", "kcxzmc", "KCXZ", "kcxz", "KCLBMC", "kclbmc")
             val score = item.getVal("CJ", "cj", "MAXCJ", "maxcj", "BFZCJ", "bfzcj")
             val xdzt = item.getVal("XDZT", "xdzt")
             out.add(
@@ -177,10 +191,54 @@ internal object JwglAcademicParser {
                     credits = credits,
                     term = term,
                     score = score,
-                    status = AcademicCourse.statusOf(xdzt)
+                    status = AcademicCourse.statusOf(xdzt),
+                    suggestedSemester = suggestedSem,
+                    suggestedTermOrder = suggestedOrder,
+                    courseNature = courseNature,
+                    categoryId = categoryId,
+                    categoryName = categoryName
                 )
             )
         }
         return out
+    }
+
+    internal fun normalizeSuggestedSemester(planXnm: String, planXqm: String): Pair<String, Int> {
+        val rawXnm = planXnm.trim()
+        val rawXqm = planXqm.trim()
+        var order = 0
+        if (rawXnm.isEmpty() && rawXqm.isNotEmpty()) {
+            val orderMatch = Regex("""(?:第\s*)?([1-8])(?:\s*学期)?""").find(rawXqm)
+            if (orderMatch != null && !rawXqm.contains("-")) {
+                order = orderMatch.groupValues[1].toIntOrNull() ?: 0
+                return "" to order
+            }
+        }
+        if (rawXnm.isEmpty()) return "" to 0
+
+        val yearRange = when {
+            Regex("""^\d{4}-\d{4}$""").matches(rawXnm) -> rawXnm
+            Regex("""^\d{4}$""").matches(rawXnm) -> {
+                val y = rawXnm.toIntOrNull() ?: return "" to 0
+                "$y-${y + 1}"
+            }
+            else -> {
+                val m = Regex("""(\d{4})[-~](\d{4})""").find(rawXnm)
+                if (m != null) "${m.groupValues[1]}-${m.groupValues[2]}" else ""
+            }
+        }
+        if (yearRange.isEmpty()) return "" to 0
+
+        val semNum = when {
+            rawXqm == "3" || rawXqm == "1" || rawXqm.contains("一") -> "1"
+            rawXqm == "12" || rawXqm == "2" || rawXqm.contains("二") -> "2"
+            rawXqm == "16" || rawXqm.contains("三") -> "3"
+            else -> {
+                val d = Regex("""([12])""").find(rawXqm)?.groupValues?.get(1) ?: ""
+                d
+            }
+        }
+        val normalized = if (semNum.isNotEmpty()) "$yearRange-$semNum" else yearRange
+        return normalized to order
     }
 }

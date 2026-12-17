@@ -1,12 +1,12 @@
 {
   "app_version": {
-    "version_code": 15,
-    "version_name": "1.3.4",
-    "release_date": "2026-12-03",
-    "release_notes": "1. 流畅度大幅提升：深度重构冷启动缓存预热与成绩页列表渲染，修复切换成绩页与课程门户时的卡顿和黑屏闪现问题；\n2. 导航与界面优化：底栏模式新增「将成绩查询收入更多功能」可选开关（默认关闭），开启后可精简为四栏并与成绩证明合并；移除课表与成绩页底部水印；\n3. 签到与稳定性：学习通签到统一接入内置 WebView 提升兼容性，精简冗余模块并优化直播容灾与整体稳定性。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.3.4",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.3.4/app-release.apk",
-    "sha256": "047cb89b095510640373a3726fbfa0a420d5281a11379b79c835fb183b1f7cc1",
+    "version_code": 16,
+    "version_name": "1.4.0",
+    "release_date": "2026-12-17",
+    "release_notes": "1. 全新直录播与字幕讲义：新增 Media3 原生播放器与画中画，支持实时/离线字幕转写、全局悬浮字幕、音视频导出及一键生成课堂讲义；\n2. AI 学习助手上线：支持通用多模态对话、畅课/超星作业题目「思路启发 / 完整解析」及 PDF/Office 附件解析，内置离线公式渲染并支持校内 ai.usst.edu.cn 一键同步；\n3. 全校课表与体验升级：全校课表支持本地 CSV 导入，新增官方教务选课直通入口，升级畅课签到三态自动核实与脱敏诊断日志，优化考试周课表与桌面微件体验。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.0",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.0/app-release.apk",
+    "sha256": "d77f33282ee31d8bb5f959257f3b770495afe6d60c2ed471b492eda3db51e9f8",
     "force_update": false
   },
   "semester_config": {
@@ -112,5 +112,6 @@
     "title": "欢迎使用上理课表",
     "content": "课表已支持校历开学日期与放假调休自动更正。",
     "show_dialog": false
-  }
+  },
+  "selection_windows": []
 }

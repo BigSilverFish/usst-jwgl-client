@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.model.LappCourseItem
+import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
@@ -270,11 +271,20 @@ val ALL_KNOWN_BUILDINGS = listOf(
     fun isCourseActiveInWeek(c: LappCourseItem, targetWeek: Int): Boolean =
         LappScheduleFilter.isCourseActiveInWeek(c, targetWeek)
 
-    fun getQuerySectionRange(queryJc: String): IntRange? =
-        LappScheduleFilter.getQuerySectionRange(queryJc)
+    fun getQuerySectionRange(queryJc: String, isLegacy12Node: Boolean = false): IntRange? =
+        LappScheduleFilter.getQuerySectionRange(queryJc, isLegacy12Node)
 
-    fun matchesSection(c: LappCourseItem, queryJc: String): Boolean =
-        LappScheduleFilter.matchesSection(c, queryJc)
+    fun matchesSection(
+        c: LappCourseItem,
+        queryJc: String,
+        isLegacy12Node: Boolean = c.isLegacy12NodeSemester
+    ): Boolean = LappScheduleFilter.matchesSection(c, queryJc, isLegacy12Node)
+
+    private fun JSONObject.optCleanString(key: String, default: String = ""): String {
+        if (isNull(key)) return default
+        val value = optString(key, default)
+        return if (value.trim().equals("null", ignoreCase = true)) default else value
+    }
 
     private val fullScheduleMemoryCache get() = LappScheduleCacheStore.fullScheduleMemoryCache
     private val fullScheduleReads get() = LappScheduleCacheStore.fullScheduleReads
@@ -292,14 +302,41 @@ val ALL_KNOWN_BUILDINGS = listOf(
     fun getFullSchoolScheduleCached(context: Context, xn: String, xq: String): Pair<Long, List<LappCourseItem>>? =
         LappScheduleCacheStore.getFullSchoolScheduleCached(context, xn, xq)
 
-    internal fun shouldSelfHealWithPreset(localSize: Int?, locallyVerified: Boolean, presetSize: Int): Boolean =
-        LappScheduleCacheStore.shouldSelfHealWithPreset(localSize, locallyVerified, presetSize)
+    internal fun shouldSelfHealWithPreset(
+        localSize: Int?,
+        locallyVerified: Boolean,
+        presetSize: Int,
+        isManualImport: Boolean = false
+    ): Boolean = LappScheduleCacheStore.shouldSelfHealWithPreset(localSize, locallyVerified, presetSize, isManualImport)
 
     internal fun shouldRejectUpstreamScheduleOverwrite(fetchedSize: Int, existingSize: Int): Boolean =
         LappScheduleCacheStore.shouldRejectUpstreamScheduleOverwrite(fetchedSize, existingSize)
 
     private fun saveFullSchoolSchedule(context: Context, xn: String, xq: String, list: List<LappCourseItem>, verified: Boolean = false): Long =
         LappScheduleCacheStore.saveFullSchoolSchedule(context, xn, xq, list, verified)
+
+    /**
+     * 导入手动抓取的全校课表 CSV 数据并持久化为已核验全量缓存
+     */
+    fun importFullSchoolSchedule(
+        context: Context,
+        xn: String,
+        xq: String,
+        list: List<LappCourseItem>
+    ): Long {
+        val savedTime = LappScheduleCacheStore.saveFullSchoolSchedule(
+            context = context,
+            xn = xn,
+            xq = xq,
+            list = list,
+            verified = true,
+            manualImport = true
+        )
+        lastQueryFromCache = true
+        lastQueryFullCacheVerified = true
+        lastQueryCacheTime = savedTime
+        return savedTime
+    }
 
     /**
      * 获取或拉取全校课表全量缓存（初次加载时全量分页拉取并缓存至本地）
@@ -434,30 +471,30 @@ val ALL_KNOWN_BUILDINGS = listOf(
                 val item = dataArr.getJSONObject(i)
                 list.add(
                     LappCourseItem(
-                        id = item.optString("id"),
-                        bjdm = item.optString("bjdm"),
-                        bjmc = item.optString("bjmc"),
-                        kcdm = item.optString("kcdm"),
-                        kcmc = item.optString("kcmc"),
-                        kclx = item.optString("kclx"),
-                        xf = item.optString("xf"),
-                        xs = item.optString("xs"),
-                        xy = item.optString("xy"),
-                        lsmc = item.optString("lsmc"),
-                        lsgh = item.optString("lsgh"),
-                        lszc = item.optString("lszc"),
+                        id = item.optCleanString("id"),
+                        bjdm = item.optCleanString("bjdm"),
+                        bjmc = item.optCleanString("bjmc"),
+                        kcdm = item.optCleanString("kcdm"),
+                        kcmc = item.optCleanString("kcmc"),
+                        kclx = item.optCleanString("kclx"),
+                        xf = item.optCleanString("xf"),
+                        xs = item.optCleanString("xs"),
+                        xy = item.optCleanString("xy"),
+                        lsmc = item.optCleanString("lsmc"),
+                        lsgh = item.optCleanString("lsgh"),
+                        lszc = item.optCleanString("lszc"),
                         zj = item.optInt("zj", 1),
                         jc = item.optInt("jc", 1),
                         jccd = item.optInt("jccd", 2),
-                        classTimeBegin = item.optString("classTimeBegin"),
-                        classTimeEnd = item.optString("classTimeEnd"),
-                        jsdd = item.optString("jsdd"),
-                        jsbh = item.optString("jsbh"),
+                        classTimeBegin = item.optCleanString("classTimeBegin"),
+                        classTimeEnd = item.optCleanString("classTimeEnd"),
+                        jsdd = item.optCleanString("jsdd"),
+                        jsbh = item.optCleanString("jsbh"),
                         qsz = item.optInt("qsz", 1),
                         jsz = item.optInt("jsz", 18),
-                        zc = item.optString("zc"),
-                        xn = item.optString("xn"),
-                        xq = item.optString("xq")
+                        zc = item.optCleanString("zc"),
+                        xn = item.optCleanString("xn"),
+                        xq = item.optCleanString("xq")
                     )
                 )
             }
@@ -510,7 +547,8 @@ val ALL_KNOWN_BUILDINGS = listOf(
                 filtered = filtered.filter { it.zj == zj }
             }
             if (jc != "-1" && jc.isNotEmpty()) {
-                filtered = filtered.filter { matchesSection(it, jc) }
+                val isLegacyTerm = CourseUtils.isLegacy12NodeSemester(xn, xq)
+                filtered = filtered.filter { matchesSection(it, jc, isLegacyTerm) }
             }
             if (kcmc.isNotEmpty()) {
                 val normKcmc = normalizeKeyword(kcmc)
@@ -754,10 +792,11 @@ val ALL_KNOWN_BUILDINGS = listOf(
             }
 
             if (allCourses != null) {
+                val isLegacyTerm = CourseUtils.isLegacy12NodeSemester(xn, xq)
                 coursesSource = allCourses
                 val matchedCourses = allCourses.filter { c ->
                     (zj <= 0 || c.zj == zj) &&
-                    matchesSection(c, jc) &&
+                    matchesSection(c, jc, isLegacyTerm) &&
                     isCourseActiveInWeek(c, targetWeek)
                 }
                 for (c in matchedCourses) {
@@ -788,8 +827,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
                     return@withContext Result.failure(Exception("时段课表尚未完整获取，暂不能准确判断空教室"))
                 }
                 coursesSource = courses
+                val isLegacyTerm = CourseUtils.isLegacy12NodeSemester(xn, xq)
                 for (c in courses) {
-                    if (c.jsdd.isNotEmpty() && isCourseActiveInWeek(c, targetWeek) && matchesSection(c, jc)) {
+                    if (c.jsdd.isNotEmpty() && isCourseActiveInWeek(c, targetWeek) && matchesSection(c, jc, isLegacyTerm)) {
                         occupiedMap[c.jsdd] = c
                         occupiedMap[normalizeClassroomName(c.jsdd)] = c
                     }

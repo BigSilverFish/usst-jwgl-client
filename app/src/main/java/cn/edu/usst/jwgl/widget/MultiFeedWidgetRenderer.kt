@@ -79,7 +79,17 @@ internal object MultiFeedWidgetRenderer {
         }
         views.setInt(R.id.llWidgetRoot, "setBackgroundResource", config.getBackgroundResId(isDark))
         val primaryTextColor = if (isDark) Color.parseColor("#F3F4F6") else Color.parseColor("#1D2939")
+        val secondaryTextColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#667085")
+        val tertiaryTextColor = if (isDark) Color.parseColor("#9CA3AF") else Color.parseColor("#98A2B3")
         views.setTextColor(R.id.tvWidgetHeaderDate, primaryTextColor)
+        views.setTextColor(R.id.tvWidgetEmptyTitle, secondaryTextColor)
+        views.setTextColor(R.id.tvWidgetEmptySubtitle, tertiaryTextColor)
+
+        val badgeStyle = WidgetFeedItemBinder.resolveBadgeStyle(isDark)
+        views.setInt(R.id.tvWidgetStatusBadge, "setBackgroundResource", badgeStyle.bgResId)
+        views.setTextColor(R.id.tvWidgetStatusBadge, badgeStyle.textColor)
+        views.setInt(R.id.btnWidgetResetToday, "setBackgroundResource", badgeStyle.bgResId)
+        views.setTextColor(R.id.btnWidgetResetToday, badgeStyle.textColor)
 
         // 2. 顶部标签可见性、计数与选中态样式
         views.setViewVisibility(R.id.tabWidgetSchedule, if (showScheduleTab) View.VISIBLE else View.GONE)
@@ -92,9 +102,9 @@ internal object MultiFeedWidgetRenderer {
             if (noticesCount > 0) "通知($noticesCount)" else "通知"
         )
 
-        styleTabPill(views, R.id.tabWidgetSchedule, activeTab == WidgetConfig.TAB_SCHEDULE)
-        styleTabPill(views, R.id.tabWidgetTodos, activeTab == WidgetConfig.TAB_TODOS)
-        styleTabPill(views, R.id.tabWidgetNotices, activeTab == WidgetConfig.TAB_NOTICES)
+        styleTabPill(views, R.id.tabWidgetSchedule, activeTab == WidgetConfig.TAB_SCHEDULE, isDark)
+        styleTabPill(views, R.id.tabWidgetTodos, activeTab == WidgetConfig.TAB_TODOS, isDark)
+        styleTabPill(views, R.id.tabWidgetNotices, activeTab == WidgetConfig.TAB_NOTICES, isDark)
 
         val immutableFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -143,16 +153,6 @@ internal object MultiFeedWidgetRenderer {
             }
         }
 
-        // 4. 绑定 ListView 数据源
-        val serviceIntent = Intent(context, TodayScheduleWidgetService::class.java).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            putExtra(TodayScheduleWidgetProvider.EXTRA_DAY_OFFSET, dayOffset)
-            putExtra(TodayScheduleWidgetService.EXTRA_ACTIVE_TAB, activeTab)
-            data = Uri.parse("usst_widget://multi_${appWidgetId}_tab_${activeTab}_offset_$dayOffset")
-        }
-        views.setRemoteAdapter(R.id.lvWidgetCourses, serviceIntent)
-        views.setEmptyView(R.id.lvWidgetCourses, R.id.llWidgetEmpty)
-
         // 5. 列表项点击模板 (必须 FLAG_MUTABLE 以保留子项 fillInIntent 参数)
         val templateIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -192,18 +192,48 @@ internal object MultiFeedWidgetRenderer {
         )
         views.setOnClickPendingIntent(R.id.btnWidgetRefresh, refreshPi)
 
-        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.lvWidgetCourses)
-        appWidgetManager.updateAppWidget(appWidgetId, views)
+        // 4. 绑定 ListView 数据源 (API 31+ 使用 RemoteCollectionItems 避免 IPC 序列化与跨进程刷新竞态)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val feedItems = WidgetFeedItemBinder.loadItems(
+                context = context,
+                activeTab = activeTab,
+                dayOffset = dayOffset,
+                config = config,
+                maxItems = 25
+            )
+            val collectionBuilder = RemoteViews.RemoteCollectionItems.Builder()
+                .setHasStableIds(false)
+                .setViewTypeCount(3)
+            feedItems.forEachIndexed { index, item ->
+                collectionBuilder.addItem(
+                    index.toLong(),
+                    WidgetFeedItemBinder.bindItemView(context, item, config, isDark)
+                )
+            }
+            views.setRemoteAdapter(R.id.lvWidgetCourses, collectionBuilder.build())
+            views.setViewVisibility(R.id.lvWidgetCourses, if (feedItems.isEmpty()) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.llWidgetEmpty, if (feedItems.isEmpty()) View.VISIBLE else View.GONE)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        } else {
+            val serviceIntent = Intent(context, TodayScheduleWidgetService::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                putExtra(TodayScheduleWidgetProvider.EXTRA_DAY_OFFSET, dayOffset)
+                putExtra(TodayScheduleWidgetService.EXTRA_ACTIVE_TAB, defaultTab)
+                putExtra(TodayScheduleWidgetService.EXTRA_IS_MULTI_FEED, true)
+                putExtra(TodayScheduleWidgetService.EXTRA_SHOW_SCHEDULE_TAB, showScheduleTab)
+                data = Uri.parse("usst_widget://multi_${appWidgetId}_$showScheduleTab")
+            }
+            views.setRemoteAdapter(R.id.lvWidgetCourses, serviceIntent)
+            views.setEmptyView(R.id.lvWidgetCourses, R.id.llWidgetEmpty)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.lvWidgetCourses)
+        }
     }
 
-    private fun styleTabPill(views: RemoteViews, viewId: Int, selected: Boolean) {
-        if (selected) {
-            views.setInt(viewId, "setBackgroundResource", R.drawable.bg_widget_sign_pill)
-            views.setTextColor(viewId, Color.WHITE)
-        } else {
-            views.setInt(viewId, "setBackgroundResource", R.drawable.bg_widget_badge)
-            views.setTextColor(viewId, Color.parseColor("#8C1D27"))
-        }
+    private fun styleTabPill(views: RemoteViews, viewId: Int, selected: Boolean, isDark: Boolean) {
+        val style = WidgetFeedItemBinder.resolveTabPillStyle(selected, isDark)
+        views.setInt(viewId, "setBackgroundResource", style.bgResId)
+        views.setTextColor(viewId, style.textColor)
     }
 
     private fun bindTabClick(
@@ -217,6 +247,7 @@ internal object MultiFeedWidgetRenderer {
     ) {
         val intent = Intent(context, providerClass).apply {
             action = ACTION_SWITCH_TAB
+            data = Uri.parse("usst_widget://switch_tab/${providerClass.simpleName}/$appWidgetId/$targetTab")
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             putExtra(EXTRA_TARGET_TAB, targetTab)
         }
@@ -244,42 +275,46 @@ internal object MultiFeedWidgetRenderer {
         val dayNumber = if (dayOfWeek == Calendar.SUNDAY) 7 else (dayOfWeek - 1)
         val dayStr = CourseUtils.getDayStr(dayNumber)
 
-        var weekNum = 1
+        var weekNum = 0
         var badgeText = "无课"
         var isHoliday = false
         var holidayName = ""
 
         try {
             val db = AppDatabase.getDatabase(context)
-            val activeTable = db.tableDao.getDefaultTable()
-            weekNum = CourseUtils.countWeek(activeTable.startDate, targetCal)
-            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(targetCal.time)
-            val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
-            val resolved = CourseAdjustmentResolver.resolve(
-                db, activeTable.id, dateStr, weekNum, dayNumber, allCourses
-            )
-            if (resolved.isHolidayOff) {
-                isHoliday = true
-                holidayName = resolved.holidayName ?: "放假"
-                badgeText = "放假: $holidayName"
-            } else if (resolved.isSwapped) {
-                val swapRemark = resolved.swapRemark ?: "补课"
-                badgeText = "$swapRemark · ${resolved.courses.size}节课"
-            } else {
-                val weekType = if (weekNum % 2 != 0) 1 else 2
-                val count = db.courseBaseDao.getCourseByDayAndWeekOfTable(
-                    dayNumber, weekNum, weekType, activeTable.id
-                ).size
-                badgeText = if (count > 0) "共 $count 门课" else "无课"
+            val ongoingTarget = CourseUtils.findOngoingTableForDate(db.tableDao.getAllTables(), targetCal)
+            if (ongoingTarget != null) {
+                val activeTable = ongoingTarget.table
+                weekNum = ongoingTarget.week
+                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(targetCal.time)
+                val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
+                val resolved = CourseAdjustmentResolver.resolve(
+                    db, activeTable.id, dateStr, weekNum, dayNumber, allCourses
+                )
+                if (resolved.isHolidayOff) {
+                    isHoliday = true
+                    holidayName = resolved.holidayName ?: "放假"
+                    badgeText = "放假: $holidayName"
+                } else if (resolved.isSwapped) {
+                    val swapRemark = resolved.swapRemark ?: "补课"
+                    badgeText = "$swapRemark · ${resolved.courses.size}节课"
+                } else {
+                    val weekType = if (weekNum % 2 != 0) 1 else 2
+                    val count = db.courseBaseDao.getCourseByDayAndWeekOfTable(
+                        dayNumber, weekNum, weekType, activeTable.id
+                    ).size
+                    badgeText = if (count > 0) "共 $count 门课" else "无课"
+                }
             }
         } catch (_: Exception) {
         }
 
+        val weekSegment = if (weekNum > 0) "第 $weekNum 周" else "假期"
         val headerTitle = when (dayOffset) {
-            0 -> "第 $weekNum 周 · $dayStr ($dateDisplay)"
-            1 -> "明天 · 第 $weekNum 周 · $dayStr ($dateDisplay)"
-            -1 -> "昨天 · 第 $weekNum 周 · $dayStr ($dateDisplay)"
-            else -> "${if (dayOffset > 0) "+${dayOffset}天" else "${dayOffset}天"} · 第 $weekNum 周 · $dayStr ($dateDisplay)"
+            0 -> "$weekSegment · $dayStr ($dateDisplay)"
+            1 -> "明天 · $weekSegment · $dayStr ($dateDisplay)"
+            -1 -> "昨天 · $weekSegment · $dayStr ($dateDisplay)"
+            else -> "${if (dayOffset > 0) "+${dayOffset}天" else "${dayOffset}天"} · $weekSegment · $dayStr ($dateDisplay)"
         }
         views.setTextViewText(R.id.tvWidgetHeaderDate, headerTitle)
         views.setTextViewText(R.id.tvWidgetStatusBadge, badgeText)

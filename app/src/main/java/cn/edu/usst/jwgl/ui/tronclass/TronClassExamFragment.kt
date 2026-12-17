@@ -28,6 +28,8 @@ import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.ActivityTronclassExamBinding
 import cn.edu.usst.jwgl.ui.JwglWebActivity
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.ai.AiQuestionTutorActivity
+import cn.edu.usst.jwgl.ui.ai.QuestionPromptBuilder
 import cn.edu.usst.jwgl.util.CookieSyncHelper
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -51,6 +53,7 @@ class TronClassExamFragment : Fragment() {
     private var chaoXingCourse: ChaoXingCourse? = null
 
     private var examDetail: TronClassExamDetail? = null
+    private var isCurrentReviewMode: Boolean = false
     private val pendingAnswers = mutableMapOf<String, Any>()
 
     companion object {
@@ -241,6 +244,17 @@ class TronClassExamFragment : Fragment() {
             onAnswerSelected = { subjectId, optionId ->
                 pendingAnswers[subjectId.toString()] = optionId
                 updateSubmitButtonProgress()
+            },
+            onAiHelpClick = { subject, indexZeroBased, userRaw, correctRaw ->
+                val payload = QuestionPromptBuilder.fromTronClassSubject(
+                    courseName = courseName,
+                    subject = subject,
+                    indexZeroBased = indexZeroBased,
+                    userAnswerRaw = userRaw,
+                    correctAnswerRaw = correctRaw,
+                    isReviewMode = isCurrentReviewMode
+                )
+                AiQuestionTutorActivity.start(requireContext(), payload)
             }
         )
 
@@ -434,13 +448,26 @@ class TronClassExamFragment : Fragment() {
             b.layoutSubmissionsSwitcher.visibility = View.GONE
         }
 
-        // 6. 是否处于查卷复习模式
+        // 6. 是否处于查卷复习模式 & 防作弊合规判定
         val isReviewMode = detail.submissionId != null || detail.submissions.isNotEmpty() || (finalSc != null && !finalSc.isNaN()) || exam.isClosed
+        val isChaoXingDone = isReviewMode ||
+            chaoXingExam?.status?.contains("已完成") == true ||
+            chaoXingExam?.status?.contains("已批") == true
+        isCurrentReviewMode = if (platform == "CHAOXING") isChaoXingDone else isReviewMode
+        val isTimed = (exam.limitTime ?: 0) > 0
+        val titleLower = (exam.title ?: examTitle).lowercase()
+        val isSeriousExam = isTimed || titleLower.contains("考") || titleLower.contains("期中") ||
+            titleLower.contains("期末") || titleLower.contains("监控") ||
+            titleLower.contains("防作弊") || titleLower.contains("严肃") ||
+            titleLower.contains("在线测试")
+        val allowAiHelper = if (platform == "CHAOXING") isChaoXingDone else (isReviewMode || !isSeriousExam)
+
         adapter.updateData(
             newSubjects = detail.subjects,
             newMyAnswers = detail.myAnswers,
             newCorrectAnswers = detail.correctAnswers,
-            reviewMode = isReviewMode
+            reviewMode = isReviewMode,
+            allowAiHelper = allowAiHelper
         )
 
         // 7. 配置官方防作弊环境安全通道卡片

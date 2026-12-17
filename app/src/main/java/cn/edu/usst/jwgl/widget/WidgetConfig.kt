@@ -139,7 +139,7 @@ object WidgetConfigManager {
 
     fun setActiveTab(context: Context, appWidgetId: Int, tab: Int) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        sp.edit().putInt(KEY_PREFIX_TAB + appWidgetId, tab).apply()
+        sp.edit().putInt(KEY_PREFIX_TAB + appWidgetId, tab).commit()
     }
 
     fun getSyncIntervalHours(context: Context): Int {
@@ -164,7 +164,7 @@ object WidgetConfigManager {
 
     fun setDayOffset(context: Context, appWidgetId: Int, offset: Int) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        sp.edit().putInt(KEY_PREFIX_OFFSET + appWidgetId, offset).apply()
+        sp.edit().putInt(KEY_PREFIX_OFFSET + appWidgetId, offset).commit()
     }
 
     fun resetAllDayOffsets(context: Context) {

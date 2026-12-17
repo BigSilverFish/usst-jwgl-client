@@ -28,6 +28,16 @@ class TimetableView @JvmOverloads constructor(
     // Material 3 Tonal Palette for course cards: (Container, Text, Stroke)
     data class M3CardColor(val bg: Int, val text: Int, val stroke: Int)
 
+    data class CustomCardStyle(
+        val bg: Int,
+        val text: Int,
+        val stroke: Int,
+        val strokeWidthDp: Int = 1,
+        val dashed: Boolean = false,
+        val alpha: Float = 1f,
+        val prefixTag: String? = null
+    )
+
     companion object {
         // Light Mode Tonal Palette
         val m3PaletteLight = arrayOf(
@@ -108,7 +118,16 @@ class TimetableView @JvmOverloads constructor(
     var highlightDayOfWeek: Int? = null
         private set
 
+    var showAllCoursesIgnoringWeek: Boolean = false
+        set(value) {
+            field = value
+            notifyWeekendState()
+            renderGrid()
+        }
+
     var onCourseClickListener: ((CourseItem, List<CourseItem>) -> Unit)? = null
+    var onCourseLongClickListener: ((CourseItem) -> Unit)? = null
+    var cardStyleProvider: ((CourseItem) -> CustomCardStyle?)? = null
     var onWeekendVisibilityChanged: ((Boolean) -> Unit)? = null
 
     fun setHighlightDayOfWeek(dayOfWeek: Int?) {
@@ -270,10 +289,10 @@ class TimetableView @JvmOverloads constructor(
     }
 
     private fun notifyWeekendState() {
-        val hasWeekend = if (showOnlyCurrentWeek) {
-            allCourses.any { it.dayOfWeek in 6..7 && it.isInWeek(selectedWeek) }
-        } else {
+        val hasWeekend = if (showAllCoursesIgnoringWeek || !showOnlyCurrentWeek) {
             allCourses.any { it.dayOfWeek in 6..7 }
+        } else {
+            allCourses.any { it.dayOfWeek in 6..7 && it.isInWeek(selectedWeek) }
         }
         onWeekendVisibilityChanged?.invoke(hasWeekend)
     }
@@ -377,39 +396,44 @@ class TimetableView @JvmOverloads constructor(
         }
 
         // 5. Filter courses to display:
-        val currentWeekCourses = allCourses.filter { it.isInWeek(selectedWeek) }
         val coursesToRender = mutableListOf<Pair<CourseItem, Boolean>>() // Pair(Course, isCurrentWeek)
+        if (showAllCoursesIgnoringWeek) {
+            for (c in allCourses) {
+                coursesToRender.add(Pair(c, true))
+            }
+        } else {
+            val currentWeekCourses = allCourses.filter { it.isInWeek(selectedWeek) }
+            for (c in currentWeekCourses) {
+                coursesToRender.add(Pair(c, true))
+            }
 
-        for (c in currentWeekCourses) {
-            coursesToRender.add(Pair(c, true))
-        }
-
-        if (!showOnlyCurrentWeek) {
-            // Only consider courses that have not started yet (min week > selectedWeek)
-            // and strictly exclude courses that have already ended (max week < selectedWeek)
-            val upcomingCourses = allCourses
-                .filter { oc ->
-                    val minWeek = oc.weeks.minOrNull() ?: 0
-                    val maxWeek = oc.weeks.maxOrNull() ?: 0
-                    !oc.isInWeek(selectedWeek) && minWeek > selectedWeek && maxWeek >= selectedWeek
-                }
-                .sortedBy { it.weeks.minOrNull() ?: 0 }
-
-            for (oc in upcomingCourses) {
-                val ocStart = oc.startSection
-                val ocEnd = oc.startSection + oc.step - 1
-
-                val hasCollision = coursesToRender.any { (existing, _) ->
-                    if (existing.dayOfWeek != oc.dayOfWeek) false
-                    else {
-                        val exStart = existing.startSection
-                        val exEnd = existing.startSection + existing.step - 1
-                        maxOf(ocStart, exStart) <= minOf(ocEnd, exEnd)
+            if (!showOnlyCurrentWeek) {
+                // Only consider courses that have not started yet (min week > selectedWeek)
+                // and strictly exclude courses that have already ended (max week < selectedWeek)
+                val upcomingCourses = allCourses
+                    .filter { oc ->
+                        val minWeek = oc.weeks.minOrNull() ?: 0
+                        val maxWeek = oc.weeks.maxOrNull() ?: 0
+                        !oc.isInWeek(selectedWeek) && minWeek > selectedWeek && maxWeek >= selectedWeek
                     }
-                }
+                    .sortedBy { it.weeks.minOrNull() ?: 0 }
 
-                if (!hasCollision) {
-                    coursesToRender.add(Pair(oc, false))
+                for (oc in upcomingCourses) {
+                    val ocStart = oc.startSection
+                    val ocEnd = oc.startSection + oc.step - 1
+
+                    val hasCollision = coursesToRender.any { (existing, _) ->
+                        if (existing.dayOfWeek != oc.dayOfWeek) false
+                        else {
+                            val exStart = existing.startSection
+                            val exEnd = existing.startSection + existing.step - 1
+                            maxOf(ocStart, exStart) <= minOf(ocEnd, exEnd)
+                        }
+                    }
+
+                    if (!hasCollision) {
+                        coursesToRender.add(Pair(oc, false))
+                    }
                 }
             }
         }
@@ -445,7 +469,10 @@ class TimetableView @JvmOverloads constructor(
                     val itemLeft = (dayOfWeek - 1) * colWidth + overlapIndex * itemWidth
 
                     val margin = dp2px(2)
-                    val paletteItem = if (isCurrentWeek) {
+                    val customStyle = cardStyleProvider?.invoke(course)
+                    val paletteItem = if (customStyle != null) {
+                        M3CardColor(customStyle.bg, customStyle.text, customStyle.stroke)
+                    } else if (isCurrentWeek) {
                         getCardColor(course.colorIndex, isNightMode)
                     } else {
                         nonCurrentWeekColor
@@ -455,7 +482,12 @@ class TimetableView @JvmOverloads constructor(
                         val shape = GradientDrawable().apply {
                             setColor(paletteItem.bg)
                             cornerRadius = dp2px(10).toFloat()
-                            setStroke(dp2px(1), paletteItem.stroke)
+                            val strokeW = dp2px(customStyle?.strokeWidthDp ?: 1)
+                            if (customStyle?.dashed == true) {
+                                setStroke(strokeW, paletteItem.stroke, dp2px(5).toFloat(), dp2px(4).toFloat())
+                            } else {
+                                setStroke(strokeW, paletteItem.stroke)
+                            }
                         }
                         val rippleColor = if (isNightMode) {
                             ColorStateList.valueOf(Color.argb(40, 255, 255, 255))
@@ -463,6 +495,7 @@ class TimetableView @JvmOverloads constructor(
                             ColorStateList.valueOf(Color.argb(40, 0, 0, 0))
                         }
                         background = RippleDrawable(rippleColor, shape, shape)
+                        alpha = customStyle?.alpha ?: 1f
                         isClickable = true
                         isFocusable = true
 
@@ -479,8 +512,9 @@ class TimetableView @JvmOverloads constructor(
                     }
 
                     // 1. Course Name
+                    val prefix = customStyle?.prefixTag ?: if (!isCurrentWeek) "[非本周] " else ""
                     val nameTv = TextView(context).apply {
-                        text = (if (!isCurrentWeek) "[非本周] " else "") + course.name
+                        text = prefix + course.name
                         textSize = 10.5f * fontScale
                         setTextColor(paletteItem.text)
                         paint.isFakeBoldText = true
@@ -529,6 +563,10 @@ class TimetableView @JvmOverloads constructor(
                             maxOf(c.startSection, course.startSection) <= minOf(c.startSection + c.step - 1, endSection)
                         }
                         onCourseClickListener?.invoke(course, allInThisSlot)
+                    }
+                    cardView.setOnLongClickListener {
+                        onCourseLongClickListener?.invoke(course)
+                        onCourseLongClickListener != null
                     }
 
                     gridContainer.addView(cardView)

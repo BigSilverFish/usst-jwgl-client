@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import cn.edu.usst.jwgl.data.local.RollcallSubmissionStore
 import cn.edu.usst.jwgl.data.model.RollcallSubmitResult
+import cn.edu.usst.jwgl.data.model.TronClassStudentRollcall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -250,5 +251,203 @@ class RollcallVerificationTest {
         )
         requireNotNull(unmatched)
         assertNull(unmatched.myStatus)
+    }
+
+    @Test
+    fun parseStudentRollcallsVerification_rejectsOngoingOnCallAndUserIdCollisionWhenStudentNoDiffers() {
+        val ongoingOnCallBody = """
+            {
+              "student_rollcalls": [
+                {"user_no": "2435055230", "rollcall_status": "on_call", "status": "on_call"}
+              ]
+            }
+        """.trimIndent()
+        assertEquals(
+            RollcallVerificationState.NOT_CONFIRMED,
+            parseStudentRollcallsVerification(ongoingOnCallBody, "2435055230")
+        )
+
+        val collidingUserIdBody = """
+            {
+              "student_rollcalls": [
+                {"user_no": "2435055999", "user_id": 987654, "student_status": "on_call_fine"}
+              ]
+            }
+        """.trimIndent()
+        assertEquals(
+            RollcallVerificationState.UNAVAILABLE,
+            parseStudentRollcallsVerification(collidingUserIdBody, "2435055230", targetUserId = 987654L)
+        )
+
+        val stats = parseRollcallAttendanceStats(
+            rollcallId = 5001L,
+            body = collidingUserIdBody,
+            targetStudentId = "2435055230",
+            targetUserId = 987654L,
+            fallbackAccountId = "2435055230"
+        )
+        requireNotNull(stats)
+        assertNull(stats.myStatus)
+    }
+
+    @Test
+    fun parseRollcallAttendanceStats_doesNotCountOngoingOnCallAsPresent() {
+        val body = """
+            {
+              "student_rollcalls": [
+                {"user_no": "2435055230", "rollcall_status": "on_call"},
+                {"user_no": "2435055999", "student_status": "on_call_fine"},
+                {"user_no": "2435055888", "student_status": "absent"}
+              ]
+            }
+        """.trimIndent()
+        val stats = parseRollcallAttendanceStats(
+            rollcallId = 5002L,
+            body = body,
+            targetStudentId = "2435055230"
+        )
+        requireNotNull(stats)
+        assertEquals(1, stats.presentCount)
+        assertEquals(1, stats.absentCount)
+        assertEquals(3, stats.totalCount)
+        assertEquals("on_call", stats.myStatus)
+    }
+
+    @Test
+    fun studentRollcallActiveConfirmation_requiresExplicitStudentStatusAndIgnoresActivityOnCall() {
+        val ongoingNullStudentStatus = TronClassStudentRollcall(
+            rollcallId = 6001L,
+            studentStatus = null,
+            status = "on_call"
+        )
+        assertFalse(ongoingNullStudentStatus.isConfirmedAttendanceForActiveRollcall())
+        assertTrue(ongoingNullStudentStatus.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val literalNullString = TronClassStudentRollcall(
+            rollcallId = 6002L,
+            studentStatus = "null",
+            status = "on_call"
+        )
+        assertFalse(literalNullString.isConfirmedAttendanceForActiveRollcall())
+        assertTrue(literalNullString.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val bareOnCallStudentStatus = TronClassStudentRollcall(
+            rollcallId = 6003L,
+            studentStatus = "on_call",
+            status = "on_call"
+        )
+        assertFalse(bareOnCallStudentStatus.isConfirmedAttendanceForActiveRollcall())
+        assertTrue(bareOnCallStudentStatus.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val absentStudentStatus = TronClassStudentRollcall(
+            rollcallId = 6004L,
+            studentStatus = "absent",
+            status = "on_call"
+        )
+        assertFalse(absentStudentStatus.isConfirmedAttendanceForActiveRollcall())
+        assertTrue(absentStudentStatus.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val fineStudentStatus = TronClassStudentRollcall(
+            rollcallId = 6005L,
+            studentStatus = "on_call_fine",
+            status = "on_call"
+        )
+        assertTrue(fineStudentStatus.isConfirmedAttendanceForActiveRollcall())
+        assertFalse(fineStudentStatus.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val lateStudentStatus = TronClassStudentRollcall(
+            rollcallId = 6006L,
+            studentStatus = "on_call_arrive_late",
+            status = "in_progress"
+        )
+        assertTrue(lateStudentStatus.isConfirmedAttendanceForActiveRollcall())
+        assertFalse(lateStudentStatus.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val statusOnlyFine = TronClassStudentRollcall(
+            rollcallId = 6007L,
+            studentStatus = null,
+            status = "on_call_fine"
+        )
+        assertTrue(statusOnlyFine.isConfirmedAttendanceForActiveRollcall())
+        assertFalse(statusOnlyFine.isExplicitlyUnconfirmedForActiveRollcall())
+
+        val absentOverridesTopFine = TronClassStudentRollcall(
+            rollcallId = 6008L,
+            studentStatus = "absent",
+            status = "on_call_fine"
+        )
+        assertFalse(absentOverridesTopFine.isConfirmedAttendanceForActiveRollcall())
+        assertTrue(absentOverridesTopFine.isExplicitlyUnconfirmedForActiveRollcall())
+    }
+
+    @Test
+    fun parseOngoingRollcallsVerification_handlesStrictStatusesAndCourseIdExtraction() {
+        val body = """
+            {
+              "rollcalls": [
+                {"id": 7001, "course_id": 101, "status": "on_call_fine"},
+                {"rollcall_id": 7002, "courseId": 102, "status": "on_call_arrive_late"},
+                {"id": 7003, "course_id": 103, "status": "on_call", "rollcall_status": "on_call_fine"},
+                {"id": 7004, "course_id": 104, "status": "absent"},
+                {"id": 7005, "course_id": 105, "status": "on_call"},
+                {"id": 7006, "course_id": 106, "status": "in_progress"},
+                {"id": 7007, "course_id": 107, "status": "on_call_fine", "student_status": "absent"},
+                {"id": 7008, "course_id": 108, "status": "on_call", "student_status": "on_call_fine"}
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(RollcallVerificationState.CONFIRMED, parseOngoingRollcallsVerification(body, 7001L))
+        assertEquals(RollcallVerificationState.CONFIRMED, parseOngoingRollcallsVerification(body, 7002L))
+        assertEquals(RollcallVerificationState.CONFIRMED, parseOngoingRollcallsVerification(body, 7003L))
+        assertEquals(RollcallVerificationState.NOT_CONFIRMED, parseOngoingRollcallsVerification(body, 7004L))
+        assertEquals(RollcallVerificationState.UNAVAILABLE, parseOngoingRollcallsVerification(body, 7005L))
+        assertEquals(RollcallVerificationState.UNAVAILABLE, parseOngoingRollcallsVerification(body, 7006L))
+        assertEquals(RollcallVerificationState.NOT_CONFIRMED, parseOngoingRollcallsVerification(body, 7007L))
+        assertEquals(RollcallVerificationState.CONFIRMED, parseOngoingRollcallsVerification(body, 7008L))
+        assertEquals(RollcallVerificationState.UNAVAILABLE, parseOngoingRollcallsVerification(body, 9999L))
+
+        assertEquals(101L, extractCourseIdFromOngoingRollcalls(body, 7001L))
+        assertEquals(102L, extractCourseIdFromOngoingRollcalls(body, 7002L))
+        assertEquals(0L, extractCourseIdFromOngoingRollcalls(body, 9999L))
+    }
+
+    @Test
+    fun parseStudentRollcallsVerificationDetailed_reportsSanitizedMatchMetadata() {
+        val bodyByUserNo = """
+            {
+              "student_rollcalls": [
+                {"user_no": "2435055999", "user_id": 111, "student_status": "on_call_fine"},
+                {"student_no": "2435055230", "user_id": 987654, "status": "absent"}
+              ]
+            }
+        """.trimIndent()
+        val detailStudentNo = parseStudentRollcallsVerificationDetailed(bodyByUserNo, "2435055230", targetUserId = 987654L)
+        assertEquals(RollcallVerificationState.NOT_CONFIRMED, detailStudentNo.state)
+        assertEquals("student_no", detailStudentNo.matchedBy)
+        assertEquals("absent", detailStudentNo.matchedStatus)
+        assertEquals(2, detailStudentNo.listSize)
+        assertEquals(listOf("status", "student_no", "user_id"), detailStudentNo.entryKeys)
+        assertFalse(detailStudentNo.entryKeys.any { it.contains("2435055230") })
+
+        val bodyByUserId = """
+            {
+              "student_rollcalls": [
+                {"user_id": 987654, "student_status": "on_call_fine"}
+              ]
+            }
+        """.trimIndent()
+        val detailUserId = parseStudentRollcallsVerificationDetailed(bodyByUserId, "2435055230", targetUserId = 987654L)
+        assertEquals(RollcallVerificationState.CONFIRMED, detailUserId.state)
+        assertEquals("user_id", detailUserId.matchedBy)
+        assertEquals("on_call_fine", detailUserId.matchedStatus)
+        assertEquals(1, detailUserId.listSize)
+        assertEquals(listOf("student_status", "user_id"), detailUserId.entryKeys)
+
+        val unmatched = parseStudentRollcallsVerificationDetailed(bodyByUserId, "2435055230", targetUserId = 222222L)
+        assertEquals(RollcallVerificationState.UNAVAILABLE, unmatched.state)
+        assertNull(unmatched.matchedBy)
+        assertNull(unmatched.matchedStatus)
+        assertEquals(1, unmatched.listSize)
     }
 }

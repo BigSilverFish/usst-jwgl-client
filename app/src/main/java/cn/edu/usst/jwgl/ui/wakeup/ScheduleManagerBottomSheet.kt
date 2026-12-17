@@ -177,9 +177,25 @@ class ScheduleManagerBottomSheet : BottomSheetDialogFragment() {
                 val name = et.text?.toString()?.trim() ?: ""
                 if (name.isNotBlank()) {
                     val db = AppDatabase.getDatabase(context)
+                    val parsedSem = cn.edu.usst.jwgl.util.SemesterHelper.parseSemesterFromTableName(name)
+                    val resolvedStartDate = if (parsedSem != null) {
+                        val (xnm, xqm) = parsedSem
+                        val semNum = if (xqm == "3") "1" else if (xqm == "12") "2" else "3"
+                        val startYear = xnm.toIntOrNull()
+                        val matchedConfig = cn.edu.usst.jwgl.data.remote.RemoteConfigManager.getSemesters().find { item ->
+                            val semId = item.semesterId.trim()
+                            (startYear != null && semId == "$startYear-${startYear + 1}-$semNum") ||
+                                (semId.startsWith("$xnm-") && semId.endsWith("-$semNum")) ||
+                                item.semesterTitle.contains(name)
+                        }
+                        matchedConfig?.startDate?.takeIf { it.isNotBlank() }
+                            ?: if (semNum == "1") "$xnm-09-07" else "${(startYear ?: 2025) + 1}-03-01"
+                    } else {
+                        cn.edu.usst.jwgl.data.remote.RemoteConfigManager.getSemesterConfig().week1Monday.ifBlank { "2026-09-07" }
+                    }
                     val newTable = TableBean(
                         tableName = name,
-                        startDate = "2026-09-07",
+                        startDate = resolvedStartDate,
                         maxWeek = 20,
                         nodes = 13,
                         showSat = false,

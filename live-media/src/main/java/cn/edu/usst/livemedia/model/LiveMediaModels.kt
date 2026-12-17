@@ -1,0 +1,281 @@
+package cn.edu.usst.livemedia.model
+
+import android.net.Uri
+import android.os.SystemClock
+import java.util.Locale
+
+enum class MediaKind {
+    MP4,
+    FLV,
+    HLS,
+    VTT,
+    SRT,
+    AUDIO,
+    UNKNOWN;
+
+    companion object {
+        fun fromString(raw: String?): MediaKind = when (raw?.lowercase(Locale.ROOT)?.trim()) {
+            "mp4" -> MP4
+            "flv" -> FLV
+            "hls", "m3u8" -> HLS
+            "vtt" -> VTT
+            "srt" -> SRT
+            "audio", "m4a", "mp3", "aac" -> AUDIO
+            else -> UNKNOWN
+        }
+
+        fun classifyUrl(url: String?, contentType: String? = null): MediaKind {
+            val u = (url ?: "").lowercase(Locale.ROOT)
+            val ct = (contentType ?: "").lowercase(Locale.ROOT)
+            val pathPart = u.substringBefore('#').substringBefore('?')
+            return when {
+                pathPart.endsWith(".vtt") || ct.contains("text/vtt") -> VTT
+                pathPart.endsWith(".srt") || ct.contains("subrip") -> SRT
+                pathPart.endsWith(".m3u8") || ct.contains("mpegurl") -> HLS
+                pathPart.endsWith(".flv") || ct.contains("x-flv") || u.contains(".flv?") -> FLV
+                pathPart.endsWith(".mp4") || pathPart.endsWith(".m4s") || ct.contains("video/mp4") -> MP4
+                pathPart.endsWith(".m4a") || pathPart.endsWith(".aac") || pathPart.endsWith(".mp3") || pathPart.endsWith(".wav") -> AUDIO
+                else -> UNKNOWN
+            }
+        }
+    }
+}
+
+data class MediaStream(
+    val id: String,
+    val viewNum: Int = 0,
+    val viewName: String,
+    val fullUrl: String,
+    val normalizedKey: String = normalizeMediaKey(fullUrl),
+    val kind: MediaKind = MediaKind.classifyUrl(fullUrl),
+    val source: String = "unknown",
+    val likelySilent: Boolean = isLikelySilentView(viewNum, viewName)
+)
+
+data class CourseEpisode(
+    val index: Int,
+    val title: String,
+    val isActive: Boolean = false
+)
+
+data class PlatformCaptionItem(
+    val url: String,
+    val kind: String,
+    val rawText: String
+)
+
+data class PlaybackClock(
+    val currentTimeMs: Long,
+    val durationMs: Long,
+    val paused: Boolean,
+    val playbackRate: Float = 1.0f,
+    val source: String = "video",
+    val updatedAtElapsedMs: Long = SystemClock.elapsedRealtime()
+) {
+    fun extrapolatedTimeMs(nowElapsedMs: Long = SystemClock.elapsedRealtime()): Long {
+        if (paused || playbackRate <= 0f) return currentTimeMs.coerceAtLeast(0L)
+        val delta = ((nowElapsedMs - updatedAtElapsedMs).coerceIn(0L, 2500L) * playbackRate).toLong()
+        val raw = currentTimeMs + delta
+        return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
+    }
+}
+
+data class TranscriptCue(
+    val id: String,
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    val source: String = "asr"
+)
+
+enum class ExportKind { MP4, M4A, FLV, HLS }
+
+enum class ExportStatus { IDLE, RUNNING, COMPLETED, FAILED, CANCELLED }
+
+data class ExportTaskState(
+    val taskId: String = "",
+    val title: String = "",
+    val kind: ExportKind = ExportKind.MP4,
+    val status: ExportStatus = ExportStatus.IDLE,
+    val progressPercent: Int? = null,
+    val bytesProcessed: Long = 0L,
+    val totalBytes: Long = 0L,
+    val detailMessage: String = "",
+    val outputUriString: String? = null
+)
+
+enum class SubtitleJobMode {
+    IDLE,
+    OFFLINE_GENERATING,
+    LLM_POLISHING,
+    NOTES_GENERATING,
+    TIMED_REPLAY,
+    LIVE_STREAMING,
+    ERROR
+}
+
+data class SubtitleJobState(
+    val mode: SubtitleJobMode = SubtitleJobMode.IDLE,
+    val progressPercent: Int? = null,
+    val statusText: String = "就绪",
+    val interimText: String = "",
+    val cachedAvailable: Boolean = false,
+    val activeMediaKey: String? = null
+)
+
+enum class AsrMode(val wireValue: String, val displayName: String) {
+    DASHSCOPE_REALTIME("dashscope-qwen-realtime", "阿里云百炼 Qwen3-ASR 实时流式 (推荐实时)"),
+    OPENAI_COMPATIBLE("openai-compatible", "OpenAI 兼容接口 (电脑 vLLM / SiliconFlow / Groq)"),
+    LOCAL_PROVIDER("local-provider", "端侧离线插件引擎 (需安装可选插件)")
+    ;
+
+    companion object {
+        fun fromWire(value: String?): AsrMode =
+            entries.firstOrNull { it.wireValue == value } ?: OPENAI_COMPATIBLE
+    }
+}
+
+data class AsrSettings(
+    val mode: AsrMode = AsrMode.OPENAI_COMPATIBLE,
+    val presetId: String = "lan-vllm-qwen3-1.7b",
+    val endpoint: String = "http://192.168.1.100:8000/v1/audio/transcriptions",
+    val model: String = "Qwen/Qwen3-ASR-1.7B",
+    val apiKey: String = "",
+    val language: String = "zh-CN",
+    val concurrency: Int = 2,
+    val hotwords: String = ""
+)
+
+data class LlmSettings(
+    val presetId: String = "usst-ai-webui",
+    val endpoint: String = "https://ai.usst.edu.cn/api/chat/completions",
+    val model: String = "DeepSeek-V4-Pro",
+    val apiKey: String = "",
+    val extraPrompt: String = ""
+)
+
+data class LlmProfile(
+    val id: String,
+    val name: String,
+    val presetId: String = "usst-ai-webui",
+    val endpoint: String = "https://ai.usst.edu.cn/api/chat/completions",
+    val model: String = "DeepSeek-V4-Pro",
+    val apiKey: String = "",
+    val extraPrompt: String = "",
+    val cachedModels: List<String> = emptyList()
+) {
+    fun toLlmSettings(): LlmSettings = LlmSettings(
+        presetId = presetId,
+        endpoint = endpoint,
+        model = model,
+        apiKey = apiKey,
+        extraPrompt = extraPrompt
+    )
+}
+
+data class OverlayStyle(
+    val visible: Boolean = false,
+    val fontSizeSp: Float = 16f,
+    val bgAlpha: Float = 0.72f
+)
+
+private val STRIPPED_AUTH_PARAMS = setOf(
+    "auth_key", "account_token", "token", "jwt_token", "Jwt-Token", "access_token", "expires"
+)
+
+fun normalizeMediaKey(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return ""
+    return try {
+        val uri = Uri.parse(trimmed)
+        val scheme = uri.scheme ?: "https"
+        val host = uri.host ?: ""
+        val port = if (uri.port > 0) ":${uri.port}" else ""
+        val path = uri.encodedPath ?: ""
+        val keptParams = uri.queryParameterNames
+            .filterNot { it in STRIPPED_AUTH_PARAMS }
+            .sorted()
+            .mapNotNull { key ->
+                uri.getQueryParameter(key)?.let { value -> "${Uri.encode(key)}=${Uri.encode(value)}" }
+            }
+        val query = if (keptParams.isEmpty()) "" else "?" + keptParams.joinToString("&")
+        if (host.isEmpty()) trimmed.substringBefore('#').substringBefore('?')
+        else "$scheme://$host$port$path$query"
+    } catch (_: Throwable) {
+        trimmed.substringBefore('#').substringBefore('?')
+    }
+}
+
+fun normalizeMediaKeyJvmSafe(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return ""
+    val withoutHash = trimmed.substringBefore('#')
+    val qIdx = withoutHash.indexOf('?')
+    if (qIdx < 0) return withoutHash
+    val base = withoutHash.substring(0, qIdx)
+    val rawQuery = withoutHash.substring(qIdx + 1)
+    val kept = rawQuery.split('&')
+        .mapNotNull { part ->
+            if (part.isBlank()) return@mapNotNull null
+            val key = part.substringBefore('=')
+            if (key in STRIPPED_AUTH_PARAMS) null else part
+        }
+        .sorted()
+    return if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
+}
+
+fun isLikelySilentView(viewNum: Int, viewName: String): Boolean {
+    if (viewNum == 5 || viewNum == 6) return true
+    val lower = viewName.lowercase(Locale.ROOT)
+    return lower.contains("采集卡") || lower.contains("ppt") || lower.contains("白板") || lower.contains("大屏")
+}
+
+fun inferCameraLabel(url: String, explicitLabel: String?, kind: MediaKind, viewNum: Int = 0): String {
+    val clean = explicitLabel?.trim().orEmpty()
+    if (clean.isNotEmpty() && !clean.startsWith("资源记录") && !clean.startsWith("媒体流")) {
+        return clean
+    }
+    if (viewNum > 0) {
+        cameraNameForViewNum(viewNum)?.let { return "$it (${kind.name})" }
+    }
+    val ipcMatch = Regex("""CloudIPC-\d+-\d+-(\d+)""", RegexOption.IGNORE_CASE).find(url)
+    if (ipcMatch != null) {
+        val sub = ipcMatch.groupValues[1].toIntOrNull() ?: 0
+        val cam = cameraNameForViewNum(sub)
+        return if (cam != null) "$cam (${kind.name})" else "机位 ${ipcMatch.groupValues[1]} (${kind.name})"
+    }
+    val ivsMatch = Regex("""/ivs/\d+/(\d+)""", RegexOption.IGNORE_CASE).find(url)
+    if (ivsMatch != null) {
+        return "机位 ${ivsMatch.groupValues[1]} (${kind.name})"
+    }
+    return if (clean.isNotEmpty()) clean else "媒体流 (${kind.name})"
+}
+
+fun cameraNameForViewNum(viewNum: Int): String? = when (viewNum) {
+    1 -> "教师全景"
+    2 -> "教师特写"
+    3 -> "学生全景"
+    4 -> "学生特写"
+    5 -> "PPT大屏采集卡"
+    6 -> "电子白板"
+    7 -> "合成通道"
+    else -> null
+}
+
+fun sanitizeFilename(raw: String, maxLen: Int = 80): String {
+    val cleaned = raw
+        .replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), "_")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .ifEmpty { "usst_live_course" }
+    return if (cleaned.length > maxLen) cleaned.substring(0, maxLen).trim() else cleaned
+}
+
+fun isPlaybackRoute(rawUrl: String?): Boolean {
+    val u = rawUrl?.lowercase(Locale.ROOT).orEmpty()
+    if (!u.contains("live.usst.edu.cn")) return false
+    if (u.contains("/videolist") || u.contains("/livelist")) return false
+    return u.contains("/play-video") || u.contains("/play-live") || u.contains("/play-center")
+}
+
+fun normalizeRouteKey(rawUrl: String?): String = rawUrl?.trim().orEmpty()

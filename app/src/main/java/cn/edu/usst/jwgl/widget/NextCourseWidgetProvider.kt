@@ -68,85 +68,88 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
 
             try {
                 val db = AppDatabase.getDatabase(context)
-                val activeTable = db.tableDao.getDefaultTable()
-                val weekNum = CourseUtils.countWeek(activeTable.startDate, nowCal)
-                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(nowCal.time)
-                val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
+                val ongoingTarget = CourseUtils.findOngoingTableForDate(db.tableDao.getAllTables(), nowCal)
+                if (ongoingTarget != null) {
+                    val activeTable = ongoingTarget.table
+                    val weekNum = ongoingTarget.week
+                    val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(nowCal.time)
+                    val allCourses = db.courseBaseDao.getCourseOfTable(activeTable.id)
 
-                val resolved = CourseAdjustmentResolver.resolve(
-                    db,
-                    activeTable.id,
-                    dateStr,
-                    weekNum,
-                    dayNumber,
-                    allCourses
-                )
+                    val resolved = CourseAdjustmentResolver.resolve(
+                        db,
+                        activeTable.id,
+                        dateStr,
+                        weekNum,
+                        dayNumber,
+                        allCourses
+                    )
 
-                if (resolved.isHolidayOff) {
-                    isHoliday = true
-                    holidayName = resolved.holidayName ?: "放假"
-                } else {
-                    val dayCourses: List<CourseBean> = if (resolved.isSwapped) {
-                        resolved.courses.sortedBy { it.startNode }
+                    if (resolved.isHolidayOff) {
+                        isHoliday = true
+                        holidayName = resolved.holidayName ?: "放假"
                     } else {
-                        val weekType = if (weekNum % 2 != 0) 1 else 2
-                        db.courseBaseDao.getCourseByDayAndWeekOfTable(
-                            dayNumber,
-                            weekNum,
-                            weekType,
-                            activeTable.id
-                        ).sortedBy { it.startNode }
-                    }
-
-                    if (dayCourses.isNotEmpty()) {
-                        hasAnyCoursesToday = true
-                        val timeDetails = db.timeDetailDao.getTimeDetails(activeTable.timeTable)
-
-                        // 查找正在进行中或即将开始的课程
-                        for (c in dayCourses) {
-                            val startNode = c.startNode
-                            val endNode = c.startNode + c.step - 1
-                            val startTimeStr = timeDetails.find { it.node == startNode }?.startTime
-                                ?: CourseReminderManager.SECTION_START_TIMES[startNode]?.let { "%02d:%02d".format(it.first, it.second) }
-                                ?: ""
-                            val endTimeStr = timeDetails.find { it.node == endNode }?.endTime ?: ""
-
-                            val startMin = parseTimeToMinutes(startTimeStr) ?: (startNode * 50)
-                            val endMin = parseTimeToMinutes(endTimeStr) ?: (endNode * 50 + 45)
-
-                            val sectionStr = if (c.step > 1) "${startNode}-${endNode}节" else "${startNode}节"
-                            val timeStr = if (startTimeStr.isNotEmpty() && endTimeStr.isNotEmpty()) {
-                                "$sectionStr $startTimeStr-$endTimeStr"
-                            } else {
-                                sectionStr
-                            }
-
-                            // 1. 正在上课中
-                            if (nowMinutes in startMin..endMin) {
-                                targetCourse = c
-                                val remaining = endMin - nowMinutes
-                                targetStatusBadge = "正在上课 · 距下课 ${remaining}分钟"
-                                targetTimeRange = timeStr
-                                break
-                            }
-
-                            // 2. 距离开始最近的下一门课
-                            if (nowMinutes < startMin) {
-                                targetCourse = c
-                                val diff = startMin - nowMinutes
-                                targetStatusBadge = if (diff <= 60) {
-                                    "下一节课 · ${diff}分钟后"
-                                } else {
-                                    "下一节课 · ${diff / 60}小时${diff % 60}分后"
-                                }
-                                targetTimeRange = timeStr
-                                break
-                            }
+                        val dayCourses: List<CourseBean> = if (resolved.isSwapped) {
+                            resolved.courses.sortedBy { it.startNode }
+                        } else {
+                            val weekType = if (weekNum % 2 != 0) 1 else 2
+                            db.courseBaseDao.getCourseByDayAndWeekOfTable(
+                                dayNumber,
+                                weekNum,
+                                weekType,
+                                activeTable.id
+                            ).sortedBy { it.startNode }
                         }
 
-                        // 如果今天有课程，但所有课程的结束时间均早于当前时间
-                        if (targetCourse == null) {
-                            allCoursesPassed = true
+                        if (dayCourses.isNotEmpty()) {
+                            hasAnyCoursesToday = true
+                            val timeDetails = db.timeDetailDao.getTimeDetails(activeTable.timeTable)
+
+                            // 查找正在进行中或即将开始的课程
+                            for (c in dayCourses) {
+                                val startNode = c.startNode
+                                val endNode = c.startNode + c.step - 1
+                                val startTimeStr = timeDetails.find { it.node == startNode }?.startTime
+                                    ?: CourseReminderManager.SECTION_START_TIMES[startNode]?.let { "%02d:%02d".format(it.first, it.second) }
+                                    ?: ""
+                                val endTimeStr = timeDetails.find { it.node == endNode }?.endTime ?: ""
+
+                                val startMin = parseTimeToMinutes(startTimeStr) ?: (startNode * 50)
+                                val endMin = parseTimeToMinutes(endTimeStr) ?: (endNode * 50 + 45)
+
+                                val sectionStr = if (c.step > 1) "${startNode}-${endNode}节" else "${startNode}节"
+                                val timeStr = if (startTimeStr.isNotEmpty() && endTimeStr.isNotEmpty()) {
+                                    "$sectionStr $startTimeStr-$endTimeStr"
+                                } else {
+                                    sectionStr
+                                }
+
+                                // 1. 正在上课中
+                                if (nowMinutes in startMin..endMin) {
+                                    targetCourse = c
+                                    val remaining = endMin - nowMinutes
+                                    targetStatusBadge = "正在上课 · 距下课 ${remaining}分钟"
+                                    targetTimeRange = timeStr
+                                    break
+                                }
+
+                                // 2. 距离开始最近的下一门课
+                                if (nowMinutes < startMin) {
+                                    targetCourse = c
+                                    val diff = startMin - nowMinutes
+                                    targetStatusBadge = if (diff <= 60) {
+                                        "下一节课 · ${diff}分钟后"
+                                    } else {
+                                        "下一节课 · ${diff / 60}小时${diff % 60}分后"
+                                    }
+                                    targetTimeRange = timeStr
+                                    break
+                                }
+                            }
+
+                            // 如果今天有课程，但所有课程的结束时间均早于当前时间
+                            if (targetCourse == null) {
+                                allCoursesPassed = true
+                            }
                         }
                     }
                 }
@@ -170,10 +173,19 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
             val primaryTextColor = if (isDark) Color.parseColor("#F3F4F6") else Color.parseColor("#1D2939")
             val secondaryTextColor = if (isDark) Color.parseColor("#9CA3AF") else Color.parseColor("#667085")
             val tertiaryTextColor = if (isDark) Color.parseColor("#6B7280") else Color.parseColor("#98A2B3")
+            val accentTextColor = if (isDark) Color.parseColor("#FFB4AB") else Color.parseColor("#8C1D27")
 
+            views.setTextColor(R.id.tvNextBadge, accentTextColor)
+            views.setTextColor(R.id.tvNextRoom, accentTextColor)
             views.setTextColor(R.id.tvNextCourseName, primaryTextColor)
             views.setTextColor(R.id.tvNextTime, secondaryTextColor)
             views.setTextColor(R.id.tvNextTeacher, tertiaryTextColor)
+
+            val urgentTodoStyle = WidgetFeedItemBinder.resolveTodoRemainingStyle(urgent = true, isDark = isDark)
+            views.setInt(R.id.llNextTodoRow, "setBackgroundResource", urgentTodoStyle.bgResId)
+            views.setTextColor(R.id.tvNextTodo, urgentTodoStyle.textColor)
+            views.setInt(R.id.tvNextEmptyTodo, "setBackgroundResource", urgentTodoStyle.bgResId)
+            views.setTextColor(R.id.tvNextEmptyTodo, urgentTodoStyle.textColor)
 
             val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

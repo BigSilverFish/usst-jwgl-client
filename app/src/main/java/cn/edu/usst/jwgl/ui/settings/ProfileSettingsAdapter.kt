@@ -95,8 +95,6 @@ class ProfileSettingsAdapter(
             binding.tvStudentRoleBadge.text = item.roleBadge
             binding.tvStudentSummary.text = item.summary
 
-            binding.btnSwitchAccount.visibility = View.GONE
-
             binding.tvArchiveToggleLabel.text = if (item.isArchiveExpanded) "收起学籍档案" else "查看学籍档案"
             binding.ivArchiveChevron.rotation = if (item.isArchiveExpanded) 180f else 0f
             binding.llArchiveDetails.visibility = if (item.isArchiveExpanded) View.VISIBLE else View.GONE
@@ -106,6 +104,7 @@ class ProfileSettingsAdapter(
             binding.tvClass.text = item.className
             binding.tvGrade.text = item.gradeDisplay
             binding.tvGender.text = item.gender
+            binding.tvEnglishLevel.text = item.englishLevel
 
             binding.rowToggleArchive.setOnClickListener { listener.onToggleArchiveExpanded() }
         }

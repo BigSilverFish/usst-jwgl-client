@@ -26,7 +26,9 @@ class TronClassSubjectAdapter(
     private var myAnswers: Map<String, Any> = emptyMap(),
     private var correctAnswers: Map<String, Any> = emptyMap(),
     private var isReviewMode: Boolean = true,
-    private val onAnswerSelected: ((subjectId: Long, answer: String) -> Unit)? = null
+    private var allowAiHelper: Boolean = false,
+    private val onAnswerSelected: ((subjectId: Long, answer: String) -> Unit)? = null,
+    private val onAiHelpClick: ((subject: TronClassSubject, indexZeroBased: Int, userRaw: Any?, correctRaw: Any?) -> Unit)? = null
 ) : RecyclerView.Adapter<TronClassSubjectAdapter.SubjectViewHolder>() {
 
     private val currentAnswers = mutableMapOf<String, Any>()
@@ -35,12 +37,14 @@ class TronClassSubjectAdapter(
         newSubjects: List<TronClassSubject>,
         newMyAnswers: Map<String, Any>,
         newCorrectAnswers: Map<String, Any>,
-        reviewMode: Boolean
+        reviewMode: Boolean,
+        allowAiHelper: Boolean = this.allowAiHelper
     ) {
         subjects = newSubjects
         myAnswers = newMyAnswers
         correctAnswers = newCorrectAnswers
         isReviewMode = reviewMode
+        this.allowAiHelper = allowAiHelper
         currentAnswers.clear()
         currentAnswers.putAll(newMyAnswers)
         notifyDataSetChanged()
@@ -139,6 +143,16 @@ class TronClassSubjectAdapter(
             val sidStr = subject.id.toString()
             val userRaw = currentAnswers[sidStr] ?: subject.myAnswer ?: myAnswers[sidStr]
             val correctRaw = subject.correctAnswer ?: correctAnswers[sidStr]
+
+            if (allowAiHelper && onAiHelpClick != null) {
+                binding.btnSubjectAiHelp.visibility = View.VISIBLE
+                binding.btnSubjectAiHelp.setOnClickListener {
+                    onAiHelpClick.invoke(subject, position, userRaw, correctRaw)
+                }
+            } else {
+                binding.btnSubjectAiHelp.visibility = View.GONE
+                binding.btnSubjectAiHelp.setOnClickListener(null)
+            }
 
             // 5. 按照不同题目类型分别渲染
             when (subject.type) {

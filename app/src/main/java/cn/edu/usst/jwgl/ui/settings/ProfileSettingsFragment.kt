@@ -32,6 +32,8 @@ import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.databinding.FragmentProfileSettingsBinding
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.ai.AiSettingsBottomSheet
+import cn.edu.usst.livemedia.asr.AsrSettingsStore
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
 import cn.edu.usst.jwgl.util.RollcallPermissionGuide
@@ -317,7 +319,6 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0.60f
             )
-            binding.btnTabletSwitchAccount.visibility = View.GONE
             bindTabletProfileViews((activity as? MainActivity)?.getCurrentStudentProfile())
         } else {
             binding.llProfileBody.orientation = LinearLayout.VERTICAL
@@ -379,6 +380,10 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val semConfig = RemoteConfigManager.getSemesterConfig()
         val semesterSummary = "${semConfig.currentSemester} · 第 1 周 ${semConfig.week1Monday}"
         val diagnosticSnapshot = NotificationDiagnosticHelper.inspectRollcallPermissions(ctx)
+        val aiStore = AsrSettingsStore(ctx)
+        val activeProfile = aiStore.getActiveLlmProfile()
+        val profileCount = aiStore.loadLlmProfiles().size
+        val aiConfigured = aiStore.hasUsableLlmConfig()
 
         val state = ProfileSettingsState(
             studentName = studentName,
@@ -389,6 +394,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             className = profile?.className.orEmpty(),
             gradeDisplay = gradeDisplay,
             gender = profile?.gender.orEmpty(),
+            englishLevel = profile?.studentCategory?.ifBlank { "常规 / 未标注" }.orEmpty(),
             isArchiveExpanded = isArchiveExpanded,
             isGuestMode = isGuest,
             isTabletLandscape = isTablet,
@@ -419,6 +425,15 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             hasOverlayPermission = NotificationDiagnosticHelper.isOverlayPermissionGranted(ctx),
             isPowerfulReminderEnabled = CourseReminderManager.isPowerfulReminderEnabled(ctx),
             missingDiagnosticCount = diagnosticSnapshot.missingItems().size,
+            rollcallDiagnosticLogCount = cn.edu.usst.jwgl.util.RollcallDiagnosticLogger.entryCount(ctx),
+            isAiConfigured = aiConfigured,
+            aiModelLabel = if (!aiConfigured) {
+                "未配置"
+            } else if (profileCount > 1) {
+                "${activeProfile.name} · ${activeProfile.model}"
+            } else {
+                activeProfile.model
+            },
             appVersionLabel = "v${BuildConfig.VERSION_NAME}",
             semesterSummary = semesterSummary
         )
@@ -454,6 +469,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             "--"
         }
         binding.tvTabletGender.text = profile?.gender?.ifBlank { "--" } ?: "--"
+        binding.tvTabletEnglishLevel.text = profile?.studentCategory?.ifBlank { "常规 / 未标注" } ?: "--"
     }
 
     private fun applyPanePaddings() {
@@ -533,6 +549,16 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             SettingsItemId.TIMETABLE_FONT_SIZE -> act.showFontSizeDialog()
             SettingsItemId.ROLLCALL_ALERT_MODE -> act.showRollcallAlertModeDialog()
             SettingsItemId.NOTIFICATION_DIAGNOSTIC -> act.showNotificationSettingsDialog()
+            SettingsItemId.ROLLCALL_DIAGNOSTIC_LOG -> {
+                cn.edu.usst.jwgl.ui.common.RollcallDiagnosticLogDialog.show(act) {
+                    refreshSettingsState()
+                }
+            }
+            SettingsItemId.AI_LLM_CONFIG -> {
+                AiSettingsBottomSheet.show(childFragmentManager) {
+                    if (isAdded) refreshSettingsState()
+                }
+            }
             SettingsItemId.CHECK_UPDATE -> act.syncRemoteConfig(isManual = true, force = true)
             SettingsItemId.GITHUB_REPO -> {
                 val githubUrl = "https://github.com/BigSilverFish/usst-jwgl-client"

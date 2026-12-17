@@ -63,3 +63,4 @@ usst-jwgl-client-improved/
 /docs/
 /PRD-*.md
 /dev-addon/
+node_modules/

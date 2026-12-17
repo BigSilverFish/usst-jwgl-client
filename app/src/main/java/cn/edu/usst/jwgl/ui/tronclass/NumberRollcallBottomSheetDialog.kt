@@ -395,6 +395,7 @@ class NumberRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         activityPicker?.dismiss()
         activityPicker = null
         onSignSuccessListener = null
+        TronClassFragment.refreshRollcallCardState()
         super.onDestroyView()
     }
 }

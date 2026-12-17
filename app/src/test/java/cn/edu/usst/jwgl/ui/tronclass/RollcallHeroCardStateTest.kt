@@ -112,13 +112,24 @@ class RollcallHeroCardStateTest {
         )
 
         assertEquals(
-            RollcallHeroCardState.ACTIVE_SIGNED,
+            RollcallHeroCardState.ACTIVE_UNSIGNED,
             resolveHeroCardState(
                 active = active,
                 currentStudentId = "2435055230",
                 localConfirmedState = null,
                 inMemorySignedKeys = emptySet(),
                 latestStatsMyStatus = "on_call"
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_SIGNED,
+            resolveHeroCardState(
+                active = active,
+                currentStudentId = "2435055230",
+                localConfirmedState = null,
+                inMemorySignedKeys = emptySet(),
+                latestStatsMyStatus = "on_call_fine"
             )
         )
 
@@ -134,6 +145,118 @@ class RollcallHeroCardStateTest {
             RollcallHeroCardState.ACTIVE_SIGNED,
             resolveHeroCardState(
                 active = chaoXingSigned,
+                currentStudentId = "2435055230",
+                localConfirmedState = null,
+                inMemorySignedKeys = emptySet()
+            )
+        )
+    }
+
+    @Test
+    fun activeUnknownLocalState_resolvesToAmberUnverifiedAndTransitionsOnServerStatus() {
+        val active = sampleTronClassActive(status = "in_progress")
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNVERIFIED,
+            resolveHeroCardState(
+                active = active,
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet(),
+                latestStatsMyStatus = null
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_SIGNED,
+            resolveHeroCardState(
+                active = active,
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet(),
+                latestStatsMyStatus = "on_call_fine"
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNSIGNED,
+            resolveHeroCardState(
+                active = active,
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet(),
+                latestStatsMyStatus = "absent"
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNSIGNED,
+            resolveHeroCardState(
+                active = active,
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet(),
+                latestStatsMyStatus = "on_call"
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.NO_ROLLCALL,
+            resolveHeroCardState(
+                active = null,
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet()
+            )
+        )
+    }
+
+    @Test
+    fun activeOngoingStatusFallback_respectsStrictConfirmationWithoutFalsePositives() {
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_SIGNED,
+            resolveHeroCardState(
+                active = sampleTronClassActive(status = "on_call_fine", studentStatus = null),
+                currentStudentId = "2435055230",
+                localConfirmedState = null,
+                inMemorySignedKeys = emptySet()
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_SIGNED,
+            resolveHeroCardState(
+                active = sampleTronClassActive(status = "on_call_fine", studentStatus = null),
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet()
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNVERIFIED,
+            resolveHeroCardState(
+                active = sampleTronClassActive(status = "on_call", studentStatus = null),
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet()
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNVERIFIED,
+            resolveHeroCardState(
+                active = sampleTronClassActive(status = "absent", studentStatus = null),
+                currentStudentId = "2435055230",
+                localConfirmedState = "unknown",
+                inMemorySignedKeys = emptySet()
+            )
+        )
+
+        assertEquals(
+            RollcallHeroCardState.ACTIVE_UNSIGNED,
+            resolveHeroCardState(
+                active = sampleTronClassActive(status = "on_call_fine", studentStatus = "absent"),
                 currentStudentId = "2435055230",
                 localConfirmedState = null,
                 inMemorySignedKeys = emptySet()

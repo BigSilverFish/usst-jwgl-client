@@ -18,7 +18,12 @@ data class CourseItem(
     var colorIndex: Int = 0,
     val courseCode: String = "", // 课程代码 (如 12004546)
     val examType: String = "", // 考察形式 (考试 / 考查)
-    val classCode: String = "" // 班级号 / 教学班编号 (如 (2026-2027-1)-12003550-01)
+    val classCode: String = "", // 班级号 / 教学班编号 (如 (2026-2027-1)-12003550-01)
+    val jxbId: String = "", // 教学班ID (jxb_id)
+    val kchId: String = "", // 课程内部ID (kch_id)
+    val kklxdm: String = "", // 开课类型代码 (如 01/10)
+    val campusId: String = "", // 校区ID (xqh_id)
+    val campusName: String = "" // 校区名称 (xqmc)
 ) : Serializable {
     fun isInWeek(week: Int): Boolean = weeks.isEmpty() || weeks.contains(week)
 }
@@ -41,5 +46,9 @@ data class TimetableData(
     val className: String,
     val courses: List<CourseItem>,
     val currentWeek: Int = 3,
-    val unscheduledCourses: List<UnscheduledCourseItem>? = emptyList()
+    val unscheduledCourses: List<UnscheduledCourseItem>? = emptyList(),
+    val campusId: String = "",
+    val campusName: String = "",
+    val gradeCode: String = "",
+    val majorCode: String = ""
 ) : Serializable

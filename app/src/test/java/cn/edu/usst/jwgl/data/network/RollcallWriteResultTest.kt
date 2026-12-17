@@ -29,6 +29,16 @@ class RollcallWriteResultTest {
         assertEquals(125.3, outOfScope.result.distance!!, 0.001)
         assertTrue(outOfScope.result.message.contains("125 米"))
         assertTrue(parseRollcallWriteResult(200, """{"status":"on_call_leave_early"}""").result.success)
+
+        // Official snake_case error_code formats from TronClass server
+        val posInvalid = parseRollcallWriteResult(400, """{"error_code":"rollcall_position_invalid"}""")
+        assertEquals("rejected", posInvalid.state)
+        assertTrue(posInvalid.result.message.contains("经纬度坐标为空或无效"))
+
+        val scope200 = parseRollcallWriteResult(200, """{"error_code":"radar_out_of_rollcall_scope","distance":88.5}""")
+        assertEquals("rejected", scope200.state)
+        assertEquals(88.5, scope200.result.distance!!, 0.001)
+        assertTrue(scope200.result.message.contains("88 米"))
     }
 
     @Test fun compactIdsUseBase36AndOrdinaryIdsUseDecimal() {
