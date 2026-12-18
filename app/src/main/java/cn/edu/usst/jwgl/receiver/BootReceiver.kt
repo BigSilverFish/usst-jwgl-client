@@ -38,25 +38,35 @@ class BootReceiver : BroadcastReceiver() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler).launch {
                 try {
                     // 1. Reschedule rolling 14-day course reminders
-                    CourseReminderManager.scheduleUpcomingReminders(context)
+                    runIsolated("course_reminders") {
+                        CourseReminderManager.scheduleUpcomingReminders(context)
+                    }
 
                     // 2. Reschedule cached exam reminders (fixes missing exam reminders on device reboot)
-                    if (CourseReminderManager.isExamReminderEnabled(context)) {
-                        val exams = DataCacheManager(context).getAllCachedExams()
-                        CourseReminderManager.scheduleExamReminders(context, exams)
+                    runIsolated("exam_reminders") {
+                        if (CourseReminderManager.isExamReminderEnabled(context)) {
+                            val exams = DataCacheManager.getInstance(context).getAllCachedExams()
+                            CourseReminderManager.scheduleExamReminders(context, exams)
+                        }
                     }
 
                     // 3. Update home screen timetable widgets
-                    cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider.updateAllWidgets(context)
-                    cn.edu.usst.jwgl.widget.NextCourseWidgetProvider.updateAllWidgets(context)
+                    runIsolated("widget_today") {
+                        cn.edu.usst.jwgl.widget.TodayScheduleWidgetProvider.updateAllWidgets(context)
+                    }
+                    runIsolated("widget_next") {
+                        cn.edu.usst.jwgl.widget.NextCourseWidgetProvider.updateAllWidgets(context)
+                    }
 
                     // 4. Reschedule TronClass DDL reminders
-                    TronClassDdlScheduler.scheduleFromPreferences(context)
+                    runIsolated("tronclass_ddl") {
+                        TronClassDdlScheduler.scheduleFromPreferences(context)
+                    }
 
                     // 5. Reschedule TronClass classroom rollcall monitoring
-                    RollcallMonitorScheduler.scheduleFromPreferences(context)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Exception during BootReceiver scheduled jobs execution", e)
+                    runIsolated("rollcall_monitor") {
+                        RollcallMonitorScheduler.scheduleFromPreferences(context)
+                    }
                 } finally {
                     try {
                         pendingResult.finish()
@@ -64,6 +74,16 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
             }
+        }
+    }
+
+    private inline fun runIsolated(stepName: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "BootReceiver step failed: $stepName", e)
         }
     }
 }

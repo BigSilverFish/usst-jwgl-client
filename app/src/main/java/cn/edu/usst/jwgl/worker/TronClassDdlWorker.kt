@@ -40,65 +40,65 @@ class TronClassDdlWorker(
             return Result.success()
         }
 
-        val client = TronClassClient(appContext)
-        val account = client.accountKey()
-        if (!client.isLoggedIn()) {
-            return Result.success()
-        }
-
-        val res = client.fetchTodos()
-        if (account != client.accountKey()) return Result.success()
-        val todos = if (res.isSuccess) {
-            res.getOrDefault(emptyList())
-        } else {
-            // 网络异常时回退检查本地缓存待办
-            prefs.getCachedTodos()
-        }
-
-        if (todos.isEmpty() && res.isFailure) {
-            return Result.retry()
-        }
-
-        // 同步更新精确系统闹钟
-        TronClassDdlScheduler.scheduleExactAlarms(appContext, todos)
-
         val now = System.currentTimeMillis()
         val sp = appContext.getSharedPreferences(PREF_DDL_NOTIFIED, Context.MODE_PRIVATE)
         val urgentHours = prefs.getDdlReminderUrgentHours()
         val urgentMillis = TimeUnit.HOURS.toMillis(urgentHours.toLong())
+        var shouldRetryTronClass = false
 
-        for (todo in todos) {
-            val endMillis = todo.getDeadlineDate()?.time ?: continue
-            val remainingMillis = endMillis - now
-
-            // 已过截止时间
-            if (remainingMillis <= 0) continue
-
-            // 老师延长截止时间（宽限大于 25 小时）时，自动重置之前的通知标记
-            if (remainingMillis > TimeUnit.HOURS.toMillis(25)) {
-                sp.edit()
-                    .remove("todo_${todo.id}_notified_24h")
-                    .remove("todo_${todo.id}_notified_urgent")
-                    .apply()
-                continue
+        val client = TronClassClient(appContext)
+        val account = client.accountKey()
+        if (client.isLoggedIn()) {
+            val res = client.fetchTodos()
+            if (account != client.accountKey()) return Result.success()
+            val todos = if (res.isSuccess) {
+                res.getOrDefault(emptyList())
+            } else {
+                // 网络异常时回退检查本地缓存待办
+                prefs.getCachedTodos()
             }
 
-            // 1. 二级紧急提醒：临近 1-3 小时 (0..urgentMillis)
-            if (isUrgentEnabled && remainingMillis in 0..urgentMillis) {
-                val notifiedUrgent = sp.getBoolean("todo_${todo.id}_notified_urgent", false)
-                if (!notifiedUrgent) {
-                    showDdlNotification(todo, remainingMillis, isUrgent = true)
-                    sp.edit().putBoolean("todo_${todo.id}_notified_urgent", true).apply()
-                }
-                continue
-            }
+            if (todos.isEmpty() && res.isFailure) {
+                // 畅课拉取失败且无缓存时，记录重试标记，不短路后续学习通分支
+                shouldRetryTronClass = true
+            } else {
+                // 同步更新精确系统闹钟
+                TronClassDdlScheduler.scheduleExactAlarms(appContext, todos)
 
-            // 2. 一级截止预警：截止前 24 小时 (urgentMillis..24h)
-            if (is24hEnabled && remainingMillis in urgentMillis..TimeUnit.HOURS.toMillis(24)) {
-                val notified24h = sp.getBoolean("todo_${todo.id}_notified_24h", false)
-                if (!notified24h) {
-                    showDdlNotification(todo, remainingMillis, isUrgent = false)
-                    sp.edit().putBoolean("todo_${todo.id}_notified_24h", true).apply()
+                for (todo in todos) {
+                    val endMillis = todo.getDeadlineDate()?.time ?: continue
+                    val remainingMillis = endMillis - now
+
+                    // 已过截止时间
+                    if (remainingMillis <= 0) continue
+
+                    // 老师延长截止时间（宽限大于 25 小时）时，自动重置之前的通知标记
+                    if (remainingMillis > TimeUnit.HOURS.toMillis(25)) {
+                        sp.edit()
+                            .remove("todo_${todo.id}_notified_24h")
+                            .remove("todo_${todo.id}_notified_urgent")
+                            .apply()
+                        continue
+                    }
+
+                    // 1. 二级紧急提醒：临近 1-3 小时 (0..urgentMillis)
+                    if (isUrgentEnabled && remainingMillis in 0..urgentMillis) {
+                        val notifiedUrgent = sp.getBoolean("todo_${todo.id}_notified_urgent", false)
+                        if (!notifiedUrgent) {
+                            showDdlNotification(todo, remainingMillis, isUrgent = true)
+                            sp.edit().putBoolean("todo_${todo.id}_notified_urgent", true).apply()
+                        }
+                        continue
+                    }
+
+                    // 2. 一级截止预警：截止前 24 小时 (urgentMillis..24h)
+                    if (is24hEnabled && remainingMillis in urgentMillis..TimeUnit.HOURS.toMillis(24)) {
+                        val notified24h = sp.getBoolean("todo_${todo.id}_notified_24h", false)
+                        if (!notified24h) {
+                            showDdlNotification(todo, remainingMillis, isUrgent = false)
+                            sp.edit().putBoolean("todo_${todo.id}_notified_24h", true).apply()
+                        }
+                    }
                 }
             }
         }
@@ -148,11 +148,13 @@ class TronClassDdlWorker(
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             // 超星预警静默兜底
         }
 
-        return Result.success()
+        return if (shouldRetryTronClass) Result.retry() else Result.success()
     }
 
     private fun showChaoXingDdlNotification(todo: cn.edu.usst.jwgl.data.model.UnifiedTodo, remainingMillis: Long, isUrgent: Boolean) {

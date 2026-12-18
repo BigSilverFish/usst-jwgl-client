@@ -9,6 +9,7 @@ import cn.edu.usst.jwgl.data.model.SelectionWindowConfig
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.TimetableData
 import cn.edu.usst.jwgl.data.model.UnscheduledCourseItem
+import java.util.UUID
 
 /**
  * Defensive normalizers for models deserialized via Gson.

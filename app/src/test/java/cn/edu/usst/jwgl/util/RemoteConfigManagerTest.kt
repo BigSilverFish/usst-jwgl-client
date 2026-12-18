@@ -100,4 +100,46 @@ class RemoteConfigManagerTest {
         assertFalse(RemoteConfigManager.isUpdateAvailable(5))
         assertFalse(RemoteConfigManager.isUpdateAvailable(6))
     }
+
+    @Test
+    fun testResolveStartDateForTimetableNormalizesZfSemesterCodes() {
+        val configField = RemoteConfigManager::class.java.getDeclaredField("cachedConfig")
+        configField.isAccessible = true
+
+        // 1. No remote semester match: fallback estimation must agree between "12"/"2" and "3"/"1"
+        configField.set(RemoteConfigManager, AppConfig(semesters = emptyList()))
+
+        val ttCode12 = cn.edu.usst.jwgl.data.model.TimetableData(
+            academicYear = "2025-2026",
+            semester = "12",
+            semesterTitle = "",
+            studentName = "",
+            className = "",
+            courses = emptyList()
+        )
+        val ttCode2 = ttCode12.copy(semester = "2")
+        val ttCode3 = ttCode12.copy(semester = "3")
+        val ttCode1 = ttCode12.copy(semester = "1")
+
+        assertEquals("2026-03-01", RemoteConfigManager.resolveStartDateForTimetable(ttCode12))
+        assertEquals("2026-03-01", RemoteConfigManager.resolveStartDateForTimetable(ttCode2))
+        assertEquals("2025-09-07", RemoteConfigManager.resolveStartDateForTimetable(ttCode3))
+        assertEquals("2025-09-07", RemoteConfigManager.resolveStartDateForTimetable(ttCode1))
+
+        // 2. With remote semester configured as "2025-2026-2", raw ZF code "12" must match it
+        configField.set(
+            RemoteConfigManager,
+            AppConfig(
+                semesters = listOf(
+                    cn.edu.usst.jwgl.data.model.SemesterConfigItem(
+                        semesterId = "2025-2026-2",
+                        semesterTitle = "2025-2026学年第2学期",
+                        startDate = "2026-03-02",
+                        maxWeek = 18
+                    )
+                )
+            )
+        )
+        assertEquals("2026-03-02", RemoteConfigManager.resolveStartDateForTimetable(ttCode12))
+    }
 }

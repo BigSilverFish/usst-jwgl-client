@@ -77,4 +77,23 @@ class ScheduleCacheCryptoTest {
         val readResult = ScheduleCacheCrypto.readAndDecrypt(mockContext, legacyFile)
         assertEquals(plainText, readResult)
     }
+
+    @Test
+    fun testEncryptAndWriteOverwritesExistingFileCleanly() {
+        val mockContext = MockTestContext(tempFolder.root)
+        val targetFile = File(tempFolder.root, "overwrite_schedule.enc")
+
+        val firstContent = """{"version":1,"courses":["高等数学"]}"""
+        val secondContent = """{"version":2,"courses":["线性代数","概率论"]}"""
+
+        ScheduleCacheCrypto.encryptAndWrite(mockContext, targetFile, firstContent)
+        assertEquals(firstContent, ScheduleCacheCrypto.readAndDecrypt(mockContext, targetFile))
+
+        ScheduleCacheCrypto.encryptAndWrite(mockContext, targetFile, secondContent)
+        assertEquals(secondContent, ScheduleCacheCrypto.readAndDecrypt(mockContext, targetFile))
+
+        val leftovers = tempFolder.root.listFiles().orEmpty()
+            .filter { it.name.endsWith(".tmp") || it.name.endsWith(".bak") }
+        assertTrue("Unexpected temp/backup files left behind: $leftovers", leftovers.isEmpty())
+    }
 }

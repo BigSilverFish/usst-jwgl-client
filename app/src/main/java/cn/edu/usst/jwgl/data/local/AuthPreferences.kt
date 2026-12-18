@@ -162,9 +162,10 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 保存当前账号凭据；若重新登录的学号与上次不同，则清理旧账号本地缓存。
+     * 保存当前凭据，比对上次登录学号以在重新登录不同账号时清理旧缓存
      */
     fun saveCredentials(studentId: String, password: String, autoLogin: Boolean) {
+        // 若重新登录了不同学号，主动清除前一账号的业务缓存与课表数据
         val lastStudentId = getLastLoginStudentId()
         if (lastStudentId.isNotBlank() && lastStudentId != studentId) {
             Log.i(TAG, "[AccountIsolation] Switching login from $lastStudentId to $studentId. Purging old cache.")
@@ -189,7 +190,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前已登录的学号
+     * 获取当前登录学号
      */
     fun getStudentId(): String {
         val secureId = securePrefs.getString(KEY_STUDENT_ID, null)
@@ -198,7 +199,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前已登录账号的密码（解密）
+     * 获取当前登录密码（解密）
      */
     fun getPassword(): String {
         return securePrefs.getString(KEY_PASSWORD, "") ?: ""
@@ -234,7 +235,6 @@ class AuthPreferences(private val context: Context) {
         // 1. 清理教务网络会话
         try {
             cn.edu.usst.jwgl.data.network.JwglClient.clearSession()
-            cn.edu.usst.jwgl.data.network.CourseSelectionService.clearClassesCache()
         } catch (e: Exception) {
             Log.w(TAG, "Logout: Failed to clear Jwgl session", e)
         }

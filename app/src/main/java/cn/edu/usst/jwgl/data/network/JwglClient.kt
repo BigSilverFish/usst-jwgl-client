@@ -28,6 +28,8 @@ object JwglClient {
     private const val FAST_TIMETABLE_URL = "https://jwgl.usst.edu.cn/jwglxt/design/funcData_cxFuncDataList.html?func_widget_guid=9E9DD19148A270AFE0550113465EF1CF"
     private const val FAST_TIMETABLE_REFERER = "https://jwgl.usst.edu.cn/jwglxt/design/viewFunc_cxDesignFuncPageIndex.html?gnmkdm=N255077&layout=default"
     private const val EXAM_URL = "https://jwgl.usst.edu.cn/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105"
+    private const val RANKING_HISTORY_URL = "https://jwgl.usst.edu.cn/jwglxt/cjpmtj/cjpmtj_cxLnCjpmtjIndex.html?doType=query&gnmkdm=N309110"
+    private const val RANKING_HISTORY_REFERER = "https://jwgl.usst.edu.cn/jwglxt/cjpmtj/cjpmtj_cxLnCjpmtjIndex.html?gnmkdm=N309110&layout=default"
 
     private val gson = Gson()
     private val cookieJar = MemoryCookieJar()
@@ -324,7 +326,10 @@ object JwglClient {
         }
     }
 
-    suspend fun ensureSession(context: android.content.Context): Boolean = withContext(Dispatchers.IO) {
+    suspend fun ensureSession(
+        context: android.content.Context,
+        forceRefresh: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
         val requestedAt = System.currentTimeMillis()
         sessionMutex.withLock {
             val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
@@ -334,15 +339,19 @@ object JwglClient {
 
             val trimmedId = id.trim()
             val elapsed = System.currentTimeMillis() - lastLoginSuccessMs
-            if (sessionOwnerStudentId == trimmedId &&
+            val canReuseFresh = sessionOwnerStudentId == trimmedId &&
                 hasValidSession() &&
-                (lastLoginSuccessMs >= requestedAt || elapsed in 0..5_000L)
-            ) {
+                if (forceRefresh) {
+                    lastLoginSuccessMs >= requestedAt
+                } else {
+                    lastLoginSuccessMs >= requestedAt || elapsed in 0..5_000L
+                }
+            if (canReuseFresh) {
                 Log.d(TAG, "Ensuring session: reusing fresh CAS session for $trimmedId")
                 return@withLock true
             }
 
-            Log.d(TAG, "Ensuring session: performing silent CAS re-login...")
+            Log.d(TAG, "Ensuring session: performing silent CAS re-login (forceRefresh=$forceRefresh)...")
             val loginRes = login(id, pwd)
             loginRes.isSuccess
         }
@@ -985,6 +994,185 @@ object JwglClient {
             Log.e(TAG, "Error fetching exams", e)
             Result.failure(e)
         }
+    }
+
+    /**
+     * 拉取历年成绩排名统计接口数据（cjpmtj_cxLnCjpmtjIndex.html）
+     * 优先请求 tjlx=1（结果查询），若返回空数组则回退请求 tjlx=2（临时查看）。
+     */
+    suspend fun fetchRankingHistory(
+        context: android.content.Context? = null,
+        retried: Boolean = false
+    ): Result<cn.edu.usst.jwgl.data.model.RankingHistoryReport> = withContext(Dispatchers.IO) {
+        try {
+            if (context != null) {
+                ensureSessionMatchesActiveAccount(context)
+            }
+
+            suspend fun queryByType(tjlx: String): Result<Pair<Int, String>> {
+                val formBody = FormBody.Builder()
+                    .add("xnm", "")
+                    .add("xqm", "")
+                    .add("tjlx", tjlx)
+                    .add("tjkssj", "")
+                    .add("sfzx", "")
+                    .add("xjzt", "")
+                    .add("zyfx_id", "")
+                    .add("_search", "false")
+                    .add("nd", System.currentTimeMillis().toString())
+                    .add("queryModel.showCount", "100")
+                    .add("queryModel.currentPage", "1")
+                    .add("queryModel.sortName", "czsj")
+                    .add("queryModel.sortOrder", "desc")
+                    .add("time", "0")
+                    .build()
+
+                val req = Request.Builder()
+                    .url(RANKING_HISTORY_URL)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", RANKING_HISTORY_REFERER)
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                    .post(formBody)
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string() ?: ""
+                    Log.d(TAG, "Ranking history (tjlx=$tjlx) status=${resp.code}, len=${body.length}")
+                    return Result.success(resp.code to body)
+                }
+            }
+
+            val officialResult = queryByType("1").getOrThrow()
+            val officialCode = officialResult.first
+            val officialBody = officialResult.second
+            if (officialCode == 901 || officialBody.contains("authserver") || !officialBody.trimStart().startsWith("{")) {
+                if (context != null && !retried && ensureSession(context, forceRefresh = true)) {
+                    return@withContext fetchRankingHistory(context, retried = true)
+                }
+                return@withContext Result.failure(IOException("未获取到有效的排名统计数据，会话可能已失效"))
+            }
+
+            val officialReport = parseRankingHistoryJson(
+                jsonBody = officialBody,
+                source = cn.edu.usst.jwgl.data.model.RankingDataSource.OFFICIAL_API
+            )
+            if (officialReport.snapshots.isNotEmpty()) {
+                return@withContext Result.success(officialReport)
+            }
+
+            // 结果查询为空时尝试读取临时查看（tjlx=2）
+            val tempResult = queryByType("2").getOrThrow()
+            val tempCode = tempResult.first
+            val tempBody = tempResult.second
+            if (tempCode != 901 && tempBody.trimStart().startsWith("{") && !tempBody.contains("authserver")) {
+                val tempReport = parseRankingHistoryJson(
+                    jsonBody = tempBody,
+                    source = cn.edu.usst.jwgl.data.model.RankingDataSource.TEMP_API
+                )
+                if (tempReport.snapshots.isNotEmpty()) {
+                    return@withContext Result.success(tempReport)
+                }
+            }
+
+            Result.failure(IOException("教务系统暂无历年成绩排名统计记录"))
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching ranking history", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 解析历年成绩排名统计 JSON 响应，按统计时间升序返回（末尾为最新快照）。
+     * 过滤掉算术平均分/算术平均绩点字段，仅保留加权绩点与加权平均分及三级排名。
+     */
+    internal fun parseRankingHistoryJson(
+        jsonBody: String,
+        source: cn.edu.usst.jwgl.data.model.RankingDataSource = cn.edu.usst.jwgl.data.model.RankingDataSource.OFFICIAL_API,
+        fetchedAt: Long = System.currentTimeMillis()
+    ): cn.edu.usst.jwgl.data.model.RankingHistoryReport {
+        val json = org.json.JSONObject(jsonBody)
+        val items = json.optJSONArray("items") ?: org.json.JSONArray()
+        val parsed = mutableListOf<cn.edu.usst.jwgl.data.model.RankingSnapshot>()
+
+        fun org.json.JSONObject.optCleanString(key: String): String {
+            if (!has(key) || isNull(key)) return ""
+            return optString(key, "").trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        }
+
+        fun org.json.JSONObject.optCleanInt(key: String): Int {
+            if (!has(key) || isNull(key)) return 0
+            return optString(key, "").trim().toIntOrNull() ?: optString(key, "").trim().toDoubleOrNull()?.toInt() ?: 0
+        }
+
+        fun org.json.JSONObject.optCleanDouble(key: String): Double? {
+            if (!has(key) || isNull(key)) return null
+            val raw = optString(key, "").trim().removeSuffix("%")
+            if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) return null
+            return raw.toDoubleOrNull()
+        }
+
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val majorTotal = item.optCleanInt("NJZYRS")
+            val gpaRank = item.optCleanInt("JQJDPM")
+            val scoreRank = item.optCleanInt("PM")
+            if (majorTotal <= 0 && gpaRank <= 0 && scoreRank <= 0) continue
+
+            val statType = item.optCleanString("TJLX")
+            val statTypeName = item.optCleanString("TJLXMC").ifEmpty {
+                when (statType) {
+                    "1" -> "结果查询"
+                    "2" -> "临时查看"
+                    else -> "统计结果"
+                }
+            }
+
+            parsed.add(
+                cn.edu.usst.jwgl.data.model.RankingSnapshot(
+                    id = item.optCleanString("ID"),
+                    statType = statType,
+                    statTypeName = statTypeName,
+                    yearName = item.optCleanString("XNMC"),
+                    termName = item.optCleanString("XQMC"),
+                    statTime = item.optCleanString("CZSJ"),
+                    college = item.optCleanString("JGMC"),
+                    major = item.optCleanString("ZYMC"),
+                    grade = item.optCleanString("NJMC"),
+                    className = item.optCleanString("BJ"),
+                    majorTotal = majorTotal,
+                    classTotal = item.optCleanInt("BJRS"),
+                    collegeTotal = item.optCleanInt("XYRS"),
+                    weightedGpa = item.optCleanDouble("JQJD"),
+                    weightedGpaText = item.optCleanString("JQJD1"),
+                    gpaMajorRank = gpaRank,
+                    gpaMajorPct = item.optCleanDouble("JQJDPMBFB1") ?: item.optCleanDouble("JQJDPMBFB"),
+                    gpaClassRank = item.optCleanInt("BJJQJDPM"),
+                    gpaCollegeRank = item.optCleanInt("XYJQJDPM"),
+                    weightedScore = item.optCleanDouble("JQCJ"),
+                    weightedScoreText = item.optCleanString("JQCJ1"),
+                    scoreMajorRank = scoreRank,
+                    scoreMajorPct = item.optCleanDouble("JQPMBFB1") ?: item.optCleanDouble("JQPMBFB"),
+                    scoreClassRank = item.optCleanInt("BJJQCJPM"),
+                    scoreCollegeRank = item.optCleanInt("XYJQCJPM")
+                )
+            )
+        }
+
+        // 去重（按 ID 或 统计时间+专业）并按统计时间升序排序
+        val sorted = parsed
+            .distinctBy { it.id.ifEmpty { "${it.statTime}_${it.major}_${it.statType}" } }
+            .sortedWith(compareBy<cn.edu.usst.jwgl.data.model.RankingSnapshot>(
+                { it.statTime },
+                { it.yearName },
+                { it.termName.toIntOrNull() ?: 0 }
+            ))
+
+        return cn.edu.usst.jwgl.data.model.RankingHistoryReport(
+            snapshots = sorted,
+            source = source,
+            fetchedAt = fetchedAt
+        )
     }
 
     suspend fun downloadGradeDocument(
