@@ -54,6 +54,7 @@ import cn.edu.usst.jwgl.data.wakeup.WakeupScheduleImporter
 import cn.edu.usst.jwgl.databinding.ActivityMainBinding
 import cn.edu.usst.jwgl.databinding.LayoutPageMoreFeaturesBinding
 import cn.edu.usst.jwgl.ui.common.AuthorDisclaimerBottomSheet
+import cn.edu.usst.jwgl.ui.common.MotionHelper
 import cn.edu.usst.jwgl.ui.grades.GradesFragment
 import cn.edu.usst.jwgl.ui.settings.ProfileSettingsFragment
 import cn.edu.usst.jwgl.ui.wakeup.AddCourseActivity
@@ -589,7 +590,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCourseSelectionWeb() {
-        JwglWebActivity.start(this, JwglWebActivity.COURSE_SELECTION_TARGET_URL, "教务选课")
+        JwglWebActivity.start(
+            this,
+            JwglWebActivity.COURSE_SELECTION_TARGET_URL,
+            "官方选课系统"
+        )
     }
 
     private fun scheduleStaggeredWarmup() {
@@ -1315,6 +1320,52 @@ class MainActivity : AppCompatActivity() {
         PROFILE
     }
     internal var currentTab: MainTab? = null
+    private var gradeReportsReturnTab: MainTab = MainTab.MORE_FEATURES
+
+    fun navigateBackFromGradeReports() {
+        val target = gradeReportsReturnTab
+        gradeReportsReturnTab = MainTab.MORE_FEATURES
+        switchTab(target)
+    }
+
+    private fun getContainerForTab(tab: MainTab): View? = when (tab) {
+        MainTab.TIMETABLE -> binding.layoutTimetable
+        MainTab.GRADES -> binding.containerGrades
+        MainTab.PROFILE -> binding.containerProfile
+        MainTab.MORE_FEATURES -> moreFeaturesBinding?.layoutMoreFeatures
+        MainTab.COURSE_SEARCH -> binding.containerCourseSearch
+        MainTab.FREE_CLASSROOM -> binding.containerFreeClassroom
+        MainTab.EXAM_QUERY -> binding.containerExamQuery
+        MainTab.GRADE_REPORTS -> binding.containerGradeReports
+        MainTab.TRONCLASS -> binding.containerTronclass
+    }
+
+    private fun isMoreSubPage(tab: MainTab): Boolean = when (tab) {
+        MainTab.COURSE_SEARCH,
+        MainTab.FREE_CLASSROOM,
+        MainTab.EXAM_QUERY,
+        MainTab.GRADE_REPORTS -> true
+        MainTab.GRADES -> isGradesFoldedIntoMoreActive()
+        else -> false
+    }
+
+    private fun resolveTabTransitionStyle(
+        prevTab: MainTab?,
+        nextTab: MainTab
+    ): MotionHelper.TransitionStyle {
+        if (prevTab == null || prevTab == nextTab) return MotionHelper.TransitionStyle.NONE
+        return when {
+            prevTab == MainTab.MORE_FEATURES && isMoreSubPage(nextTab) ->
+                MotionHelper.TransitionStyle.SLIDE_FORWARD
+            isMoreSubPage(prevTab) && nextTab == MainTab.MORE_FEATURES ->
+                MotionHelper.TransitionStyle.SLIDE_BACK
+            prevTab == MainTab.GRADES && nextTab == MainTab.GRADE_REPORTS ->
+                MotionHelper.TransitionStyle.SLIDE_FORWARD
+            prevTab == MainTab.GRADE_REPORTS && nextTab == MainTab.GRADES ->
+                MotionHelper.TransitionStyle.SLIDE_BACK
+            else -> MotionHelper.TransitionStyle.FADE_THROUGH
+        }
+    }
 
     fun switchTab(tab: MainTab, force: Boolean = false) {
         if (!force && currentTab == tab) {
@@ -1328,6 +1379,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val prevTab = currentTab
+        if (tab == MainTab.GRADE_REPORTS && prevTab != null && prevTab != MainTab.GRADE_REPORTS) {
+            gradeReportsReturnTab = if (prevTab == MainTab.GRADES) MainTab.GRADES else MainTab.MORE_FEATURES
+        }
         currentTab = tab
 
         if (!isPhoneBottomBarMode() || isNavDrawerOpen()) {
@@ -1335,6 +1389,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateBottomNavActiveTab(tab)
 
+        val outgoingView = prevTab?.let { getContainerForTab(it) }
         val targetView = when (tab) {
             MainTab.TIMETABLE -> binding.layoutTimetable
             MainTab.GRADES -> binding.containerGrades
@@ -1359,13 +1414,29 @@ class MainActivity : AppCompatActivity() {
             binding.containerTronclass
         )
 
-        // 仅对状态发生改变的视图执行 setVisibility，避免对整个视图树触发级联重排测量
+        val transitionStyle = resolveTabTransitionStyle(prevTab, tab)
+        val animateTransition = transitionStyle != MotionHelper.TransitionStyle.NONE &&
+            outgoingView != null &&
+            outgoingView !== targetView &&
+            outgoingView.visibility == View.VISIBLE &&
+            MotionHelper.areAnimationsEnabled(this)
+
+        // 清理非本次进出场的所有容器，避免快速连点导致残影或状态错乱
         allContainers.forEach { v ->
-            val shouldBeVisible = (v == targetView)
-            val isCurrentlyVisible = (v.visibility == View.VISIBLE)
-            if (shouldBeVisible != isCurrentlyVisible) {
-                v.visibility = if (shouldBeVisible) View.VISIBLE else View.GONE
+            if (v !== targetView && (!animateTransition || v !== outgoingView)) {
+                MotionHelper.resetAndHide(v)
             }
+        }
+
+        // 在装载 Fragment 前先让目标容器处于 VISIBLE；若需动画则先置 alpha=0 防止首帧闪现
+        if (animateTransition) {
+            targetView.animate().cancel()
+            targetView.alpha = 0f
+            if (targetView.visibility != View.VISIBLE) {
+                targetView.visibility = View.VISIBLE
+            }
+        } else {
+            MotionHelper.resetAndShow(targetView)
         }
 
         when (tab) {
@@ -1440,6 +1511,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        MotionHelper.transitionContainers(
+            outgoing = if (animateTransition) outgoingView else null,
+            incoming = targetView,
+            style = if (animateTransition) transitionStyle else MotionHelper.TransitionStyle.NONE,
+            onEnd = {
+                if (!isDestroyed && currentTab == tab) {
+                    syncActiveTabBlurAutoUpdate(tab)
+                }
+            }
+        )
         adaptiveLayoutController.syncBottomNavVisibilityForTab(tab)
         syncActiveTabBlurAutoUpdate(tab)
     }
@@ -1510,6 +1591,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.vpSchedule.setPageTransformer(MotionHelper.createSubtlePagerTransformer())
         binding.vpSchedule.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft && right - left > 0) {
                 binding.vpSchedule.post { snapSchedulePagerToCurrentItem() }
@@ -1891,11 +1973,12 @@ class MainActivity : AppCompatActivity() {
                     closeNavDrawer()
                 } else if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.handleBackPressed() == true) {
                     // Handled by TronClassFragment child fragment manager
+                } else if (currentTab == MainTab.GRADE_REPORTS && (isPhoneBottomBarMode() || gradeReportsReturnTab == MainTab.GRADES)) {
+                    navigateBackFromGradeReports()
                 } else if (isPhoneBottomBarMode() && (
                         currentTab == MainTab.COURSE_SEARCH ||
                         currentTab == MainTab.FREE_CLASSROOM ||
                         currentTab == MainTab.EXAM_QUERY ||
-                        currentTab == MainTab.GRADE_REPORTS ||
                         (isGradesFoldedIntoMoreActive() && currentTab == MainTab.GRADES)
                     )) {
                     switchTab(MainTab.MORE_FEATURES)

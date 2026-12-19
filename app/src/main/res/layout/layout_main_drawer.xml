@@ -306,7 +306,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Feature: 教务选课官方页 -->
+            <!-- Feature: 官方选课系统 -->
             <LinearLayout
                 android:id="@+id/drawerItemCourseSelection"
                 android:layout_width="match_parent"
@@ -337,7 +337,7 @@
                         android:id="@+id/tvDrawerCourseSelectionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="教务选课"
+                        android:text="官方选课系统"
                         android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -347,7 +347,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
-                        android:text="跳转官方教务系统选课页面"
+                        android:text="免重登直达教务官方选课网页"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>

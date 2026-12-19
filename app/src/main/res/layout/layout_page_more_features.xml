@@ -41,7 +41,7 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <!-- Hero Bento Card: 教务选课直通官方网页 -->
+        <!-- Hero Bento Card: 官方选课系统直达 -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/rowMoreCourseSelection"
             android:layout_width="match_parent"
@@ -90,7 +90,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="教务选课"
+                        android:text="官方选课系统"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -102,7 +102,7 @@
                         android:layout_marginTop="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="跳转官方教务系统选课页面"
+                        android:text="免重登直达教务官方选课网页"
                         android:textColor="#E0FFFFFF"
                         android:textSize="12.5sp" />
                 </LinearLayout>

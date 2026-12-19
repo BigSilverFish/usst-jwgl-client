@@ -164,7 +164,7 @@ class GradeReportsFragment : Fragment() {
             if (act.isGuestModeActive()) {
                 act.finish()
             } else if (act.isBottomBarModeActive()) {
-                act.switchTab(MainActivity.MainTab.MORE_FEATURES)
+                act.navigateBackFromGradeReports()
             } else {
                 act.openNavDrawer()
             }

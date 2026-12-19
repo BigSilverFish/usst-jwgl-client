@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/llHeaderBar"
+    android:layout_width="match_parent"
+    android:layout_height="44dp"
+    android:background="@color/surface"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <!-- Month Box (Matches 40dp Sidebar Width) -->
+    <TextView
+        android:id="@+id/tvMonthHeader"
+        android:layout_width="40dp"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:lineSpacingExtra="1dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <!-- Day Columns Header Container (Mon - Fri/Sun) -->
+    <LinearLayout
+        android:id="@+id/llDayHeaderContainer"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="horizontal" />
+</LinearLayout>

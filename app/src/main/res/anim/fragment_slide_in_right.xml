@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/m3_emphasized_decelerate"
+    android:shareInterpolator="true"
+    android:zAdjustment="top">
+    <translate
+        android:duration="260"
+        android:fromXDelta="12%"
+        android:toXDelta="0%" />
+    <alpha
+        android:duration="200"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>

@@ -59,6 +59,17 @@
     <color name="hero_card_val">#FFFFFF</color>
     <color name="hero_card_divider">#A83842</color>
 
+
+    <!-- Live Selection Course Card Status Tints -->
+    <color name="live_card_selected_bg">#F0FDF4</color>
+    <color name="live_card_selected_stroke">#86EFAC</color>
+    <color name="live_card_preselected_bg">#EFF6FF</color>
+    <color name="live_card_preselected_stroke">#93C5FD</color>
+    <color name="live_card_preswitch_bg">#FFFBEB</color>
+    <color name="live_card_preswitch_stroke">#FCD34D</color>
+    <color name="live_card_sniping_bg">#F5F3FF</color>
+    <color name="live_card_sniping_stroke">#C4B5FD</color>
+
     <color name="error">#BA1A1A</color>
     <color name="card_background">#FFFFFF</color>
 </resources>
