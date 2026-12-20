@@ -241,21 +241,10 @@ class RollcallMonitorTest {
 
     @Test
     fun testRollcallPopupRouter_resolveEffectiveMode_andBannerRoutes() {
-        assertEquals(
-            RollcallAlertMode.BANNER_ONLY,
-            RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.POPUP, RollcallAlertStage.NOTIFICATION_BANNER)
-        )
-        assertEquals(
-            RollcallAlertMode.BANNER_ONLY,
-            RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.BANNER_ONLY, RollcallAlertStage.NOTIFICATION_BANNER)
-        )
+        // 手动提醒严格遵守用户所选提醒模式
         assertEquals(
             RollcallAlertMode.POPUP,
-            RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.POPUP, RollcallAlertStage.FALLBACK_WARNING)
-        )
-        assertEquals(
-            RollcallAlertMode.BANNER_ONLY,
-            RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.BANNER_ONLY, RollcallAlertStage.FALLBACK_WARNING)
+            RollcallPopupRouter.resolveEffectiveMode(RollcallAlertMode.POPUP, RollcallAlertStage.MANUAL_DETECTED)
         )
         assertEquals(
             RollcallAlertMode.BANNER_ONLY,

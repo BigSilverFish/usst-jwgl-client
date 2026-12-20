@@ -203,41 +203,68 @@ internal class GradesMasterPaneBinder(
             }
             topRow.addView(tvTitle)
 
+            val inProg = fragment.inProgressCreditsByNodeId[cat.id] ?: 0.0
+            val netMissing = (cat.required - cat.earned - inProg).coerceAtLeast(0.0)
+            val isFullInProg = !cat.passed && inProg > 0.01 && cat.required > 0.0 && cat.earned + inProg + 0.01 >= cat.required
             val tvBadge = TextView(ctx).apply {
-                text = if (cat.passed) "达标" else if (cat.missing > 0) "缺${String.format("%.1f", cat.missing)}" else "进行中"
+                text = when {
+                    cat.passed -> "达标"
+                    isFullInProg -> "在修可满"
+                    netMissing > 0.01 -> "缺${String.format("%.1f", netMissing)}"
+                    else -> "进行中"
+                }
                 textSize = 11.5f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setTextColor(
                     ContextCompat.getColor(
                         ctx,
-                        if (cat.passed) R.color.grade_green_text else R.color.primary
+                        when {
+                            cat.passed -> R.color.grade_green_text
+                            isFullInProg -> R.color.grade_blue_text
+                            else -> R.color.primary
+                        }
                     )
                 )
             }
             topRow.addView(tvBadge)
             rowInner.addView(topRow)
 
-            // 模块修读进度条
-            val pb = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (4 * density).toInt()
-                ).apply {
-                    topMargin = (6 * density).toInt()
-                }
-                max = 100
-                setProgress((cat.progress * 100).toInt())
-                progressTintList = android.content.res.ColorStateList.valueOf(
-                    ContextCompat.getColor(
-                        ctx,
-                        if (cat.passed) R.color.grade_green_text else R.color.primary
-                    )
+            // 模块修读进度条（存在在修学分时双段显示）
+            val pb: android.view.View = if (inProg > 0.01 && cat.required > 0.0) {
+                AcademicCreditTreeRenderer.buildTwoSegmentProgressBar(
+                    ctx = ctx,
+                    earned = cat.earned,
+                    inProgress = inProg,
+                    required = cat.required,
+                    heightDp = 4f,
+                    isPassed = cat.passed
                 )
+            } else {
+                android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (4 * density).toInt()
+                    ).apply {
+                        topMargin = (6 * density).toInt()
+                    }
+                    max = 100
+                    setProgress((cat.progress * 100).toInt())
+                    progressTintList = android.content.res.ColorStateList.valueOf(
+                        ContextCompat.getColor(
+                            ctx,
+                            if (cat.passed) R.color.grade_green_text else R.color.primary
+                        )
+                    )
+                }
             }
             rowInner.addView(pb)
 
             val tvSub = TextView(ctx).apply {
-                text = "已修 ${String.format("%.1f", cat.earned)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                text = if (inProg > 0.01) {
+                    "已修 ${String.format("%.1f", cat.earned)} · 在修 ${String.format("%.1f", inProg)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                } else {
+                    "已修 ${String.format("%.1f", cat.earned)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                }
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
                 setPadding(0, (4 * density).toInt(), 0, 0)

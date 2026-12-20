@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import cn.edu.usst.jwgl.BuildConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.lang.ref.WeakReference
@@ -27,7 +28,8 @@ object UpdateDialogHelper {
         forceShow: Boolean = false,
         titlePrefix: String = "发现新版本",
         apkFilePrefix: String = "usst_jwgl",
-        downloadTitlePrefix: String = "正在下载新版本"
+        downloadTitlePrefix: String = "正在下载新版本",
+        currentVersionCode: Int = BuildConfig.VERSION_CODE
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
@@ -37,9 +39,11 @@ object UpdateDialogHelper {
             return
         }
 
+        val isForceUpdate = versionInfo.isForceUpdateRequired(currentVersionCode)
+
         // If the user already tapped "Later" for this version during the current app session, don't nag unless forced
         val dismissedVersionCode = dismissedVersionCodesByKey[apkFilePrefix] ?: -1
-        if (!forceShow && !versionInfo.forceUpdate && versionInfo.versionCode <= dismissedVersionCode) {
+        if (!forceShow && !isForceUpdate && versionInfo.versionCode <= dismissedVersionCode) {
             return
         }
 
@@ -64,7 +68,22 @@ object UpdateDialogHelper {
                             versionName = versionInfo.versionName,
                             expectedSha256 = versionInfo.sha256,
                             filePrefix = apkFilePrefix,
-                            titlePrefix = downloadTitlePrefix
+                            titlePrefix = downloadTitlePrefix,
+                            onDownloadCancelledOrFailed = if (isForceUpdate) {
+                                {
+                                    showUpdateDialog(
+                                        activity = activity,
+                                        versionInfo = versionInfo,
+                                        forceShow = true,
+                                        titlePrefix = titlePrefix,
+                                        apkFilePrefix = apkFilePrefix,
+                                        downloadTitlePrefix = downloadTitlePrefix,
+                                        currentVersionCode = currentVersionCode
+                                    )
+                                }
+                            } else {
+                                null
+                            }
                         )
                     }
                 } else if (webReleaseUrl.isNotBlank()) {
@@ -81,7 +100,7 @@ object UpdateDialogHelper {
                 }
             }
 
-        if (!versionInfo.forceUpdate) {
+        if (!isForceUpdate) {
             dialogBuilder.setNegativeButton("稍后再说") { dialog, _ ->
                 dismissedVersionCodesByKey[apkFilePrefix] = versionInfo.versionCode
                 dialog.dismiss()

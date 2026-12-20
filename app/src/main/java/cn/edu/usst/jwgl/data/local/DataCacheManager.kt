@@ -100,6 +100,11 @@ class DataCacheManager(private val context: Context) {
 
         private const val KEY_PROFILE_JSON = "cache_profile_json"
         private const val KEY_PROFILE_TIME = "cache_profile_time"
+        private const val KEY_FAST_HINT_ID = "cache_fast_hint_id"
+        private const val KEY_FAST_HINT_NAME = "cache_fast_hint_name"
+        private const val KEY_FAST_HINT_COLLEGE = "cache_fast_hint_college"
+        private const val KEY_FAST_HINT_MAJOR = "cache_fast_hint_major"
+        private const val KEY_FAST_HINT_CLASS = "cache_fast_hint_class"
 
         private const val PREFIX_TIMETABLE_JSON = "cache_timetable_json_"
         private const val PREFIX_TIMETABLE_TIME = "cache_timetable_time_"
@@ -313,6 +318,21 @@ class DataCacheManager(private val context: Context) {
         if (prefs !== securePrefs && prefs.contains(keyJson)) {
             prefs.edit().remove(keyJson).remove(keyTime).apply()
         }
+
+        // 同步更新轻量非敏感档案概要（用于冷启动首帧渲染，零 Keystore 开销）
+        try {
+            val accId = if (targetSid.isNotBlank()) targetSid else profile.studentId.trim()
+            if (accId.isNotBlank()) {
+                val editor = prefs.edit().putString(KEY_FAST_HINT_ID, accId)
+                if (profile.name.isNotBlank()) editor.putString(KEY_FAST_HINT_NAME, profile.name)
+                if (profile.college.isNotBlank()) editor.putString(KEY_FAST_HINT_COLLEGE, profile.college)
+                if (profile.major.isNotBlank()) editor.putString(KEY_FAST_HINT_MAJOR, profile.major)
+                if (profile.className.isNotBlank()) editor.putString(KEY_FAST_HINT_CLASS, profile.className)
+                editor.apply()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to update fast profile hint", e)
+        }
     }
 
     fun clearProfile(studentId: String? = null) {
@@ -320,9 +340,19 @@ class DataCacheManager(private val context: Context) {
         val keyJson = prefix + KEY_PROFILE_JSON
         val keyTime = prefix + KEY_PROFILE_TIME
         securePrefs.edit().remove(keyJson).remove(keyTime).apply()
+        val pEditor = prefs.edit()
         if (prefs !== securePrefs) {
-            prefs.edit().remove(keyJson).remove(keyTime).apply()
+            pEditor.remove(keyJson).remove(keyTime)
         }
+        val hintId = prefs.getString(KEY_FAST_HINT_ID, "").orEmpty()
+        if (studentId.isNullOrBlank() || hintId == studentId) {
+            pEditor.remove(KEY_FAST_HINT_ID)
+                .remove(KEY_FAST_HINT_NAME)
+                .remove(KEY_FAST_HINT_COLLEGE)
+                .remove(KEY_FAST_HINT_MAJOR)
+                .remove(KEY_FAST_HINT_CLASS)
+        }
+        pEditor.apply()
     }
 
     /**
@@ -330,7 +360,28 @@ class DataCacheManager(private val context: Context) {
      * 完整加密档案由调用方在后台线程异步水合。
      */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? {
-        return getProfile(studentId)
+        return try {
+            val savedId = prefs.getString(KEY_FAST_HINT_ID, "").orEmpty().trim()
+            if (savedId.isBlank()) return null
+            if (!studentId.isNullOrBlank() && savedId != studentId.trim()) return null
+            val name = prefs.getString(KEY_FAST_HINT_NAME, "").orEmpty()
+            val college = prefs.getString(KEY_FAST_HINT_COLLEGE, "").orEmpty()
+            val major = prefs.getString(KEY_FAST_HINT_MAJOR, "").orEmpty()
+            val className = prefs.getString(KEY_FAST_HINT_CLASS, "").orEmpty()
+            if (name.isBlank() && college.isBlank() && major.isBlank()) {
+                return null
+            }
+            StudentProfile(
+                studentId = savedId,
+                name = name,
+                college = college,
+                major = major,
+                className = className
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read fast profile hint", e)
+            null
+        }
     }
 
     fun getProfile(studentId: String? = null): StudentProfile? {

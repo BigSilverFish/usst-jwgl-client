@@ -312,8 +312,7 @@ internal class MainSettingsDialogController(
                 val hasAppUpdate = if (configSuccess) {
                     RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE)
                 } else {
-                    RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
-                        RemoteConfigManager.getLatestVersion().forceUpdate
+                    RemoteConfigManager.isForceUpdateRequired(BuildConfig.VERSION_CODE)
                 }
 
                 if (hasAppUpdate) {

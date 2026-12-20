@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -161,8 +160,8 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
     private fun setupListeners() {
         binding.rgLocationMode.setOnCheckedChangeListener { _, checkedId ->
+            binding.layoutGpsStatus.visibility = View.VISIBLE
             if (checkedId == R.id.rbModeCurrentGps) {
-                binding.layoutGpsStatus.visibility = View.VISIBLE
                 checkLocationPermissionAndFetch()
             }
         }
@@ -242,7 +241,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         val locationManager = requireContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
             locationSelection.cancelDeviceRequest()
-            binding.tvGpsStatus.text = "设备无可用定位模块，请检查系统定位设置"
+            binding.tvGpsStatus.text = "设备无可用定位模块，建议切回教学楼基准"
             return
         }
 
@@ -320,7 +319,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             activeLocationListener = null
             if (locationSelection.selected == null) {
                 locationSelection.cancelDeviceRequest()
-                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，请先在系统设置中开启定位"
+                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，建议使用教学楼基准定位"
             }
             return
         }
@@ -335,7 +334,8 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 activeLocationListener = null
                 if (locationSelection.snapshotForSubmission(System.currentTimeMillis()) == null) {
                     locationSelection.cancelDeviceRequest()
-                    _binding?.tvGpsStatus?.text = "本机定位超时 (20s) 或精度不足 (>100m)，请移至窗边后点击刷新重试"
+                    _binding?.tvGpsStatus?.text =
+                        "本机定位超时 (20s) 或精度不足 (>100m)，请移至窗边后点击刷新重试"
                 }
             }
         }
@@ -451,7 +451,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("重新定位重试", null)
+                        .setPositiveButton("调整基准重试", null)
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -484,7 +484,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("重新定位重试", null)
+                    .setPositiveButton("调整基准重试", null)
                     .setNegativeButton("放弃", null)
                     .show()
             }

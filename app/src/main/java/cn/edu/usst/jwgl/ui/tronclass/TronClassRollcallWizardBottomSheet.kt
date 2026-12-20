@@ -220,6 +220,9 @@ class TronClassRollcallWizardBottomSheet : BottomSheetDialogFragment() {
             !isCxLoggedIn -> "已开启 · 尚未登录超星学习通，请先授权登录"
             else -> "已开启 · 仅锁定当前课程 50~60s 低频探测，发现即弹窗"
         }
+
+        binding.tvWizardSubtitle.text = "自主签到、快速扫码与点名提醒"
+        binding.tvGuardSectionTitle.text = "课堂点名提醒与后台监测"
     }
 
     override fun onDestroyView() {

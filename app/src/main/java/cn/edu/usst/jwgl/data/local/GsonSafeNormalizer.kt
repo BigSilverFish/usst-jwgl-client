@@ -5,11 +5,9 @@ import cn.edu.usst.jwgl.data.model.AcademicProgress
 import cn.edu.usst.jwgl.data.model.CourseItem
 import cn.edu.usst.jwgl.data.model.CreditCategory
 import cn.edu.usst.jwgl.data.model.LappCourseItem
-import cn.edu.usst.jwgl.data.model.SelectionWindowConfig
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.TimetableData
 import cn.edu.usst.jwgl.data.model.UnscheduledCourseItem
-import java.util.UUID
 
 /**
  * Defensive normalizers for models deserialized via Gson.
@@ -123,7 +121,8 @@ object GsonSafeNormalizer {
         suggestedTermOrder = raw.suggestedTermOrder,
         courseNature = safeStr(raw.courseNature),
         categoryId = safeStr(raw.categoryId),
-        categoryName = safeStr(raw.categoryName)
+        categoryName = safeStr(raw.categoryName),
+        isSupplementedFromTimetable = raw.isSupplementedFromTimetable
     )
 
     fun normalizeAcademicProgress(raw: AcademicProgress): AcademicProgress {
@@ -141,27 +140,6 @@ object GsonSafeNormalizer {
             coursesByCategory = normalizedMap,
             updatedAt = raw.updatedAt
         )
-    }
-
-    fun normalizeSelectionWindows(raw: List<SelectionWindowConfig>?): List<SelectionWindowConfig> {
-        return safeList(raw).map { item ->
-            val rawMap: Map<String, String> = safeObj(item.gradeStartTimes, emptyMap())
-            val cleanedGrades = linkedMapOf<String, String>()
-            for ((k, v) in rawMap) {
-                val safeKey = safeStr(k).trim()
-                val safeVal = safeStr(v).trim()
-                if (safeKey.isNotBlank() && safeVal.isNotBlank()) {
-                    cleanedGrades[safeKey] = safeVal
-                }
-            }
-            SelectionWindowConfig(
-                semesterId = safeStr(item.semesterId).trim(),
-                roundName = safeStr(item.roundName).trim(),
-                startTime = safeStr(item.startTime).trim(),
-                endTime = safeStr(item.endTime).trim(),
-                gradeStartTimes = cleanedGrades
-            )
-        }
     }
 
     fun normalizeLappCourseItem(raw: LappCourseItem): LappCourseItem = LappCourseItem(

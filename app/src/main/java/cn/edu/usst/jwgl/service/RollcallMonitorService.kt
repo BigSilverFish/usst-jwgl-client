@@ -27,6 +27,7 @@ import cn.edu.usst.jwgl.util.RollcallScheduleHelper
 import cn.edu.usst.jwgl.util.ScheduledClassSession
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
 import kotlinx.coroutines.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadLocalRandom
 
 class RollcallMonitorService : Service() {
@@ -35,6 +36,8 @@ class RollcallMonitorService : Service() {
     private var pollJob: Job? = null
     @Volatile
     private var activeSession: ScheduledClassSession? = null
+    private val inFlightRollcalls = ConcurrentHashMap.newKeySet<Long>()
+    private val retryAttempts = ConcurrentHashMap<Long, Int>()
     private val tronClassClient by lazy { TronClassClient(this) }
     private val chaoXingClient by lazy { ChaoXingClient(this) }
     private val prefs by lazy { TronClassPreferences.getInstance(this) }
@@ -322,8 +325,9 @@ class RollcallMonitorService : Service() {
             val normType = rollcall.getNormalizedType()
             val cName = rollcall.courseName ?: session.courseName
 
+            // 仅提醒模式：立即标记已处理并通知用户手动签到
             prefs.markRollcallHandled(rollcallId)
-            Log.i(TAG, "Detected rollcall, notifying user for manual sign-in: id=$rollcallId, type=$normType")
+            Log.i(TAG, "Notifying user for manual rollcall: id=$rollcallId, type=$normType")
             when (normType) {
                 "number" -> RollcallNotificationHelper.notifyNumberRollcall(
                     this,
@@ -339,7 +343,7 @@ class RollcallMonitorService : Service() {
                         courseName = cName,
                         building = null,
                         success = false,
-                        message = "已检测到课堂雷达签到，点击前往使用本机定位签到",
+                        message = "已检测到课堂雷达签到，点击手动选择点位签到",
                         classroom = room,
                         latitude = rollcall.latitude,
                         longitude = rollcall.longitude,

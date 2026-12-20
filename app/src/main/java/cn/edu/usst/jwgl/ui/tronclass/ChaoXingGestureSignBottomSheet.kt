@@ -179,20 +179,7 @@ class ChaoXingGestureSignBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun probeSmartDetectedCode() {
-        if (activeId <= 0L) return
-
-        lifecycleScope.launch {
-            val detected = chaoXingClient.fetchPPTActiveInfo(activeId).getOrNull()
-            if (!detected.isNullOrBlank() && isAdded) {
-                binding.llSmartDetectBanner.visibility = View.VISIBLE
-                binding.tvSmartDetectTip.text = "💡 系统智能探测到手势密码: $detected"
-                binding.btnApplySmartCode.setOnClickListener {
-                    binding.gesturePatternView.setPattern(detected)
-                    binding.etNumberFallback.setText(detected)
-                    executeSign(detected)
-                }
-            }
-        }
+        // 未启用
     }
 
     private fun executeSign(gestureCode: String) {

@@ -397,7 +397,7 @@ class TronClassCourseDetailFragment : Fragment() {
         val context = requireContext()
         val isPad = TabletLayoutHelper.isTabletLandscape(context)
 
-        // 1. Tab 0: 章节课件 Adapter (支持在列表顶部自然嵌入学习进度卡片)
+        // 1. Tab 0: 章节课件 Adapter (在列表顶部嵌入学习进度卡片)
         activityAdapter = TronClassCourseDetailAdapter(
             onActivityClick = { act -> handleActivityClick(act) },
             onDownloadClick = { act -> handleDownloadClick(act) },

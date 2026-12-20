@@ -471,6 +471,7 @@ class JwglWebActivity : AppCompatActivity() {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 isVisible = false
             }
+
             val chaseCtrl = LiveStreamChaseController(this, binding.webView)
             liveChaseController = chaseCtrl
 
@@ -1380,6 +1381,7 @@ class JwglWebActivity : AppCompatActivity() {
 
         val effectiveTargetUrl = when {
             isLiveUrl -> if (isDesktopMode) LIVE_DESKTOP_TARGET_URL else LIVE_TARGET_URL
+            isJwgl && targetUrl.contains("/xsxk/") -> targetUrl
             isJwgl -> "https://jwgl.usst.edu.cn/sso/jziotlogin"
             isXg -> XG_TARGET_URL
             else -> targetUrl

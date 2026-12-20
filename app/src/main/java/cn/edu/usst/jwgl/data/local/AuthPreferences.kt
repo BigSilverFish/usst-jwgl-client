@@ -162,19 +162,19 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 保存当前凭据，比对上次登录学号以在重新登录不同账号时清理旧缓存
+     * 保存当前账号凭据（若更换了登录学号，自动清理前一账号残留缓存与课表数据）
      */
     fun saveCredentials(studentId: String, password: String, autoLogin: Boolean) {
-        // 若重新登录了不同学号，主动清除前一账号的业务缓存与课表数据
+        // 0. 换号重新登录数据隔离检测：若切换了新学号，主动清除前一账号的业务缓存与课表数据
         val lastStudentId = getLastLoginStudentId()
         if (lastStudentId.isNotBlank() && lastStudentId != studentId) {
-            Log.i(TAG, "[AccountIsolation] Switching login from $lastStudentId to $studentId. Purging old cache.")
+            Log.i(TAG, "[AccountIsolation] Account changed from $lastStudentId to $studentId. Purging old cache.")
             try {
                 DataCacheManager.getInstance(context).clearAll()
                 cn.edu.usst.jwgl.data.wakeup.AppDatabase.getDatabase(context).clearAllScheduleData()
                 TronClassDataCacheManager.clearDataCache(context)
             } catch (e: Exception) {
-                Log.w(TAG, "[AccountIsolation] Error purging old cache on re-login", e)
+                Log.w(TAG, "[AccountIsolation] Error purging old cache on account change", e)
             }
         }
         setLastLoginStudentId(studentId)
@@ -199,7 +199,7 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
-     * 获取当前登录密码（解密）
+     * 获取当前登录账号密码（解密）
      */
     fun getPassword(): String {
         return securePrefs.getString(KEY_PASSWORD, "") ?: ""

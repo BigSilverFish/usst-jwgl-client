@@ -29,6 +29,12 @@ object CourseCatalogService {
     /** 通识课程归属全局缓存 (以课程代码或课程名称为 key，存储如 "创新思维与创业实践") */
     private val affiliationCache = ConcurrentHashMap<String, String>()
 
+    /** 已确认在 N151005 课程库中无 kcgsmc 的课程代码负缓存，避免专业课重复请求 */
+    private val emptyAffiliationCache = ConcurrentHashMap.newKeySet<String>()
+
+    /** 课程学分缓存 (以课程代码或课程名称为 key) */
+    private val creditCache = ConcurrentHashMap<String, Double>()
+
     val KNOWN_GENERAL_MODULES = listOf(
         "劳动教育实践",
         "创新思维与创业实践",
@@ -56,6 +62,20 @@ object CourseCatalogService {
         return affiliationCache.containsKey(courseCode) && affiliationCache[courseCode]!!.isNotEmpty()
     }
 
+    fun hasKnownEmptyAffiliation(courseCode: String): Boolean {
+        return courseCode.isNotEmpty() && emptyAffiliationCache.contains(courseCode)
+    }
+
+    fun getCachedCredit(courseCode: String, courseName: String = ""): Double? {
+        if (courseCode.isNotEmpty()) {
+            creditCache[courseCode]?.let { return it }
+        }
+        if (courseName.isNotEmpty()) {
+            creditCache[courseName]?.let { return it }
+        }
+        return null
+    }
+
     fun getAffiliation(courseCode: String, courseName: String = ""): String {
         if (courseCode.isNotEmpty() && affiliationCache.containsKey(courseCode)) {
             return affiliationCache[courseCode]!!
@@ -70,6 +90,7 @@ object CourseCatalogService {
         val aff = affiliation.trim()
         if (aff.isEmpty()) return
         if (courseCode.isNotEmpty()) {
+            emptyAffiliationCache.remove(courseCode)
             affiliationCache[courseCode] = aff
         }
         if (courseName.isNotEmpty()) {
@@ -281,6 +302,8 @@ object CourseCatalogService {
                 val kcgsmc = item.optString("kcgsmc", "").trim()
                 if (kcgsmc.isNotEmpty()) {
                     cacheAffiliation(kch, kcgsmc, kcmc, context)
+                } else if (kch.isNotEmpty()) {
+                    emptyAffiliationCache.add(kch)
                 }
 
                 val courseInfo = CourseBasicInfo(
@@ -298,6 +321,11 @@ object CourseCatalogService {
                     courseAffiliation = kcgsmc,
                     syllabusId = item.optString("kcdg_id", "").trim()
                 )
+                if (courseInfo.credit > 0f) {
+                    val cd = courseInfo.credit.toDouble()
+                    if (kch.isNotEmpty()) creditCache[kch] = cd
+                    if (kcmc.isNotEmpty()) creditCache[kcmc] = cd
+                }
                 cacheCourseInfo(courseInfo)
                 list.add(courseInfo)
             }

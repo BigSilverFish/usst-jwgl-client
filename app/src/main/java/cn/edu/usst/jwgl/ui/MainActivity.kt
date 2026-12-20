@@ -593,7 +593,7 @@ class MainActivity : AppCompatActivity() {
         JwglWebActivity.start(
             this,
             JwglWebActivity.COURSE_SELECTION_TARGET_URL,
-            "官方选课系统"
+            "官方教务选课"
         )
     }
 
@@ -746,9 +746,7 @@ class MainActivity : AppCompatActivity() {
                 ApkDownloadHelper.installApk(this, apk)
             }
         }
-        if (RemoteConfigManager.isUpdateAvailable(BuildConfig.VERSION_CODE) &&
-            RemoteConfigManager.getLatestVersion().forceUpdate
-        ) {
+        if (RemoteConfigManager.isForceUpdateRequired(BuildConfig.VERSION_CODE)) {
             showUpdateDialog(RemoteConfigManager.getLatestVersion(), isManual = false)
         } else if (RemoteConfigManager.shouldPerformDailySync(this)) {
             syncRemoteConfig(isManual = false)
@@ -2105,6 +2103,12 @@ class MainActivity : AppCompatActivity() {
         binding.layoutDrawer.btnDrawerLogout.setOnClickListener {
             closeNavDrawer()
             performLogout()
+        }
+
+        // Side Navigation Drawer: Profile Header
+        binding.layoutDrawer.cardDrawerProfileHeader.setOnClickListener {
+            closeNavDrawer()
+            switchTab(MainTab.PROFILE)
         }
     }
 

@@ -46,7 +46,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="自主签到、快速扫码与自动化守护"
+                android:text="自主签到、快速扫码与点名提醒"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -308,14 +308,15 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
-    <!-- 分组标题：自动化与后台守护 -->
+    <!-- 分组标题：课堂点名提醒与后台监测 -->
     <TextView
+        android:id="@+id/tvGuardSectionTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="20dp"
         android:layout_marginTop="18dp"
         android:layout_marginBottom="8dp"
-        android:text="自动化与后台守护"
+        android:text="课堂点名提醒与后台监测"
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:textStyle="bold" />

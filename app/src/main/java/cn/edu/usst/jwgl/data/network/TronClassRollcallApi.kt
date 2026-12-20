@@ -421,8 +421,8 @@ internal class TronClassRollcallApi(
                     prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != session }
                 }
                 if (refreshedSession.isNullOrBlank()) {
-                    val authPrefs = AuthPreferences(context)
-                    val pwd = if (authPrefs.getStudentId().trim() == account.trim()) authPrefs.getPassword() else ""
+                    val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
+                    val pwd = if (auth.getStudentId().trim() == account) auth.getPassword() else ""
                     if (pwd.isNotBlank() && authApi.silentLoginTronClass(account, pwd).isSuccess) {
                         refreshedSession = prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != session }
                     }
@@ -698,8 +698,8 @@ internal class TronClassRollcallApi(
             refreshSession(account)
             val refreshed = prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != activeSid }
                 ?: run {
-                    val authPrefs = AuthPreferences(context)
-                    val pwd = if (authPrefs.getStudentId().trim() == account.trim()) authPrefs.getPassword() else ""
+                    val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
+                    val pwd = if (auth.getStudentId().trim() == account) auth.getPassword() else ""
                     if (pwd.isNotBlank() && authApi.silentLoginTronClass(account, pwd).isSuccess) {
                         prefs.getSessionId(account)?.takeIf { it.isNotBlank() && it != activeSid }
                     } else null

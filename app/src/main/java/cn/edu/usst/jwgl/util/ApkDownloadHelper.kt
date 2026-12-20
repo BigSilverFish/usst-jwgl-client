@@ -47,18 +47,29 @@ object ApkDownloadHelper {
         versionName: String,
         expectedSha256: String = "",
         filePrefix: String = "usst_jwgl",
-        titlePrefix: String = "正在下载新版本"
+        titlePrefix: String = "正在下载新版本",
+        onDownloadCancelledOrFailed: (() -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
+        var notifiedCancelledOrFailed = false
+        fun notifyCancelledOrFailed() {
+            if (!notifiedCancelledOrFailed) {
+                notifiedCancelledOrFailed = true
+                onDownloadCancelledOrFailed?.invoke()
+            }
+        }
+
         if (downloadUrl.isBlank()) {
             Toast.makeText(activity, "下载直链为空", Toast.LENGTH_SHORT).show()
+            notifyCancelledOrFailed()
             return
         }
 
         // 供应链安全门禁（UPD-02）：未提供校验值时禁止自动安装，阻断恶意分发
         if (expectedSha256.isBlank()) {
             Toast.makeText(activity, "该版本未提供 SHA-256 校验和，禁止自动安装；请前往官方 Release 页面下载", Toast.LENGTH_LONG).show()
+            notifyCancelledOrFailed()
             return
         }
 
@@ -100,6 +111,7 @@ object ApkDownloadHelper {
             cancelDownload(tempFile)
             dialog.dismiss()
             Toast.makeText(activity, "已取消更新下载", Toast.LENGTH_SHORT).show()
+            notifyCancelledOrFailed()
         }
 
         val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -107,6 +119,7 @@ object ApkDownloadHelper {
             cancelDownload(tempFile)
             dialog.dismiss()
             Toast.makeText(activity, "下载更新失败: ${throwable.message ?: "未知异常"}", Toast.LENGTH_LONG).show()
+            notifyCancelledOrFailed()
         }
 
         downloadJob = CoroutineScope(Dispatchers.Main + SupervisorJob() + exceptionHandler).launch {
@@ -196,17 +209,20 @@ object ApkDownloadHelper {
                     installApk(activity, apkFile)
                 } else {
                     Toast.makeText(activity, "下载文件校验失败", Toast.LENGTH_SHORT).show()
+                    notifyCancelledOrFailed()
                 }
 
             } catch (e: CancellationException) {
                 // User cancelled
                 cancelDownload(tempFile)
                 dialog.dismiss()
+                notifyCancelledOrFailed()
             } catch (e: Exception) {
                 android.util.Log.e("ApkDownloadHelper", "Download/verify failed for $downloadUrl", e)
                 cancelDownload(tempFile)
                 dialog.dismiss()
                 Toast.makeText(activity, e.getFriendlyErrorMessage("下载更新安装包失败，请检查网络后重试"), Toast.LENGTH_SHORT).show()
+                notifyCancelledOrFailed()
             } finally {
                 activeCall = null
                 downloadJob = null
