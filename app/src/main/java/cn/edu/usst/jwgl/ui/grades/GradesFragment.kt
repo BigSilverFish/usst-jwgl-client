@@ -36,17 +36,20 @@ import cn.edu.usst.jwgl.data.model.RankingDataSource
 import cn.edu.usst.jwgl.data.model.RankingHistoryReport
 import cn.edu.usst.jwgl.databinding.LayoutPageGradesBinding
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.academic.AcademicInProgressSupplementer
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.ui.common.MotionHelper
 import cn.edu.usst.jwgl.ui.adapter.AcademicCourseAdapter
 import cn.edu.usst.jwgl.ui.adapter.CourseGradeAdapter
 import cn.edu.usst.jwgl.util.AppException
+import cn.edu.usst.jwgl.util.SemesterHelper
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
 import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import cn.edu.usst.jwgl.util.RankingPdfParser
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import eightbitlab.com.blurview.RenderEffectBlur
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -83,6 +86,9 @@ class GradesFragment : Fragment() {
     internal var lastMasterProgress: AcademicProgress? = null
     internal val categoryCoursesMap = mutableMapOf<String, List<AcademicCourse>>()
     internal val categoryLoadingSet = mutableSetOf<String>()
+    internal var inProgressCreditsByNodeId: Map<String, Double> = emptyMap()
+    private var supplementJob: Job? = null
+    private var lastSupplementedKey: String = ""
     private data class MasterRowHolder(
         val itemKey: String,
         val card: com.google.android.material.card.MaterialCardView,
@@ -489,6 +495,7 @@ class GradesFragment : Fragment() {
 
         if (isManual) {
             categoryCoursesMap.clear()
+            lastSupplementedKey = ""
             binding.swipeRefreshGrades.isRefreshing = true
         } else if (academicProgress == null) {
             binding.gradesProgressBar.visibility = View.VISIBLE
@@ -525,7 +532,47 @@ class GradesFragment : Fragment() {
     }
 
     private fun displayAcademicProgress(progress: AcademicProgress) {
+        inProgressCreditsByNodeId = AcademicInProgressSupplementer.computeInProgressCreditsByNodeTree(progress)
         updateAcademicUI(progress)
+        triggerAcademicInProgressSupplement(progress)
+    }
+
+    private fun triggerAcademicInProgressSupplement(progress: AcademicProgress) {
+        val ctx = context ?: return
+        val (curXnm, curXqm) = SemesterHelper.getCurrentSemester()
+        val sid = AuthPreferences.currentStudentId(ctx)
+        val supKey = "${sid}_${progress.updatedAt}_${curXnm}_${curXqm}"
+        if (supKey == lastSupplementedKey || supplementJob?.isActive == true) return
+        lastSupplementedKey = supKey
+        val appCtx = ctx.applicationContext
+
+        supplementJob = viewLifecycleOwner.lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val profile = cacheManager.getProfile(sid.ifBlank { null })
+                AcademicInProgressSupplementer.supplementProgressWithCurrentTimetable(
+                    context = appCtx,
+                    progress = progress,
+                    flatCourses = progress.coursesByCategory.values.flatten(),
+                    studentGrade = profile?.grade.orEmpty(),
+                    verifyUnloadedLeafOnline = true
+                )
+            }
+            if (_binding == null || !isAdded) return@launch
+            if (AuthPreferences.currentStudentId(appCtx) != sid) return@launch
+            if (outcome.changed) {
+                val updated = outcome.progress.copy(updatedAt = progress.updatedAt)
+                academicProgress = updated
+                categoryCoursesMap.clear()
+                categoryCoursesMap.putAll(updated.coursesByCategory.filterValues { it.isNotEmpty() })
+                inProgressCreditsByNodeId = AcademicInProgressSupplementer.computeInProgressCreditsByNodeTree(updated)
+                withContext(Dispatchers.IO) {
+                    cacheManager.saveAcademicProgress(updated, sid.ifBlank { null })
+                }
+                if (_binding != null && isCreditNodeMode) {
+                    updateAcademicUI(updated)
+                }
+            }
+        }
     }
 
     internal fun updateAcademicUI(progress: AcademicProgress) {

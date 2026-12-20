@@ -17,7 +17,7 @@ object CookieSyncHelper {
 
     /**
      * 清理 Android WebView CookieManager 中的全部 Cookie。
-     * 在后台线程调用时等待异步回调完成后 flush，避免重新登录不同账号后旧站点 Cookie 回流。
+     * 在后台线程调用时等待异步回调完成后 flush，避免旧站点 Cookie 立即回流。
      */
     fun clearWebViewCookiesBlocking(timeoutMs: Long = 1500L) {
         try {

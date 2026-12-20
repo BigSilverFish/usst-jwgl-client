@@ -20,6 +20,7 @@ import cn.edu.usst.jwgl.data.model.AcademicCourse
 import cn.edu.usst.jwgl.data.model.AcademicProgress
 import cn.edu.usst.jwgl.data.model.CreditCategory
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.academic.AcademicInProgressSupplementer
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.launch
 
@@ -105,6 +106,8 @@ internal class AcademicCreditTreeRenderer(
             }
             headerRow.addView(tvTitle)
 
+            val inProg = fragment.inProgressCreditsByNodeId[cat.id] ?: 0.0
+            val netMissing = (cat.required - cat.earned - inProg).coerceAtLeast(0.0)
             if (cat.passed) {
                 val tvPassed = TextView(ctx).apply {
                     text = "已达标"
@@ -115,9 +118,19 @@ internal class AcademicCreditTreeRenderer(
                     setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
                 }
                 headerRow.addView(tvPassed)
-            } else if (cat.missing > 0) {
+            } else if (inProg > 0.01 && cat.required > 0.0 && cat.earned + inProg + 0.01 >= cat.required) {
+                val tvFullInProg = TextView(ctx).apply {
+                    text = "在修可满"
+                    textSize = 10.5f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(ContextCompat.getColor(ctx, R.color.grade_blue_text))
+                    setBackgroundResource(R.drawable.badge_bg)
+                    setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                }
+                headerRow.addView(tvFullInProg)
+            } else if (netMissing > 0.01) {
                 val tvMissing = TextView(ctx).apply {
-                    text = "缺 ${String.format("%.1f", cat.missing)}"
+                    text = "缺 ${String.format("%.1f", netMissing)}"
                     textSize = 10.5f
                     setTextColor(ContextCompat.getColor(ctx, R.color.primary))
                     setBackgroundResource(R.drawable.badge_bg)
@@ -138,27 +151,42 @@ internal class AcademicCreditTreeRenderer(
             headerRow.addView(ivArrow)
             cardInner.addView(headerRow)
 
-            // 进度指示条
-            val progressView = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (5 * density).toInt()
-                ).apply {
-                    topMargin = (8 * density).toInt()
-                }
-                max = 100
-                setProgress((cat.progress * 100).toInt())
-                progressTintList = android.content.res.ColorStateList.valueOf(
-                    ContextCompat.getColor(
-                        ctx,
-                        if (cat.passed) R.color.grade_green_text else R.color.primary
-                    )
+            // 进度指示条（存在在修学分时渲染双段：绿/主色=已修，蓝=在修）
+            val progressView: View = if (inProg > 0.01 && cat.required > 0.0) {
+                buildTwoSegmentProgressBar(
+                    ctx = ctx,
+                    earned = cat.earned,
+                    inProgress = inProg,
+                    required = cat.required,
+                    heightDp = 5f,
+                    isPassed = cat.passed
                 )
+            } else {
+                android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (5 * density).toInt()
+                    ).apply {
+                        topMargin = (8 * density).toInt()
+                    }
+                    max = 100
+                    setProgress((cat.progress * 100).toInt())
+                    progressTintList = android.content.res.ColorStateList.valueOf(
+                        ContextCompat.getColor(
+                            ctx,
+                            if (cat.passed) R.color.grade_green_text else R.color.primary
+                        )
+                    )
+                }
             }
             cardInner.addView(progressView)
 
             val tvSub = TextView(ctx).apply {
-                text = "已修 ${String.format("%.1f", cat.earned)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                text = if (inProg > 0.01) {
+                    "已修 ${String.format("%.1f", cat.earned)} · 在修 ${String.format("%.1f", inProg)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                } else {
+                    "已修 ${String.format("%.1f", cat.earned)} / 要求 ${String.format("%.1f", cat.required)} 学分"
+                }
                 textSize = 11f
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
                 setPadding(0, (5 * density).toInt(), 0, 0)
@@ -387,22 +415,32 @@ internal class AcademicCreditTreeRenderer(
             fragment.binding.gradesProgressBar.visibility = View.GONE
 
             result.onSuccess { courses ->
-                fragment.categoryCoursesMap[categoryId] = courses
-                if (courses.isNotEmpty()) {
+                val serverCodes = courses.mapNotNull { it.code.trim().takeIf(String::isNotEmpty) }.toSet()
+                val serverNames = courses.mapNotNull { it.name.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
+                val preservedSupplements = fragment.categoryCoursesMap[categoryId].orEmpty()
+                    .filter { sup ->
+                        sup.isSupplementedFromTimetable &&
+                            !(sup.code.isNotBlank() && sup.code.trim() in serverCodes) &&
+                            !(sup.name.isNotBlank() && sup.name.trim().lowercase() in serverNames)
+                    }
+                val mergedCourses = if (preservedSupplements.isEmpty()) courses else courses + preservedSupplements
+                fragment.categoryCoursesMap[categoryId] = mergedCourses
+                if (mergedCourses.isNotEmpty()) {
                     academicProgress?.let { prog ->
                         val updated = prog.copy(coursesByCategory = fragment.categoryCoursesMap.filterValues { it.isNotEmpty() })
                         academicProgress = updated
+                        fragment.inProgressCreditsByNodeId = AcademicInProgressSupplementer.computeInProgressCreditsByNodeTree(updated)
                         fragment.cacheManager.saveAcademicProgress(updated)
                     }
                 }
                 if (isCreditNodeMode) {
                     if (isTabletLandscapeMode && fragment.selectedCategoryId == categoryId) {
-                        fragment.academicCourseAdapter.submitList(courses) {
+                        fragment.academicCourseAdapter.submitList(mergedCourses) {
                             if (fragment.bindingOrNull != null && isTabletLandscapeMode) {
                                 fragment.binding.rvGrades.scrollToPosition(0)
                             }
                         }
-                        fragment.binding.tvGradesCountSummary.text = "本节点 ${courses.size} 门课程"
+                        fragment.binding.tvGradesCountSummary.text = "本节点 ${mergedCourses.size} 门课程"
                     } else if (!isTabletLandscapeMode) {
                         val container = treeNodeViewsMap[categoryId]
                         if (container != null) {
@@ -429,7 +467,59 @@ internal class AcademicCreditTreeRenderer(
         }
     }
 
-    /**
-     * 弹出学分节点选择对话框（竖屏手机模式下点击顶栏触发）
-     */
+    companion object {
+        fun buildTwoSegmentProgressBar(
+            ctx: Context,
+            earned: Double,
+            inProgress: Double,
+            required: Double,
+            heightDp: Float,
+            isPassed: Boolean
+        ): View {
+            val density = ctx.resources.displayMetrics.density
+            val heightPx = (heightDp * density).toInt().coerceAtLeast(1)
+            val corner = heightPx / 2f
+            val bar = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    heightPx
+                ).apply {
+                    topMargin = ((if (heightDp >= 5f) 8 else 6) * density).toInt()
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(ContextCompat.getColor(ctx, R.color.surface_variant))
+                    cornerRadius = corner
+                }
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, corner)
+                    }
+                }
+            }
+            val total = required.coerceAtLeast(earned + inProgress).coerceAtLeast(0.01)
+            val earnedW = (earned.coerceAtLeast(0.0) / total).toFloat()
+            val inProgW = (inProgress.coerceAtLeast(0.0) / total).toFloat().coerceAtMost((1f - earnedW).coerceAtLeast(0f))
+            val remW = (1f - earnedW - inProgW).coerceAtLeast(0f)
+            if (earnedW > 0.001f) {
+                bar.addView(View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, earnedW)
+                    setBackgroundColor(ContextCompat.getColor(ctx, if (isPassed) R.color.grade_green_text else R.color.primary))
+                })
+            }
+            if (inProgW > 0.001f) {
+                bar.addView(View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, inProgW)
+                    setBackgroundColor(ContextCompat.getColor(ctx, R.color.grade_blue_text))
+                })
+            }
+            if (remW > 0.001f) {
+                bar.addView(View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, remW)
+                })
+            }
+            return bar
+        }
+    }
 }

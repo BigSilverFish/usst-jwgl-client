@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 畅课与超星双平台课堂签到交互协调器（扫码/雷达/数字签到弹窗）
+ * 畅课与超星双平台课堂签到交互协调器（扫码/雷达/数字）
  */
 internal class TronClassRollcallUiCoordinator(
     private val fragment: TronClassFragment
@@ -160,7 +160,15 @@ internal class TronClassRollcallUiCoordinator(
 
         val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
         if (signTypeName == "二维码签到") {
-            startChaoXingQrScan(course, activeItem)
+            val matchedRoom = cn.edu.usst.jwgl.util.RollcallScheduleHelper
+                .findMatchingClassSession(ctx, course.courseName)?.room
+            showLiveQrRollcallDialog(
+                rollcallId = activeItem.id,
+                courseName = course.courseName,
+                classroom = matchedRoom,
+                chaoXingCourseId = course.courseId,
+                chaoXingClassId = course.classId
+            )
         } else {
             openChaoXingWebSign(course, activeItem)
         }
@@ -267,7 +275,11 @@ internal class TronClassRollcallUiCoordinator(
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val effectiveEnc = if (signType == "口令签到") enc else (enc ?: signDetail?.signCode)
+            val effectiveEnc = if (signType == "口令签到") {
+                enc
+            } else {
+                enc ?: signDetail?.signCode
+            }
             val effectiveSignCode = signCodeOverride ?: if (signType == "二维码签到") null else effectiveEnc
             val res = chaoXingClient.submitSign(
                 courseId = course.courseId,
@@ -564,7 +576,7 @@ internal class TronClassRollcallUiCoordinator(
         when (rollcall.getNormalizedType()) {
             "radar" -> showTronClassRadarRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
             "number" -> showTronClassNumberRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName)
-            "qr_code" -> startTronClassQrScan()
+            "qr_code" -> showLiveQrRollcallDialog(rollcall.getEffectiveId(), rollcall.courseName, rollcall.classroom)
             else -> showManualRollcallGuideDialog(rollcall.getEffectiveId(), rollcall.courseName)
         }
     }
@@ -586,6 +598,8 @@ internal class TronClassRollcallUiCoordinator(
         }
         sheet.show(fragment.parentFragmentManager, TronClassRollcallWizardBottomSheet.TAG)
     }
+
+
 
     fun showTronClassRadarRollcallDialog(
         designatedRollcallId: Long? = null,
@@ -636,6 +650,29 @@ internal class TronClassRollcallUiCoordinator(
             fragment.loadTronClassData(forceRefresh = true)
         }
         dialog.show(fragment.parentFragmentManager, "NumberRollcallBottomSheet")
+    }
+
+    fun showLiveQrRollcallDialog(
+        rollcallId: Long,
+        courseName: String? = null,
+        classroom: String? = null,
+        chaoXingCourseId: String? = null,
+        chaoXingClassId: String? = null
+    ) {
+        val ctx = context ?: return
+        val fallbackCamera = {
+            if (!chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()) {
+                pendingChaoXingQrCourseId = chaoXingCourseId
+                pendingChaoXingQrClassId = chaoXingClassId
+                pendingChaoXingQrActiveId = rollcallId
+                pendingChaoXingQrCourseName = courseName
+                val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
+                tronClassMlKitScannerLauncher.launch(intent)
+            } else {
+                startTronClassQrScan()
+            }
+        }
+        fallbackCamera()
     }
 
 }

@@ -2172,6 +2172,7 @@ class TronClassFragment : Fragment() {
     private fun showManualRollcallGuideDialog(designatedId: Long? = null, courseName: String? = null) = rollcallCoordinator.showManualRollcallGuideDialog(designatedId, courseName)
     private fun showTronClassRadarRollcallDialog(designatedRollcallId: Long? = null, courseName: String? = null, classroom: String? = null) = rollcallCoordinator.showTronClassRadarRollcallDialog(designatedRollcallId, courseName, classroom)
     private fun showTronClassNumberRollcallDialog(designatedRollcallId: Long? = null, designatedCourseName: String? = null) = rollcallCoordinator.showTronClassNumberRollcallDialog(designatedRollcallId, designatedCourseName)
+    private fun showLiveQrRollcallDialog(rollcallId: Long, courseName: String? = null, classroom: String? = null, chaoXingCourseId: String? = null, chaoXingClassId: String? = null) = rollcallCoordinator.showLiveQrRollcallDialog(rollcallId, courseName, classroom, chaoXingCourseId, chaoXingClassId)
     internal fun updateHeroCardAndSignButtonState() {
         val b = _binding ?: return
         val ctx = context ?: return

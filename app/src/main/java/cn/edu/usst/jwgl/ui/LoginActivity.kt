@@ -249,5 +249,8 @@ class LoginActivity : AppCompatActivity() {
                 cn.edu.usst.jwgl.util.ApkDownloadHelper.installApk(this, apk)
             }
         }
+        if (RemoteConfigManager.isForceUpdateRequired(BuildConfig.VERSION_CODE)) {
+            UpdateDialogHelper.showUpdateDialog(this, RemoteConfigManager.getLatestVersion())
+        }
     }
 }

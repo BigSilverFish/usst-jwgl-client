@@ -266,17 +266,16 @@ class RankingBottomSheetDialog : BottomSheetDialogFragment() {
             b.progressRankingPercentile.setProgressCompat(0, false)
         }
 
-        // 3-scope strip (Major / Class / College)
+        // 2-scope strip (Class / College; major rank is already shown in the hero block)
         if (isPdfOnly) {
             b.viewScopeDivider.visibility = View.GONE
-            b.llThreeScopeStrip.visibility = View.GONE
+            b.llScopeStrip.visibility = View.GONE
         } else {
             b.viewScopeDivider.visibility = View.VISIBLE
-            b.llThreeScopeStrip.visibility = View.VISIBLE
+            b.llScopeStrip.visibility = View.VISIBLE
 
             val classRank = current.classRank(selectedMetric)
             val collegeRank = current.collegeRank(selectedMetric)
-            b.tvScopeMajor.text = formatRatio(majorRank, majorTotal)
             b.tvScopeClass.text = formatRatio(classRank, current.classTotal)
             b.tvScopeCollege.text = formatRatio(collegeRank, current.collegeTotal)
         }

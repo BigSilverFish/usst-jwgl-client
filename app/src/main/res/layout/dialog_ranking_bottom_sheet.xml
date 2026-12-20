@@ -321,45 +321,14 @@
                         android:layout_marginTop="14dp"
                         android:background="@color/border" />
 
-                    <!-- 3-Scope Mini Strip: Major / Class / College -->
+                    <!-- 2-Scope Mini Strip: Class / College (Major rank is shown in hero above) -->
                     <LinearLayout
-                        android:id="@+id/llThreeScopeStrip"
+                        android:id="@+id/llScopeStrip"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:baselineAligned="false"
                         android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="专业排名"
-                                android:textColor="@color/text_tertiary"
-                                android:textSize="11sp" />
-
-                            <TextView
-                                android:id="@+id/tvScopeMajor"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
-                                android:textColor="@color/text_primary"
-                                android:textSize="13.5sp"
-                                android:textStyle="bold"
-                                tools:text="82 / 97" />
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="0.8dp"
-                            android:layout_height="30dp"
-                            android:layout_gravity="center_vertical"
-                            android:background="@color/border" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -381,7 +350,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp"
                                 android:textColor="@color/text_primary"
-                                android:textSize="13.5sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 tools:text="29 / 29" />
                         </LinearLayout>
@@ -412,7 +381,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp"
                                 android:textColor="@color/text_primary"
-                                android:textSize="13.5sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 tools:text="430 / 606" />
                         </LinearLayout>

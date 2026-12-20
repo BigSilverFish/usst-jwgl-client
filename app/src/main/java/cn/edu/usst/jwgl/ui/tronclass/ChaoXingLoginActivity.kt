@@ -31,7 +31,7 @@ import org.json.JSONObject
  * 功能特色：
  * 1. 采用上海理工大学专属通道 (fid=207) 官方认证网关；
  * 2. 支持手机验证码登录、学号密码登录、学习通 APP 扫码登录与第三方免密授权；
- * 3. 登录成功自动捕获与同步多域名鉴权凭据 (UID, vc3, _d, fid 等) 至本地加密存储；
+ * 3. 登录成功自动捕获与同步多域名鉴权凭据 (UID, vc3, _d, fid 等) 至加密本地存储；
  * 4. 自动预填充当前教务学号，并提供丝滑无缝的绑定完成自动关闭回调。
  */
 class ChaoXingLoginActivity : AppCompatActivity() {

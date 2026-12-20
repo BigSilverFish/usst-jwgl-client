@@ -6,9 +6,7 @@ enum class RollcallAlertMode {
 }
 
 enum class RollcallAlertStage {
-    MANUAL_DETECTED,
-    NOTIFICATION_BANNER,
-    FALLBACK_WARNING
+    MANUAL_DETECTED
 }
 
 enum class RollcallPopupRoute {
@@ -28,9 +26,7 @@ object RollcallPopupRouter {
         userMode: RollcallAlertMode,
         stage: RollcallAlertStage
     ): RollcallAlertMode = when (stage) {
-        RollcallAlertStage.NOTIFICATION_BANNER -> RollcallAlertMode.BANNER_ONLY
-        RollcallAlertStage.MANUAL_DETECTED,
-        RollcallAlertStage.FALLBACK_WARNING -> userMode
+        RollcallAlertStage.MANUAL_DETECTED -> userMode
     }
 
     fun decide(

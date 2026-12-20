@@ -70,6 +70,8 @@ internal class MainAdaptiveLayoutController(
         (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)
             ?.applyBottomPadding(bottomBarHeightPx)
 
+
+
         activity.supportFragmentManager.fragments.filterIsInstance<cn.edu.usst.jwgl.ui.wakeup.ScheduleWeekFragment>()
             .forEach { it.applyContentPadding() }
     }
@@ -157,9 +159,10 @@ internal class MainAdaptiveLayoutController(
             MotionHelper.resetAndHide(binding.blurViewBottomNav)
             return
         }
+        val shouldShow = true
         MotionHelper.animateBottomBarVisibility(
             view = binding.blurViewBottomNav,
-            show = true,
+            show = shouldShow,
             onBeforeShow = { activity.ensureBottomNavBlur() }
         )
     }
@@ -413,6 +416,7 @@ internal class MainAdaptiveLayoutController(
         val foldGrades = isGradesFoldedIntoMore()
         val isMoreSection = tab == MainTab.MORE_FEATURES ||
                 tab == MainTab.COURSE_SEARCH ||
+
                 tab == MainTab.FREE_CLASSROOM ||
                 tab == MainTab.EXAM_QUERY ||
                 tab == MainTab.GRADE_REPORTS ||
@@ -504,6 +508,12 @@ internal class MainAdaptiveLayoutController(
             binding.layoutDrawer.ivDrawerSchoolSearch,
             binding.layoutDrawer.tvDrawerSchoolSearchTitle,
             tab == MainTab.COURSE_SEARCH
+        )
+        setNavActive(
+            binding.layoutDrawer.drawerItemCourseSelection,
+            binding.layoutDrawer.ivDrawerCourseSelection,
+            binding.layoutDrawer.tvDrawerCourseSelectionTitle,
+            false
         )
         setNavActive(
             binding.layoutDrawer.drawerItemFreeClassroom,
