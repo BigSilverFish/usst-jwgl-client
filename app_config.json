@@ -1,13 +1,13 @@
 {
   "app_version": {
-    "version_code": 16,
-    "version_name": "1.4.0",
-    "release_date": "2026-12-17",
-    "release_notes": "1. 全新直录播与字幕讲义：新增 Media3 原生播放器与画中画，支持实时/离线字幕转写、全局悬浮字幕、音视频导出及一键生成课堂讲义；\n2. AI 学习助手上线：支持通用多模态对话、畅课/超星作业题目「思路启发 / 完整解析」及 PDF/Office 附件解析，内置离线公式渲染并支持校内 ai.usst.edu.cn 一键同步；\n3. 全校课表与体验升级：全校课表支持本地 CSV 导入，新增官方教务选课直通入口，升级畅课签到三态自动核实与脱敏诊断日志，优化考试周课表与桌面微件体验。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.0",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.0/app-release.apk",
-    "sha256": "d77f33282ee31d8bb5f959257f3b770495afe6d60c2ed471b492eda3db51e9f8",
-    "force_update": false
+    "version_code": 17,
+    "version_name": "1.4.1",
+    "release_date": "2026-12-20",
+    "release_notes": "1. 学业排名全面升级：直连教务排名统计接口，新增专业/班级/学院三级排名面板、GPA 与均分双口径切换及历年趋势折线图；\n2. 界面与动效体验优化：新增 Material 3 页面转场动画，优化官方选课网页直达入口；\n3. 稳定性加固：强化加密缓存原子写入与作业 DDL 后台检测双平台容错隔离。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.1",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.1/app-release.apk",
+    "sha256": "c2f44a0d932c8576856de973b10bfa390e91630cd0ccdcbcbfa40fa0b4d78c9d",
+    "force_update": true
   },
   "semester_config": {
     "current_semester": "2026-2027-1",
