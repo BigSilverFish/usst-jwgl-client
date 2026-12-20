@@ -8,6 +8,7 @@ import androidx.security.crypto.MasterKeys
 import cn.edu.usst.jwgl.data.model.AcademicProgress
 import cn.edu.usst.jwgl.data.model.ExamItem
 import cn.edu.usst.jwgl.data.model.GradeReport
+import cn.edu.usst.jwgl.data.model.RankingHistoryReport
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.TimetableData
 import com.google.gson.Gson
@@ -26,6 +27,11 @@ data class CachedAcademicProgressBundle(
     val updateTime: Long
 )
 
+data class CachedRankingBundle(
+    val report: RankingHistoryReport?,
+    val updateTime: Long
+)
+
 class DataCacheManager(private val context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -35,6 +41,8 @@ class DataCacheManager(private val context: Context) {
     private val memGradesUpdateTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val memAcademicProgress = java.util.concurrent.ConcurrentHashMap<String, AcademicProgress>()
     private val memAcademicUpdateTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val memRankingReport = java.util.concurrent.ConcurrentHashMap<String, RankingHistoryReport>()
+    private val memRankingUpdateTime = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     init {
         migrateLegacyPlaintextCachesIfNeeded()
@@ -105,10 +113,14 @@ class DataCacheManager(private val context: Context) {
         private const val KEY_ACADEMIC_PROGRESS_JSON = "cache_academic_progress_json"
         private const val KEY_ACADEMIC_PROGRESS_TIME = "cache_academic_progress_time"
 
+        private const val KEY_RANKING_HISTORY_JSON = "cache_ranking_history_json"
+        private const val KEY_RANKING_HISTORY_TIME = "cache_ranking_history_time"
+
         private const val KEY_LEGACY_PLAINTEXT_MIGRATED = "cache_legacy_plaintext_migrated"
         private const val KEY_LEGACY_ENCRYPTED_MIGRATED = "cache_legacy_encrypted_migrated"
         private const val FAST_GRADES_FILE_PREFIX = "fast_grades_cache_"
         private const val FAST_ACADEMIC_FILE_PREFIX = "fast_academic_cache_"
+        private const val FAST_RANKING_FILE_PREFIX = "fast_ranking_cache_"
 
         @Volatile
         private var cachedSecurePrefs: SharedPreferences? = null
@@ -249,7 +261,8 @@ class DataCacheManager(private val context: Context) {
     private fun deleteFastCacheFilesForPrefix(accountPrefix: String) {
         listOf(
             fastCacheFile(FAST_GRADES_FILE_PREFIX, accountPrefix),
-            fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, accountPrefix)
+            fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, accountPrefix),
+            fastCacheFile(FAST_RANKING_FILE_PREFIX, accountPrefix)
         ).forEach { file ->
             try {
                 if (file != null && file.exists()) file.delete()
@@ -317,7 +330,7 @@ class DataCacheManager(private val context: Context) {
      * 完整加密档案由调用方在后台线程异步水合。
      */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? {
-        return null
+        return getProfile(studentId)
     }
 
     fun getProfile(studentId: String? = null): StudentProfile? {
@@ -626,6 +639,79 @@ class DataCacheManager(private val context: Context) {
         return resolved
     }
 
+    // --- Ranking History Cache ---
+    fun saveRankingHistory(report: RankingHistoryReport, studentId: String? = null) {
+        val prefix = getAccountPrefix(studentId)
+        val ts = report.fetchedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+        memRankingReport[prefix] = report
+        memRankingUpdateTime[prefix] = ts
+        val json = gson.toJson(report)
+        writeFastEncryptedBundle(fastCacheFile(FAST_RANKING_FILE_PREFIX, prefix), ts, json)
+
+        val keyJson = prefix + KEY_RANKING_HISTORY_JSON
+        val keyTime = prefix + KEY_RANKING_HISTORY_TIME
+        securePrefs.edit()
+            .putString(keyJson, json)
+            .putLong(keyTime, ts)
+            .apply()
+    }
+
+    fun getRankingHistoryWithTime(studentId: String? = null): CachedRankingBundle {
+        val report = getRankingHistory(studentId)
+        return CachedRankingBundle(
+            report = report,
+            updateTime = getRankingHistoryUpdateTime(studentId)
+        )
+    }
+
+    fun getRankingHistory(studentId: String? = null): RankingHistoryReport? {
+        val prefix = getAccountPrefix(studentId)
+        memRankingReport[prefix]?.let { return it }
+
+        val fastFile = fastCacheFile(FAST_RANKING_FILE_PREFIX, prefix)
+        readFastEncryptedBundle(fastFile)?.let { (ts, fastJson) ->
+            try {
+                val report = gson.fromJson(fastJson, RankingHistoryReport::class.java)
+                if (report != null && report.snapshots.isNotEmpty()) {
+                    memRankingReport[prefix] = report
+                    if (ts > 0L) memRankingUpdateTime[prefix] = ts
+                    return report
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to parse fast RankingHistoryReport cache", e)
+            }
+        }
+
+        val keyJson = prefix + KEY_RANKING_HISTORY_JSON
+        val json = securePrefs.getString(keyJson, null) ?: prefs.getString(keyJson, null)
+        if (json.isNullOrEmpty()) return null
+        return try {
+            gson.fromJson(json, RankingHistoryReport::class.java)?.takeIf { it.snapshots.isNotEmpty() }?.also { report ->
+                memRankingReport[prefix] = report
+                val ts = report.fetchedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                memRankingUpdateTime[prefix] = ts
+                writeFastEncryptedBundle(fastFile, ts, json)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse cached RankingHistoryReport", e)
+            null
+        }
+    }
+
+    fun getRankingHistoryUpdateTime(studentId: String? = null): Long {
+        val prefix = getAccountPrefix(studentId)
+        memRankingUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
+        readFastEncryptedBundle(fastCacheFile(FAST_RANKING_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
+            memRankingUpdateTime[prefix] = ts
+            return ts
+        }
+        val keyTime = prefix + KEY_RANKING_HISTORY_TIME
+        val resolved = securePrefs.getLong(keyTime, 0L).takeIf { it > 0L }
+            ?: prefs.getLong(keyTime, 0L)
+        if (resolved > 0L) memRankingUpdateTime[prefix] = resolved
+        return resolved
+    }
+
     // --- Exams Cache ---
     fun saveExams(xnm: String, xqm: String, exams: List<ExamItem>, studentId: String? = null) {
         val prefix = getAccountPrefix(studentId)
@@ -717,6 +803,8 @@ class DataCacheManager(private val context: Context) {
         memGradesUpdateTime.remove(prefix)
         memAcademicProgress.remove(prefix)
         memAcademicUpdateTime.remove(prefix)
+        memRankingReport.remove(prefix)
+        memRankingUpdateTime.remove(prefix)
         deleteFastCacheFilesForPrefix(prefix)
         val pEditor = prefs.edit()
         for (k in prefs.all.keys) {
@@ -740,9 +828,13 @@ class DataCacheManager(private val context: Context) {
         memGradesUpdateTime.clear()
         memAcademicProgress.clear()
         memAcademicUpdateTime.clear()
+        memRankingReport.clear()
+        memRankingUpdateTime.clear()
         try {
             context.filesDir?.listFiles { _, name ->
-                name.startsWith(FAST_GRADES_FILE_PREFIX) || name.startsWith(FAST_ACADEMIC_FILE_PREFIX)
+                name.startsWith(FAST_GRADES_FILE_PREFIX) ||
+                    name.startsWith(FAST_ACADEMIC_FILE_PREFIX) ||
+                    name.startsWith(FAST_RANKING_FILE_PREFIX)
             }?.forEach { it.delete() }
         } catch (_: Throwable) {}
         prefs.edit().clear().apply()

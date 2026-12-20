@@ -471,15 +471,12 @@ class JwglWebActivity : AppCompatActivity() {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 isVisible = false
             }
-        }
-
-        if (!isChaoXingSignMode) {
             val chaseCtrl = LiveStreamChaseController(this, binding.webView)
             liveChaseController = chaseCtrl
 
             val toolbarMenu = binding.toolbar.menu
-            val toggleChase = toolbarMenu.add(Menu.NONE, MENU_TOGGLE_CHASE_FRAME, 102, "🚀 直播低延迟追帧 (已开启)")
-            val syncNow = toolbarMenu.add(Menu.NONE, MENU_SYNC_LIVE_NOW, 103, "⚡ 立即追赶至最新画面")
+            val toggleChase = toolbarMenu.add(Menu.NONE, MENU_TOGGLE_CHASE_FRAME, 102, "直播低延迟追帧 (已开启)")
+            val syncNow = toolbarMenu.add(Menu.NONE, MENU_SYNC_LIVE_NOW, 103, "立即追赶至最新画面")
 
             val allItems = listOf(toggleChase, syncNow)
             allItems.forEach {

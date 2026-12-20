@@ -342,7 +342,9 @@ class TronClassPreferences(private val context: Context) {
     }
 
     /**
-     * 获取或生成当前账号专属的设备机器码 (deviceId)。
+     * 关键特性：获取或生成指定账号专属的设备机器码 (deviceId)。
+     * 每一个学号对应一个永久固定的随机 UUID，服务端判定为两台完全独立的设备，
+     * 彻底破除“一台设备一门课只能签一人”的限制。
      */
     fun getDeviceId(studentId: String? = null): String {
         val prefix = getAccountPrefix(studentId)

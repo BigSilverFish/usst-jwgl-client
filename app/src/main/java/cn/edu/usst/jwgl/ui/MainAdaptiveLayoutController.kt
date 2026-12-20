@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.databinding.LayoutPageMoreFeaturesBinding
+import cn.edu.usst.jwgl.ui.common.MotionHelper
 import cn.edu.usst.jwgl.ui.grades.GradesFragment
 import cn.edu.usst.jwgl.ui.tronclass.TronClassFragment
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
@@ -153,13 +154,14 @@ internal class MainAdaptiveLayoutController(
     fun syncBottomNavVisibilityForTab(tab: MainTab) {
         if (isGuestMode || isTabletLandscapeMode) return
         if (!isPhoneBottomBarMode()) {
-            binding.blurViewBottomNav.visibility = View.GONE
+            MotionHelper.resetAndHide(binding.blurViewBottomNav)
             return
         }
-        if (binding.blurViewBottomNav.visibility != View.VISIBLE) {
-            binding.blurViewBottomNav.visibility = View.VISIBLE
-            activity.ensureBottomNavBlur()
-        }
+        MotionHelper.animateBottomBarVisibility(
+            view = binding.blurViewBottomNav,
+            show = true,
+            onBeforeShow = { activity.ensureBottomNavBlur() }
+        )
     }
 
     fun onTimetableEmptySpaceDoubleTapped(): Boolean {
@@ -403,6 +405,9 @@ internal class MainAdaptiveLayoutController(
                 label.setTextColor(secondaryCol)
                 label.typeface = android.graphics.Typeface.DEFAULT
             }
+            if (wasActive != null) {
+                MotionHelper.animateBottomNavSelection(pill, icon, isActive)
+            }
         }
 
         val foldGrades = isGradesFoldedIntoMore()
@@ -470,6 +475,9 @@ internal class MainAdaptiveLayoutController(
                 text.setTextColor(textPrimaryCol)
                 text.typeface = android.graphics.Typeface.DEFAULT
                 icon.imageTintList = secondaryTint
+            }
+            if (wasActive != null) {
+                MotionHelper.animateDrawerSelection(layout, icon, isActive)
             }
         }
 

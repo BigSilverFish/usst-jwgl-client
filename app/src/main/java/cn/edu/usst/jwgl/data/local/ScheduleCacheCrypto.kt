@@ -95,17 +95,47 @@ object ScheduleCacheCrypto {
         // 3. 构造密文结构: MAGIC (4B) + VERSION (1B) + IV (12B) + CIPHERTEXT
         val parent = targetFile.parentFile ?: context.cacheDir
         if (!parent.exists()) parent.mkdirs()
-        val tempFile = File(parent, "${targetFile.name}.tmp")
-        tempFile.outputStream().use { os ->
-            os.write(MAGIC_HEADER)
-            os.write(byteArrayOf(VERSION))
-            os.write(iv)
-            os.write(cipherBytes)
+        val tempFile = File.createTempFile("${targetFile.name}.", ".tmp", parent)
+        try {
+            java.io.FileOutputStream(tempFile).use { os ->
+                os.write(MAGIC_HEADER)
+                os.write(byteArrayOf(VERSION))
+                os.write(iv)
+                os.write(cipherBytes)
+                os.flush()
+                try {
+                    os.fd.sync()
+                } catch (_: Exception) {
+                }
+            }
+
+            if (tempFile.renameTo(targetFile)) {
+                return
+            }
+
+            if (targetFile.exists()) {
+                val backupFile = File(parent, "${targetFile.name}.${System.nanoTime()}.bak")
+                val backedUp = targetFile.renameTo(backupFile)
+                val replaced = tempFile.renameTo(targetFile)
+                if (replaced) {
+                    if (backedUp) {
+                        backupFile.delete()
+                    }
+                } else {
+                    if (backedUp) {
+                        backupFile.renameTo(targetFile)
+                    }
+                    tempFile.delete()
+                    throw java.io.IOException("Failed to atomically replace cache file: ${targetFile.name}")
+                }
+            } else {
+                tempFile.delete()
+                throw java.io.IOException("Failed to atomically replace cache file: ${targetFile.name}")
+            }
+        } catch (e: Exception) {
+            tempFile.delete()
+            throw e
         }
-        if (targetFile.exists()) {
-            targetFile.delete()
-        }
-        tempFile.renameTo(targetFile)
     }
 
     /**

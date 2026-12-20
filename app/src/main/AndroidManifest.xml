@@ -100,7 +100,7 @@
             android:name=".ui.scanner.MlKitScannerActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.UsstJwgl" />
+            android:theme="@style/Theme.UsstJwgl.FadeTransition" />
 
         <activity
             android:name=".ui.tronclass.RollcallAlertActivity"
@@ -162,6 +162,7 @@
         <activity
             android:name=".ui.tronclass.TronClassVideoPlayerActivity"
             android:exported="false"
+            android:theme="@style/Theme.UsstJwgl.FadeTransition"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <activity

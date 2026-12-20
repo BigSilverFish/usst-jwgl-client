@@ -219,6 +219,11 @@ object RemoteConfigManager {
     fun resolveStartDateForTimetable(data: cn.edu.usst.jwgl.data.model.TimetableData): String {
         val acadYear = (data.academicYear as String?)?.trim() ?: ""
         val sem = (data.semester as String?)?.trim() ?: ""
+        val normalizedSem = when (sem) {
+            "3" -> "1"
+            "12" -> "2"
+            else -> sem
+        }
         val semTitle = (data.semesterTitle as String?)?.trim() ?: ""
         val startYearStr = acadYear.split("-").firstOrNull()?.trim()
 
@@ -227,7 +232,9 @@ object RemoteConfigManager {
             val itemTitle = item.semesterTitle.trim()
             (semTitle.isNotBlank() && itemTitle.isNotBlank() && (semTitle == itemTitle || semTitle.contains(itemTitle) || itemTitle.contains(semTitle))) ||
                 (acadYear.isNotBlank() && sem.isNotBlank() && semId == "$acadYear-$sem") ||
-                (startYearStr != null && sem.isNotBlank() && semId.startsWith("$startYearStr-") && semId.endsWith("-$sem"))
+                (acadYear.isNotBlank() && normalizedSem.isNotBlank() && semId == "$acadYear-$normalizedSem") ||
+                (startYearStr != null && sem.isNotBlank() && semId.startsWith("$startYearStr-") && semId.endsWith("-$sem")) ||
+                (startYearStr != null && normalizedSem.isNotBlank() && semId.startsWith("$startYearStr-") && semId.endsWith("-$normalizedSem"))
         }
         if (matched != null && matched.startDate.isNotBlank()) {
             return matched.startDate
@@ -235,7 +242,7 @@ object RemoteConfigManager {
 
         val startYear = startYearStr?.toIntOrNull()
         if (startYear != null) {
-            return if (sem == "2") "${startYear + 1}-03-01" else "$startYear-09-07"
+            return if (normalizedSem == "2") "${startYear + 1}-03-01" else "$startYear-09-07"
         }
 
         return cachedConfig.semesterConfig.week1Monday.ifBlank { "2026-09-07" }

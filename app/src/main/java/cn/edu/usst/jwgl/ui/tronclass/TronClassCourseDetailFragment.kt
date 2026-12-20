@@ -1131,7 +1131,6 @@ class TronClassCourseDetailFragment : Fragment() {
     private fun showInteractionDetailDialog(act: TronClassActivityItem) = discussionHelper.showInteractionDetailDialog(act) { showActivityUploadsSheet(it) }
     private fun showTopicDetailBottomSheet(discussion: TronClassDiscussion) = discussionHelper.showTopicDetailBottomSheet(discussion)
     private fun showCreateTopicDialog(defaultCategoryId: Long? = null, defaultActivityId: Long? = null) = discussionHelper.showCreateTopicDialog(defaultCategoryId, defaultActivityId)
-
     private fun buildCourseStructure(
         modules: List<TronClassModule>,
         activities: List<TronClassActivityItem>,

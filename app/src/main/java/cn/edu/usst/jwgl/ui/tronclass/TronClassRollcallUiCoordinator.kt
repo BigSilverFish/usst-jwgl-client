@@ -160,7 +160,7 @@ internal class TronClassRollcallUiCoordinator(
 
         val signTypeName = signDetail?.signTypeDisplayName ?: activeItem.resolvedSignTypeName
         if (signTypeName == "二维码签到") {
-            openChaoXingQrCamera(course.courseId, course.classId, activeItem.id, course.courseName)
+            startChaoXingQrScan(course, activeItem)
         } else {
             openChaoXingWebSign(course, activeItem)
         }
@@ -636,20 +636,6 @@ internal class TronClassRollcallUiCoordinator(
             fragment.loadTronClassData(forceRefresh = true)
         }
         dialog.show(fragment.parentFragmentManager, "NumberRollcallBottomSheet")
-    }
-
-    private fun openChaoXingQrCamera(
-        chaoXingCourseId: String,
-        chaoXingClassId: String,
-        rollcallId: Long,
-        courseName: String?
-    ) {
-        pendingChaoXingQrCourseId = chaoXingCourseId
-        pendingChaoXingQrClassId = chaoXingClassId
-        pendingChaoXingQrActiveId = rollcallId
-        pendingChaoXingQrCourseName = courseName
-        val intent = Intent(fragment.requireContext(), MlKitScannerActivity::class.java)
-        tronClassMlKitScannerLauncher.launch(intent)
     }
 
 }

@@ -25,6 +25,9 @@ import cn.edu.usst.jwgl.data.wakeup.CourseUtils
 import cn.edu.usst.jwgl.data.wakeup.ResolvedDaySchedule
 import cn.edu.usst.jwgl.data.wakeup.TableBean
 import cn.edu.usst.jwgl.data.wakeup.TimeDetailBean
+import cn.edu.usst.jwgl.ui.view.DayColumnLayout
+import cn.edu.usst.jwgl.ui.view.MultiColCardInfo
+import cn.edu.usst.jwgl.ui.view.computeOverlapColumns
 import cn.edu.usst.jwgl.util.ExamHelper
 import cn.edu.usst.jwgl.util.TimetableSettingHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -716,108 +719,20 @@ class ScheduleWeekFragment : Fragment() {
         val totalCols: Int
     )
 
-    private data class MultiColCardInfo(
-        val cardView: View,
-        val colIndex: Int,
-        val totalCols: Int
-    )
-
-    private class DayColumnLayout(context: android.content.Context) : FrameLayout(context) {
-        internal val multiColCards = mutableListOf<MultiColCardInfo>()
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
-            if (availableWidth > 0 && multiColCards.isNotEmpty()) {
-                val gapPx = (context.resources.displayMetrics.density * 1.5f).toInt().coerceAtLeast(1)
-                for (info in multiColCards) {
-                    val startX = info.colIndex * availableWidth / info.totalCols
-                    val endX = (info.colIndex + 1) * availableWidth / info.totalCols - (if (info.colIndex < info.totalCols - 1) gapPx else 0)
-                    val targetWidth = (endX - startX).coerceAtLeast(1)
-                    val lp = info.cardView.layoutParams as? FrameLayout.LayoutParams ?: continue
-                    lp.width = targetWidth
-                    lp.leftMargin = startX
-                }
-            }
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
-    }
-
     private fun computeCardPlacements(items: List<Pair<CourseBean, Boolean>>): List<CardPlacement> {
-        if (items.isEmpty()) return emptyList()
-
-        val sortedItems = items.sortedWith(
-            compareBy(
-                { it.first.startNode },
-                { -it.first.step },
-                { it.first.id }
+        return computeOverlapColumns(
+            items = items,
+            startNodeOf = { it.first.startNode },
+            stepOf = { it.first.step },
+            tieBreakerOf = { it.first.id.toString() }
+        ).map { placement ->
+            CardPlacement(
+                course = placement.item.first,
+                isWeekActive = placement.item.second,
+                colIndex = placement.colIndex,
+                totalCols = placement.totalCols
             )
-        )
-
-        val clusters = mutableListOf<MutableList<Pair<CourseBean, Boolean>>>()
-        var currentCluster = mutableListOf<Pair<CourseBean, Boolean>>()
-        var currentClusterEnd = -1
-
-        for (item in sortedItems) {
-            val course = item.first
-            val courseEnd = course.startNode + course.step - 1
-
-            if (currentCluster.isEmpty()) {
-                currentCluster.add(item)
-                currentClusterEnd = courseEnd
-            } else {
-                if (course.startNode <= currentClusterEnd) {
-                    currentCluster.add(item)
-                    if (courseEnd > currentClusterEnd) {
-                        currentClusterEnd = courseEnd
-                    }
-                } else {
-                    clusters.add(currentCluster)
-                    currentCluster = mutableListOf(item)
-                    currentClusterEnd = courseEnd
-                }
-            }
         }
-        if (currentCluster.isNotEmpty()) {
-            clusters.add(currentCluster)
-        }
-
-        val result = mutableListOf<CardPlacement>()
-
-        for (cluster in clusters) {
-            if (cluster.size == 1) {
-                val single = cluster[0]
-                result.add(CardPlacement(single.first, single.second, colIndex = 0, totalCols = 1))
-                continue
-            }
-
-            val colEndNodes = mutableListOf<Int>()
-            val assignments = mutableListOf<Triple<CourseBean, Boolean, Int>>()
-
-            for (item in cluster) {
-                val c = item.first
-                val cEnd = c.startNode + c.step - 1
-                var assignedCol = -1
-                for (col in 0 until colEndNodes.size) {
-                    if (colEndNodes[col] < c.startNode) {
-                        assignedCol = col
-                        colEndNodes[col] = cEnd
-                        break
-                    }
-                }
-                if (assignedCol == -1) {
-                    assignedCol = colEndNodes.size
-                    colEndNodes.add(cEnd)
-                }
-                assignments.add(Triple(c, item.second, assignedCol))
-            }
-
-            val totalCols = colEndNodes.size.coerceAtLeast(1)
-            for ((c, isWeekActive, colIndex) in assignments) {
-                result.add(CardPlacement(c, isWeekActive, colIndex, totalCols))
-            }
-        }
-
-        return result
     }
 
     private fun dpToPx(dp: Float): Int {

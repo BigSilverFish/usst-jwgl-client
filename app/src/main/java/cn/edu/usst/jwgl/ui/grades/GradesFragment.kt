@@ -32,10 +32,12 @@ import cn.edu.usst.jwgl.data.model.AcademicProgress
 import cn.edu.usst.jwgl.data.model.CreditCategory
 import cn.edu.usst.jwgl.data.model.GradeDocumentType
 import cn.edu.usst.jwgl.data.model.GradeReport
-import cn.edu.usst.jwgl.data.model.StudentRankingInfo
+import cn.edu.usst.jwgl.data.model.RankingDataSource
+import cn.edu.usst.jwgl.data.model.RankingHistoryReport
 import cn.edu.usst.jwgl.databinding.LayoutPageGradesBinding
 import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.common.MotionHelper
 import cn.edu.usst.jwgl.ui.adapter.AcademicCourseAdapter
 import cn.edu.usst.jwgl.ui.adapter.CourseGradeAdapter
 import cn.edu.usst.jwgl.util.AppException
@@ -320,41 +322,61 @@ class GradesFragment : Fragment() {
 
         if (isCreditNodeMode) {
             binding.tvSemesterMasterHeader.text = "培养方案学分节点 · 点击筛选"
-            updateCreditNodeVisibility()
+            updateCreditNodeVisibility(animate = true)
             showOrLoadAcademicProgress()
         } else {
             binding.tvSemesterMasterHeader.text = "历年学期绩点总览 · 点击筛选"
-            updateCreditNodeVisibility()
+            updateCreditNodeVisibility(animate = true)
             showOrLoadGrades()
         }
     }
 
-    internal fun updateCreditNodeVisibility() {
+    internal fun updateCreditNodeVisibility(animate: Boolean = false) {
         if (_binding == null) return
         when {
             isTabletLandscapeMode -> {
-                binding.scrollGrades.visibility = View.GONE
-                binding.llGradesBody.visibility = View.VISIBLE
+                MotionHelper.resetAndHide(binding.scrollGrades)
+                MotionHelper.resetAndShow(binding.llGradesBody)
                 binding.scrollGradesLeft.visibility = View.VISIBLE
                 val targetAdapter = if (isCreditNodeMode) academicCourseAdapter else gradeAdapter
-                if (binding.rvGrades.adapter !== targetAdapter) {
+                val adapterChanged = binding.rvGrades.adapter !== targetAdapter
+                if (adapterChanged) {
                     binding.rvGrades.adapter = targetAdapter
                 }
                 binding.rvGrades.visibility = View.VISIBLE
+                if (animate && adapterChanged) {
+                    MotionHelper.animateContentSwap(binding.rvGrades)
+                }
             }
             isCreditNodeMode -> {
-                binding.llGradesBody.visibility = View.GONE
-                binding.scrollGrades.visibility = View.VISIBLE
                 binding.llAcademicTreeContainer.visibility = View.VISIBLE
+                if (animate && binding.llGradesBody.isLaidOut && binding.llGradesBody.visibility == View.VISIBLE) {
+                    MotionHelper.transitionContainers(
+                        outgoing = binding.llGradesBody,
+                        incoming = binding.scrollGrades,
+                        style = MotionHelper.TransitionStyle.FADE_THROUGH
+                    )
+                } else {
+                    MotionHelper.resetAndHide(binding.llGradesBody)
+                    MotionHelper.resetAndShow(binding.scrollGrades)
+                }
             }
             else -> {
-                binding.scrollGrades.visibility = View.GONE
-                binding.llGradesBody.visibility = View.VISIBLE
                 binding.scrollGradesLeft.visibility = View.GONE
                 if (binding.rvGrades.adapter !== portraitGradesAdapter) {
                     binding.rvGrades.adapter = portraitGradesAdapter
                 }
                 binding.rvGrades.visibility = View.VISIBLE
+                if (animate && binding.scrollGrades.isLaidOut && binding.scrollGrades.visibility == View.VISIBLE) {
+                    MotionHelper.transitionContainers(
+                        outgoing = binding.scrollGrades,
+                        incoming = binding.llGradesBody,
+                        style = MotionHelper.TransitionStyle.FADE_THROUGH
+                    )
+                } else {
+                    MotionHelper.resetAndHide(binding.scrollGrades)
+                    MotionHelper.resetAndShow(binding.llGradesBody)
+                }
             }
         }
         updateRecyclerViewLayoutManager(getOptimalSpanCount())
@@ -978,126 +1000,159 @@ class GradesFragment : Fragment() {
             return
         }
 
-        val progressDialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle("正在查询排名")
-            .setMessage("正在向教务系统请求排名证明并解析，请稍候...")
-            .setCancelable(false)
-            .create()
-        progressDialog.show()
+        val cached = cacheManager.getRankingHistory(studentId)
+        val hasCache = cached != null && cached.snapshots.isNotEmpty()
 
+        if (hasCache) {
+            val sheet = showOrUpdateRankingSheet(cached!!, isRefreshing = true, studentId = studentId)
+            refreshRankingInBackground(studentId = studentId, existingSheet = sheet, existingCache = cached, progressDialog = null)
+        } else {
+            val progressDialog = MaterialAlertDialogBuilder(requireContext())
+                .setTitle("正在查询排名")
+                .setMessage("正在向教务系统请求历年排名统计，请稍候...")
+                .setCancelable(false)
+                .create()
+            progressDialog.show()
+            refreshRankingInBackground(studentId = studentId, existingSheet = null, existingCache = null, progressDialog = progressDialog)
+        }
+    }
+
+    private fun refreshRankingInBackground(
+        studentId: String,
+        existingSheet: RankingBottomSheetDialog?,
+        existingCache: RankingHistoryReport?,
+        progressDialog: androidx.appcompat.app.AlertDialog?
+    ) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val targetDir = requireContext().cacheDir
-            val tempFile = File(targetDir, "temp_ranking_${System.currentTimeMillis()}.pdf")
-
             try {
-                // 1. 下载排名证明 PDF (确保同步最新 WebView 会话凭证)
-                cn.edu.usst.jwgl.util.CookieSyncHelper.syncWebViewCookiesToJwgl()
-                val result = JwglClient.downloadGradeDocument(
-                    context = requireContext(),
-                    docType = GradeDocumentType.RANKING_CERTIFICATE,
-                    destinationFile = tempFile,
-                    studentId = studentId
-                )
+                val result = fetchRankingWithPdfFallback(studentId)
+                progressDialog?.dismiss()
 
-                if (result.isFailure) {
-                    progressDialog.dismiss()
-                    val errorMsg = result.exceptionOrNull()?.message ?: "网络连接异常"
-                    MaterialAlertDialogBuilder(requireContext())
-                        .setTitle("查询失败")
-                        .setMessage("未能成功获取排名证明：$errorMsg")
-                        .setPositiveButton("确定", null)
-                        .safeShow()
-                    return@launch
-                }
+                if (!isAdded) return@launch
 
-                val downloadedFile = result.getOrNull() ?: tempFile
+                result.onSuccess { freshReport ->
+                    val shouldOverwriteCache = freshReport.source != RankingDataSource.PDF_FALLBACK ||
+                        existingCache == null ||
+                        existingCache.source == RankingDataSource.PDF_FALLBACK
 
-                // 2. 解析 PDF 内容
-                val profile = cacheManager.getProfile()
-                val parseResult = RankingPdfParser.parse(downloadedFile, profile)
+                    if (shouldOverwriteCache) {
+                        cacheManager.saveRankingHistory(freshReport, studentId)
+                    }
 
-                progressDialog.dismiss()
+                    // 避免瞬态故障降级 PDF 覆盖已有历年接口缓存
+                    val displayReport = if (!shouldOverwriteCache && existingCache != null) {
+                        Toast.makeText(requireContext(), "统计接口暂不可用，已保留本地历年数据", Toast.LENGTH_SHORT).show()
+                        existingCache
+                    } else {
+                        freshReport
+                    }
 
-                parseResult.onSuccess { rankingInfo ->
-                    showRankingResultDialog(rankingInfo)
+                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
+                        ?: existingSheet
+                    if (activeSheet != null && activeSheet.isAdded) {
+                        activeSheet.updateReport(displayReport, refreshing = false)
+                    } else {
+                        showOrUpdateRankingSheet(displayReport, isRefreshing = false, studentId = studentId)
+                    }
                 }.onFailure { error ->
-                    MaterialAlertDialogBuilder(requireContext())
-                        .setTitle("解析失败")
-                        .setMessage("排名证明获取成功，但未能解析出排位信息：${error.message ?: "未匹配到排名数据"}")
-                        .setPositiveButton("确定", null)
-                        .safeShow()
+                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
+                        ?: existingSheet
+                    if (activeSheet != null && activeSheet.isAdded) {
+                        activeSheet.setRefreshing(false)
+                        Toast.makeText(requireContext(), error.getFriendlyErrorMessage("刷新失败，已显示本地缓存"), Toast.LENGTH_SHORT).show()
+                    } else {
+                        MaterialAlertDialogBuilder(requireContext())
+                            .setTitle("查询失败")
+                            .setMessage("未能获取排名数据：${error.message ?: "网络连接异常"}")
+                            .setPositiveButton("确定", null)
+                            .safeShow()
+                    }
                 }
             } catch (e: Exception) {
-                progressDialog.dismiss()
+                progressDialog?.dismiss()
                 if (isAdded) {
+                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
+                        ?: existingSheet
+                    activeSheet?.setRefreshing(false)
                     Toast.makeText(requireContext(), e.getFriendlyErrorMessage("排名查询失败，请稍后重试"), Toast.LENGTH_SHORT).show()
                 }
-            } finally {
-                // 3. 严格遵循原理：解析完毕后立即删除临时 PDF 文件
-                try {
-                    if (tempFile.exists()) {
-                        tempFile.delete()
-                    }
-                } catch (_: Exception) {}
             }
         }
     }
 
     /**
-     * 展示排名查询结果对话框 (草稿设计样式)
+     * 优先通过历年成绩排名统计接口（N309110）获取结构化 JSON；
+     * 若接口异常或暂无记录，则静默降级至下载官方排名证明 PDF 并本地解析。
      */
-    private fun showRankingResultDialog(rankingInfo: StudentRankingInfo) {
-        val act = activity ?: return
-        if (act.isFinishing || act.isDestroyed || !isAdded) return
+    private suspend fun fetchRankingWithPdfFallback(studentId: String): Result<RankingHistoryReport> {
+        val ctx = context ?: return Result.failure(IllegalStateException("页面已销毁"))
 
-        val dialogView = layoutInflater.inflate(R.layout.dialog_ranking_result, null)
-        val tvMajorGrade = dialogView.findViewById<TextView>(R.id.tvRankingMajorGrade)
-        val tvRankingNum = dialogView.findViewById<TextView>(R.id.tvRankingNum)
-        val tvRankingTotal = dialogView.findViewById<TextView>(R.id.tvRankingTotal)
-        val tvRankingPercentile = dialogView.findViewById<TextView>(R.id.tvRankingPercentile)
-        val btnConfirm = dialogView.findViewById<TextView>(R.id.btnRankingConfirm)
+        // 不在请求前从 WebView 反向覆盖 Cookie，避免陈旧 JSESSIONID 污染 JwglClient 现有会话导致 HTTP 901
+        val apiResult = JwglClient.fetchRankingHistory(ctx)
+        if (apiResult.isSuccess) {
+            return apiResult
+        }
 
-        tvMajorGrade.text = rankingInfo.majorAndGrade
-        tvRankingNum.text = rankingInfo.rank.toString()
-        tvRankingTotal.text = "/${rankingInfo.total}"
+        val apiError = apiResult.exceptionOrNull()
+        Log.w("GradesFragment", "cjpmtj ranking API failed, falling back to PDF parser: ${apiError?.message}")
 
-        // "百分比排位为 85 %" (其中 85 加粗展示)
-        val percentileStr = rankingInfo.percentile.toString()
-        val fullPercentileText = "百分比排位为 $percentileStr %"
-        val spannable = SpannableString(fullPercentileText)
-        val startIdx = fullPercentileText.indexOf(percentileStr)
-        if (startIdx >= 0) {
-            val endIdx = startIdx + percentileStr.length
-            spannable.setSpan(
-                StyleSpan(Typeface.BOLD),
-                startIdx,
-                endIdx,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        val tempFile = File(ctx.cacheDir, "temp_ranking_${System.currentTimeMillis()}.pdf")
+        return try {
+            val dlResult = JwglClient.downloadGradeDocument(
+                context = ctx,
+                docType = GradeDocumentType.RANKING_CERTIFICATE,
+                destinationFile = tempFile,
+                studentId = studentId
             )
-            spannable.setSpan(
-                RelativeSizeSpan(1.15f),
-                startIdx,
-                endIdx,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
+            if (dlResult.isFailure) {
+                return Result.failure(apiError ?: dlResult.exceptionOrNull() ?: IllegalStateException("网络连接异常"))
+            }
+
+            val downloadedFile = dlResult.getOrNull() ?: tempFile
+            val profile = cacheManager.getProfile()
+            val parseResult = withContext(Dispatchers.Default) {
+                RankingPdfParser.parse(downloadedFile, profile)
+            }
+            parseResult.map { info -> RankingHistoryReport.fromPdfInfo(info) }
+        } finally {
+            try {
+                if (tempFile.exists()) tempFile.delete()
+            } catch (_: Exception) {}
         }
-        tvRankingPercentile.text = spannable
+    }
 
-        val dialog = MaterialAlertDialogBuilder(requireContext())
-            .setView(dialogView)
-            .create()
+    private fun showOrUpdateRankingSheet(
+        report: RankingHistoryReport,
+        isRefreshing: Boolean,
+        studentId: String
+    ): RankingBottomSheetDialog {
+        val existing = childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog
+        val sheet = existing ?: RankingBottomSheetDialog.newInstance(report, isRefreshing)
 
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        btnConfirm.setOnClickListener {
-            dialog.dismiss()
+        sheet.onRefreshRequested = {
+            if (isAdded) {
+                refreshRankingInBackground(
+                    studentId = studentId,
+                    existingSheet = sheet,
+                    existingCache = cacheManager.getRankingHistory(studentId),
+                    progressDialog = null
+                )
+            }
+        }
+        sheet.onOpenCertificateRequested = {
+            (activity as? MainActivity)?.switchTab(MainActivity.MainTab.GRADE_REPORTS)
         }
 
-        try {
-            dialog.show()
-        } catch (e: Exception) {
-            Log.e("GradesFragment", "Failed to show ranking dialog", e)
+        if (existing != null && existing.isAdded) {
+            existing.updateReport(report, isRefreshing)
+        } else {
+            try {
+                sheet.show(childFragmentManager, RankingBottomSheetDialog.TAG)
+            } catch (e: Exception) {
+                Log.e("GradesFragment", "Failed to show ranking bottom sheet", e)
+            }
         }
+        return sheet
     }
 
     internal fun formatSemesterTitle(title: String): String {

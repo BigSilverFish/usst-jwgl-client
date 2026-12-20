@@ -49,6 +49,7 @@ import cn.edu.usst.jwgl.data.network.RollcallVerificationState
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import cn.edu.usst.jwgl.databinding.LayoutPageTronclassBinding
 import cn.edu.usst.jwgl.ui.MainActivity
+import cn.edu.usst.jwgl.ui.common.MotionHelper
 import cn.edu.usst.jwgl.ui.scanner.MlKitScannerActivity
 import cn.edu.usst.jwgl.util.AppAuthExpiredException
 import cn.edu.usst.jwgl.util.ChaoXingRiskControlException
@@ -1039,11 +1040,35 @@ class TronClassFragment : Fragment() {
         updateHeroCardAndSignButtonState()
     }
 
+    private var secondaryHideToken = 0
+
     private fun setupBackStackListener() {
         childFragmentManager.addOnBackStackChangedListener {
             val count = childFragmentManager.backStackEntryCount
-            _binding?.flTronClassSecondaryContainer?.visibility = if (count > 0) View.VISIBLE else View.GONE
-            if (count == 0) {
+            val container = _binding?.flTronClassSecondaryContainer
+            if (count > 0) {
+                secondaryHideToken++
+                container?.let {
+                    it.visibility = View.VISIBLE
+                    it.isClickable = true
+                    it.isFocusable = true
+                }
+            } else {
+                val token = ++secondaryHideToken
+                container?.let {
+                    it.isClickable = false
+                    it.isFocusable = false
+                    if (it.visibility == View.VISIBLE && MotionHelper.areAnimationsEnabled(it.context)) {
+                        // 等待最后一个二级 Fragment 的 slide_out_right 退出动画完成再隐藏宿主容器
+                        it.postDelayed({
+                            if (secondaryHideToken == token && isAdded && childFragmentManager.backStackEntryCount == 0) {
+                                _binding?.flTronClassSecondaryContainer?.visibility = View.GONE
+                            }
+                        }, 240L)
+                    } else {
+                        it.visibility = View.GONE
+                    }
+                }
                 refreshDualPlatformTodosFromCacheAsync()
             }
         }
@@ -2057,14 +2082,19 @@ class TronClassFragment : Fragment() {
 
     private fun pushSecondaryFragment(fragment: Fragment, tag: String) {
         val b = _binding ?: return
-        b.flTronClassSecondaryContainer.visibility = View.VISIBLE
+        secondaryHideToken++
+        b.flTronClassSecondaryContainer.apply {
+            visibility = View.VISIBLE
+            isClickable = true
+            isFocusable = true
+        }
         val current = childFragmentManager.findFragmentById(R.id.flTronClassSecondaryContainer)
         val tx = childFragmentManager.beginTransaction()
             .setCustomAnimations(
-                android.R.anim.fade_in,
-                android.R.anim.fade_out,
-                android.R.anim.fade_in,
-                android.R.anim.fade_out
+                R.anim.fragment_slide_in_right,
+                R.anim.fragment_slide_out_left,
+                R.anim.fragment_slide_in_left,
+                R.anim.fragment_slide_out_right
             )
         if (current != null) {
             tx.hide(current)
@@ -2111,10 +2141,15 @@ class TronClassFragment : Fragment() {
     }
 
     fun clearBackStack() {
+        secondaryHideToken++
         while (childFragmentManager.backStackEntryCount > 0) {
             childFragmentManager.popBackStackImmediate()
         }
-        _binding?.flTronClassSecondaryContainer?.visibility = View.GONE
+        _binding?.flTronClassSecondaryContainer?.apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
     }
 
     fun hasBackStack(): Boolean = childFragmentManager.backStackEntryCount > 0
