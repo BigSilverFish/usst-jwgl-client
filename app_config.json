@@ -1,12 +1,13 @@
 {
   "app_version": {
-    "version_code": 17,
-    "version_name": "1.4.1",
+    "version_code": 18,
+    "version_name": "1.4.2",
     "release_date": "2026-12-20",
-    "release_notes": "1. 学业排名全面升级：直连教务排名统计接口，新增专业/班级/学院三级排名面板、GPA 与均分双口径切换及历年趋势折线图；\n2. 界面与动效体验优化：新增 Material 3 页面转场动画，优化官方选课网页直达入口；\n3. 稳定性加固：强化加密缓存原子写入与作业 DDL 后台检测双平台容错隔离。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.1",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.1/app-release.apk",
-    "sha256": "c2f44a0d932c8576856de973b10bfa390e91630cd0ccdcbcbfa40fa0b4d78c9d",
+    "release_notes": "1. 在修学分显示升级：成绩学分节点新增「在修·课表」学分双段进度条（兼容通识合并节点）；\n2. 体验与稳定性提升：优化单账号加密存储与学业排名面板显示。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.2",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.2/app-release.apk",
+    "sha256": "226868e425d9171f73203ffd290d8724519c686068d671251c5dafd5d185d26c",
+    "min_version_code": 18,
     "force_update": true
   },
   "semester_config": {
@@ -112,6 +113,5 @@
     "title": "欢迎使用上理课表",
     "content": "课表已支持校历开学日期与放假调休自动更正。",
     "show_dialog": false
-  },
-  "selection_windows": []
+  }
 }
