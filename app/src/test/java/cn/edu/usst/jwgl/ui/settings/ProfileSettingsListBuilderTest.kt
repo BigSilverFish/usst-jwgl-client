@@ -134,7 +134,7 @@ class ProfileSettingsListBuilderTest {
     }
 
     @Test
-    fun `guest mode hides account switch and navigation controls`() {
+    fun `guest mode hides navigation controls and keeps profile summary`() {
         val rows = ProfileSettingsListBuilder.build(
             baseState(isGuestMode = true, isTabletLandscape = false)
         )
