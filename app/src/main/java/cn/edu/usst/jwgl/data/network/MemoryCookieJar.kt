@@ -53,6 +53,18 @@ class MemoryCookieJar : CookieJar {
         return validCookies
     }
 
+    fun clearForHost(hostSuffix: String) {
+        val target = hostSuffix.trim().lowercase()
+        if (target.isEmpty()) return
+        synchronized(lock) {
+            cookieStore.removeAll {
+                val d = it.domain.lowercase()
+                d == target || d.endsWith(".$target")
+            }
+        }
+        Log.d("MemoryCookieJar", "Cleared cookies for host=$target")
+    }
+
     fun clear() {
         synchronized(lock) {
             cookieStore.clear()

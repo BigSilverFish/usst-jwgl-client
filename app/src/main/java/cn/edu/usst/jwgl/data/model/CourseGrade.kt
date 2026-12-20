@@ -65,7 +65,8 @@ data class AcademicCourse(
     val suggestedTermOrder: Int = 0,    // 培养方案相对修读学期序号 (1..8)
     val courseNature: String = "",      // 课程性质 (必修 / 限选 / 任选等)
     val categoryId: String = "",        // 学分树所属节点ID
-    val categoryName: String = ""       // 学分树所属节点名称
+    val categoryName: String = "",      // 学分树所属节点名称
+    val isSupplementedFromTimetable: Boolean = false // 是否为从本学期课表+课程库补齐的在修课程
 ) : Serializable {
     val isPassed: Boolean get() = status == "passed"
     val isInProgress: Boolean get() = status == "inProgress"
@@ -77,6 +78,7 @@ data class AcademicCourse(
         get() = when {
             isSubstituted -> "替换"
             status == "passed" -> "已修"
+            status == "inProgress" && isSupplementedFromTimetable -> "在修·课表"
             status == "inProgress" -> "在修"
             status == "failed" -> "未过"
             status == "notStarted" -> "未修"

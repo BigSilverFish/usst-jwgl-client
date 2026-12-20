@@ -12,9 +12,7 @@ data class AppConfig(
     @SerializedName("adjustments")
     val adjustments: List<ScheduleAdjustment> = emptyList(),
     @SerializedName("announcement")
-    val announcement: AnnouncementInfo? = null,
-    @SerializedName("selection_windows")
-    val selectionWindows: List<SelectionWindowConfig>? = emptyList()
+    val announcement: AnnouncementInfo? = null
 )
 
 data class SemesterConfigItem(
@@ -61,6 +59,8 @@ data class DateRange(
 data class AppVersionInfo(
     @SerializedName("version_code")
     val versionCode: Int = 1,
+    @SerializedName(value = "min_version_code", alternate = ["minVersionCode"])
+    val minVersionCode: Int? = null,
     @SerializedName("version_name")
     val versionName: String = "1.0.0",
     @SerializedName("release_date")
@@ -76,6 +76,21 @@ data class AppVersionInfo(
     @SerializedName("force_update")
     val forceUpdate: Boolean = false
 ) {
+    /**
+     * 判断当前版本是否必须强制升级：
+     * 1. 已是最新或更高版本 -> 永不强更（防止配置误填 min_version_code > version_code 导致死循环）
+     * 2. 配置了有效的 min_version_code (> 0) -> 以 min_version_code 为准（优先生效）
+     * 3. 未配置 min_version_code -> 回退兼容旧的 force_update 开关
+     */
+    fun isForceUpdateRequired(currentVersionCode: Int): Boolean {
+        if (versionCode <= currentVersionCode) return false
+        val minCode = minVersionCode
+        return if (minCode != null && minCode > 0) {
+            currentVersionCode < minCode
+        } else {
+            forceUpdate
+        }
+    }
     /**
      * Returns direct APK download URL with ghproxy acceleration (recommended for mainland China networks)
      */
@@ -121,20 +136,4 @@ data class AnnouncementInfo(
     val content: String = "",
     @SerializedName("show_dialog")
     val showDialog: Boolean = false
-)
-
-/**
- * 选课轮次与分年级开选时间配置（可选提示字段：优先按 grade_start_times 匹配当前学生入学年份）
- */
-data class SelectionWindowConfig(
-    @SerializedName("semester_id")
-    val semesterId: String = "",
-    @SerializedName("round_name")
-    val roundName: String = "",
-    @SerializedName("start_time")
-    val startTime: String = "",
-    @SerializedName("end_time")
-    val endTime: String = "",
-    @SerializedName("grade_start_times")
-    val gradeStartTimes: Map<String, String> = emptyMap()
 )

@@ -40,7 +40,7 @@ import javax.crypto.spec.SecretKeySpec
  *
  * 核心技术实现：
  * 1. 机构 SSO 直连：基于上理机构代码 fid=207，采用与官方学习通一致的 AES-128-CBC 加密规范换票；
- * 2. 账号安全联动：与系统底层的本地加密存储 AuthPreferences 无缝桥接，实现零人工感知的全静默单点登录；
+ * 2. 账号安全联动：直接读取当前加密登录凭据，实现零人工感知的全静默单点登录；
  * 3. 动态会话探活：实时监控会话状态，失效自动恢复；
  * 4. 纯原生无依赖：基于 OkHttp 与 Android 原生 javax.crypto，零体积膨胀，极致轻量。
  */
@@ -566,7 +566,7 @@ class ChaoXingClient(private val context: Context) {
     }
 
     /**
-     * 2. 全静默单点登录 (优先走 USST CAS SSO，失败时读取本地加密凭据换票)
+     * 2. 全静默单点登录 (优先走 USST CAS SSO，失败时自动回退本地凭据换票)
      */
     suspend fun silentLoginChaoXing(studentId: String? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
@@ -595,10 +595,11 @@ class ChaoXingClient(private val context: Context) {
         }
         Log.w(TAG, "silentLoginChaoXing: CAS SSO failed, trying fallback to institutional password login...", ssoRes.exceptionOrNull())
 
-        val authPrefs = AuthPreferences(context)
-        val pwd = if (authPrefs.getStudentId().trim() == targetSid) {
-            authPrefs.getPassword()
-        } else {
+        val pwd = try {
+            val auth = AuthPreferences(context)
+            if (auth.getStudentId().trim() == targetSid) auth.getPassword() else ""
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to retrieve account password for $targetSid", e)
             ""
         }
 

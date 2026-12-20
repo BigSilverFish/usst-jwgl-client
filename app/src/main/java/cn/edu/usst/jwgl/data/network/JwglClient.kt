@@ -129,6 +129,14 @@ object JwglClient {
 
     fun getSessionOwnerStudentId(): String? = sessionOwnerStudentId
 
+    fun getLastLoginSuccessMs(): Long = lastLoginSuccessMs
+
+    fun hasJwglSessionCookie(): Boolean =
+        cookieJar.getAllCookies().any {
+            it.domain.contains("jwgl", ignoreCase = true) &&
+                it.name.contains("JSESSIONID", ignoreCase = true)
+        }
+
     fun markSessionOwner(studentId: String?) {
         sessionOwnerStudentId = studentId?.trim()?.takeIf { it.isNotEmpty() }
     }

@@ -138,6 +138,10 @@ object RemoteConfigManager {
         return cachedConfig.appVersion.versionCode > currentVersionCode
     }
 
+    fun isForceUpdateRequired(currentVersionCode: Int): Boolean {
+        return cachedConfig.appVersion.isForceUpdateRequired(currentVersionCode)
+    }
+
     fun getCurrentWeek(cal: Calendar = SemesterHelper.getToday()): Int {
         val semConfig = cachedConfig.semesterConfig
         return SemesterHelper.calculateCurrentWeek(
@@ -208,9 +212,6 @@ object RemoteConfigManager {
     fun getAdjustments(): List<cn.edu.usst.jwgl.data.model.ScheduleAdjustment> = cachedConfig.adjustments
 
     fun getSemesters(): List<cn.edu.usst.jwgl.data.model.SemesterConfigItem> = cachedConfig.semesters
-
-    fun getSelectionWindows(): List<cn.edu.usst.jwgl.data.model.SelectionWindowConfig> =
-        cn.edu.usst.jwgl.data.local.GsonSafeNormalizer.normalizeSelectionWindows(cachedConfig.selectionWindows)
 
     /**
      * Resolves the accurate startDate for a given TimetableData using cached remote semesters,
