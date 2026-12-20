@@ -5,8 +5,10 @@ import cn.edu.usst.jwgl.data.model.AppConfig
 import cn.edu.usst.jwgl.data.model.AppVersionInfo
 import cn.edu.usst.jwgl.data.model.ScheduleAdjustment
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
+import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -99,6 +101,76 @@ class RemoteConfigManagerTest {
         assertTrue(RemoteConfigManager.isUpdateAvailable(4))
         assertFalse(RemoteConfigManager.isUpdateAvailable(5))
         assertFalse(RemoteConfigManager.isUpdateAvailable(6))
+    }
+
+    @Test
+    fun testIsForceUpdateRequired() {
+        val configField = RemoteConfigManager::class.java.getDeclaredField("cachedConfig")
+        configField.isAccessible = true
+
+        // 1. minVersionCode takes precedence over legacy forceUpdate flag
+        val withMinVersion = AppVersionInfo(
+            versionCode = 19,
+            minVersionCode = 18,
+            versionName = "1.4.3",
+            forceUpdate = true
+        )
+        configField.set(RemoteConfigManager, AppConfig(appVersion = withMinVersion))
+        assertTrue(withMinVersion.isForceUpdateRequired(17))
+        assertTrue(RemoteConfigManager.isForceUpdateRequired(17))
+        assertFalse(withMinVersion.isForceUpdateRequired(18))
+        assertFalse(RemoteConfigManager.isForceUpdateRequired(18))
+        assertFalse(withMinVersion.isForceUpdateRequired(19))
+        assertFalse(withMinVersion.isForceUpdateRequired(20))
+
+        // 2. Misconfigured minVersionCode > versionCode must never force-update current/newer builds
+        val misconfigured = AppVersionInfo(
+            versionCode = 18,
+            minVersionCode = 20,
+            forceUpdate = true
+        )
+        assertFalse(misconfigured.isForceUpdateRequired(18))
+        assertFalse(misconfigured.isForceUpdateRequired(19))
+        assertTrue(misconfigured.isForceUpdateRequired(17))
+
+        // 3. Missing or non-positive minVersionCode falls back to legacy forceUpdate
+        val missingMinForceTrue = AppVersionInfo(versionCode = 18, minVersionCode = null, forceUpdate = true)
+        val missingMinForceFalse = AppVersionInfo(versionCode = 18, minVersionCode = null, forceUpdate = false)
+        val zeroMinForceTrue = AppVersionInfo(versionCode = 18, minVersionCode = 0, forceUpdate = true)
+        val negMinForceFalse = AppVersionInfo(versionCode = 18, minVersionCode = -1, forceUpdate = false)
+
+        assertTrue(missingMinForceTrue.isForceUpdateRequired(17))
+        assertFalse(missingMinForceTrue.isForceUpdateRequired(18))
+        assertFalse(missingMinForceFalse.isForceUpdateRequired(17))
+        assertTrue(zeroMinForceTrue.isForceUpdateRequired(17))
+        assertFalse(negMinForceFalse.isForceUpdateRequired(17))
+
+        // 4. RemoteConfigManager delegates to AppVersionInfo with minVersionCode
+        val withMinVersionForceFalse = AppVersionInfo(
+            versionCode = 19,
+            minVersionCode = 18,
+            forceUpdate = false
+        )
+        configField.set(RemoteConfigManager, AppConfig(appVersion = withMinVersionForceFalse))
+        assertTrue(RemoteConfigManager.isForceUpdateRequired(17))
+        assertFalse(RemoteConfigManager.isForceUpdateRequired(18))
+    }
+
+    @Test
+    fun testMinVersionCodeDeserialization() {
+        val gson = Gson()
+
+        val snakeCaseJson = """{"app_version":{"version_code":18,"min_version_code":17,"force_update":true}}"""
+        val snakeConfig = gson.fromJson(snakeCaseJson, AppConfig::class.java)
+        assertEquals(17, snakeConfig.appVersion.minVersionCode)
+
+        val camelCaseJson = """{"app_version":{"version_code":18,"minVersionCode":16,"force_update":false}}"""
+        val camelConfig = gson.fromJson(camelCaseJson, AppConfig::class.java)
+        assertEquals(16, camelConfig.appVersion.minVersionCode)
+
+        val omittedJson = """{"app_version":{"version_code":18,"force_update":true}}"""
+        val omittedConfig = gson.fromJson(omittedJson, AppConfig::class.java)
+        assertNull(omittedConfig.appVersion.minVersionCode)
     }
 
     @Test
