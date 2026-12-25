@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.2">
-    <img src="https://img.shields.io/badge/Release-v1.4.2-blue.svg" alt="Release v1.4.2" />
+  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.3">
+    <img src="https://img.shields.io/badge/Release-v1.4.3-blue.svg" alt="Release v1.4.3" />
   </a>
   <a href="https://developer.android.com">
     <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-green.svg" alt="Android 7.0+" />
@@ -107,8 +107,8 @@
 
 ## 📥 下载与安装
 
-- **GitHub Releases**：[v1.4.2 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.2)
-- **APK 直链**：[app-release.apk (v1.4.2)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.2/app-release.apk)
+- **GitHub Releases**：[v1.4.3 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.3)
+- **APK 直链**：[app-release.apk (v1.4.3)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.3/app-release.apk)
 - **系统要求**：Android 7.0 (API 24) 及以上，`arm64-v8a` 设备。
 
 > **升级提示**：建议直接覆盖安装最新安装包以获得稳定体验。
