@@ -1,13 +1,13 @@
 {
   "app_version": {
-    "version_code": 18,
-    "version_name": "1.4.2",
-    "release_date": "2026-12-20",
-    "release_notes": "1. 在修学分显示升级：成绩学分节点新增「在修·课表」学分双段进度条（兼容通识合并节点）；\n2. 体验与稳定性提升：优化单账号加密存储与学业排名面板显示。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.2",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.2/app-release.apk",
-    "sha256": "226868e425d9171f73203ffd290d8724519c686068d671251c5dafd5d185d26c",
-    "min_version_code": 18,
+    "version_code": 19,
+    "version_name": "1.4.3",
+    "release_date": "2026-12-21",
+    "release_notes": "1. 架构精简与代码清理：聚焦核心校园学习体验，移除冗余模块与历史兼容代码，安装包体积进一步缩减；\n2. 体验与稳定性提升：优化单账号加密存储与冷启动响应速度（本版本为强制更新，请升级至最新版）。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.3",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.3/app-release.apk",
+    "sha256": "631b79d708e06db417a01c58743414ae66f7bfc5d7f1eec8638e1c9cf166a2df",
+    "min_version_code": 19,
     "force_update": true
   },
   "semester_config": {
