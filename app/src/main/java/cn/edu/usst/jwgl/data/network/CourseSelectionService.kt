@@ -208,6 +208,9 @@ object CourseSelectionService {
      * 加载选课入口，解析可用分类标签与控制参数
      */
     suspend fun fetchSelectionContext(context: Context? = null): Result<SelectionContext> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSelectionContext())
+        }
         try {
             if (context != null && !JwglClient.ensureSelectionSessionMatchesActiveAccount(context)) {
                 return@withContext Result.failure(IOException("登录已失效，请重新登录教务系统"))
@@ -440,6 +443,9 @@ object CourseSelectionService {
         selectionContext: SelectionContext,
         context: Context? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(Unit)
+        }
         if (tab.displayParams.isNotEmpty()) {
             return@withContext Result.success(Unit)
         }
@@ -616,6 +622,15 @@ object CourseSelectionService {
         kkxyCode: String = "",
         kcgsCode: String = ""
     ): Result<List<SelectionCourse>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val all = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSelectionCourses(tab.id)
+            val kw = keyword.trim()
+            val filtered = if (kw.isEmpty()) all else all.filter {
+                it.courseName.contains(kw, ignoreCase = true) ||
+                    it.courseId.contains(kw, ignoreCase = true)
+            }
+            return@withContext Result.success(filtered)
+        }
         try {
             val displayRes = loadCategoryDisplay(tab, selectionContext, context)
             if (tab.displayParams.isEmpty() && displayRes.isFailure) {
@@ -852,6 +867,15 @@ object CourseSelectionService {
         kcgsCode: String = "",
         keyword: String = ""
     ): Result<List<SelectionCourse>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val all = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSelectionCourses(tab.id)
+            val kw = keyword.trim()
+            val filtered = if (kw.isEmpty()) all else all.filter {
+                it.courseName.contains(kw, ignoreCase = true) ||
+                    it.courseId.contains(kw, ignoreCase = true)
+            }
+            return@withContext Result.success(filtered)
+        }
         val merged = linkedMapOf<String, SelectionCourse>()
         for (page in 1..maxPages) {
             val res = queryCourses(
@@ -892,6 +916,11 @@ object CourseSelectionService {
         context: Context? = null,
         forceRefresh: Boolean = false
     ): Result<List<TeachingClass>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val list = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTeachingClasses(course.courseUniqueId)
+            classCache[course.courseUniqueId] = list
+            return@withContext Result.success(list)
+        }
         if (!forceRefresh) {
             val cached = classCache[course.courseUniqueId]
             if (cached != null) {
@@ -987,6 +1016,16 @@ object CourseSelectionService {
         context: Context? = null,
         onCourseFinished: ((SelectionCourse) -> Unit)? = null
     ) = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            for (course in courses) {
+                if (!classCache.containsKey(course.courseUniqueId)) {
+                    classCache[course.courseUniqueId] =
+                        cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTeachingClasses(course.courseUniqueId)
+                    onCourseFinished?.invoke(course)
+                }
+            }
+            return@withContext
+        }
         val uncached = courses.filter { !classCache.containsKey(it.courseUniqueId) }
         if (uncached.isEmpty()) return@withContext
         val sem = Semaphore(5)
@@ -1070,6 +1109,14 @@ object CourseSelectionService {
         section: TeachingClass,
         context: Context? = null
     ): Result<SelectionOperationResult> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(
+                SelectionOperationResult(
+                    isSuccess = false,
+                    message = "演示模式处于选课预览阶段，仅支持自主规划，不支持实盘选/退课"
+                )
+            )
+        }
         try {
             val displayRes = loadCategoryDisplay(tab, selectionContext, context)
             if (tab.displayParams.isEmpty() && displayRes.isFailure) {
@@ -1160,6 +1207,9 @@ object CourseSelectionService {
         tab: SelectionCategoryTab? = null,
         context: Context? = null
     ): Result<List<SelectedCourseItem>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSelectedCourses())
+        }
         try {
             val (curXnm, curXqm) = SemesterHelper.getCurrentSemester()
             val xkxnm = selectionContext?.xkxnm?.takeIf { it.isNotBlank() } ?: curXnm
@@ -1328,6 +1378,14 @@ object CourseSelectionService {
         item: SelectedCourseItem,
         context: Context? = null
     ): Result<SelectionOperationResult> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(
+                SelectionOperationResult(
+                    isSuccess = false,
+                    message = "演示模式处于选课预览阶段，仅支持自主规划，不支持实盘选/退课"
+                )
+            )
+        }
         try {
             val formBuilder = FormBody.Builder()
                 .add("kch_id", item.courseUniqueId)

@@ -403,21 +403,13 @@ class LiveSelectionFragment : Fragment() {
     }
 
     fun loadLiveSelectionData(forceRefreshContext: Boolean) {
-        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
-            llLoading?.visibility = View.GONE
-            srlCourses?.isRefreshing = false
-            srlCourses?.isEnabled = false
-            tvRoundMeta?.text = "演示模式 · 仅只读提示"
-            showEmptyState(
-                "演示模式下实盘选课仅作只读提示",
-                "请返回「选课规划沙盘」体验课程清单、预选课表与学分缺口；真实选/退/换班请退出演示后登录教务账号。"
-            )
-            return
-        }
         val ctx = context ?: return
         val appCtx = ctx.applicationContext
         val host = parentFragment as? SandboxFragment
 
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            srlCourses?.isEnabled = true
+        }
         llLoading?.visibility = View.VISIBLE
         llEmpty?.visibility = View.GONE
 
@@ -747,6 +739,14 @@ class LiveSelectionFragment : Fragment() {
     }
 
     private fun confirmAndSelect(course: SelectionCourse, tc: TeachingClass) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Toast.makeText(
+                requireContext(),
+                "当前为演示预览阶段，不支持实盘选/退/换课；可点击其他教学班的「预选/预换」自主安排，并在「查看详情」查看模拟课表与学分缺口",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (isOfflineSnapshotMode) {
             Toast.makeText(requireContext(), "当前为离线预览快照，请待正式开选后实时提交", Toast.LENGTH_SHORT).show()
             return
@@ -860,6 +860,14 @@ class LiveSelectionFragment : Fragment() {
     }
 
     private fun confirmAndDrop(course: SelectionCourse?, selected: SelectedCourseItem) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Toast.makeText(
+                requireContext(),
+                "当前为演示预览阶段，不支持实盘选/退/换课；可点击其他教学班的「预选/预换」自主安排，并在「查看详情」查看模拟课表与学分缺口",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (isOfflineSnapshotMode) {
             Toast.makeText(requireContext(), "当前为离线预览快照，请待正式开选后实时退选", Toast.LENGTH_SHORT).show()
             return
@@ -915,6 +923,14 @@ class LiveSelectionFragment : Fragment() {
         newTc: TeachingClass,
         oldSelected: SelectedCourseItem
     ) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Toast.makeText(
+                requireContext(),
+                "当前为演示预览阶段，不支持实盘选/退/换课；可点击其他教学班的「预选/预换」自主安排，并在「查看详情」查看模拟课表与学分缺口",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (isOfflineSnapshotMode) {
             Toast.makeText(requireContext(), "当前为离线预览快照，请待正式开选后实时换班", Toast.LENGTH_SHORT).show()
             return

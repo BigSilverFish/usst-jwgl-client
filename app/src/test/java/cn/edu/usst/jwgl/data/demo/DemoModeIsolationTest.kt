@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.data.demo
 
+import cn.edu.usst.jwgl.data.model.SelectionChannelState
+import cn.edu.usst.jwgl.data.sandbox.SelectionChannelStateResolver
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +74,32 @@ class DemoModeIsolationTest {
         val plans = DemoModeManager.loadDemoSandboxPlans("2026-2027-2")
         assertEquals(1, plans.size)
         assertNotNull(DemoModeManager.getDemoActivePlanId("2026-2027-2"))
-        assertTrue(plans.first().entries.isNotEmpty())
+        assertEquals(2, plans.first().entries.size)
+        assertEquals(5.0, plans.first().entries.sumOf { it.xf }, 0.01)
+
+        val selCtx = DemoModeManager.demoSelectionContext()
+        assertEquals(
+            SelectionChannelState.PREVIEW_ONLY,
+            SelectionChannelStateResolver.resolveChannelState(selCtx)
+        )
+        assertEquals(3, selCtx.categories.size)
+        selCtx.categories.forEach { cat ->
+            val courses = DemoModeManager.demoSelectionCourses(cat.id)
+            assertTrue("Category ${cat.id} should have courses", courses.isNotEmpty())
+            courses.forEach { c ->
+                val classes = DemoModeManager.demoTeachingClasses(c.courseUniqueId)
+                assertTrue("Course ${c.courseId} should have teaching classes", classes.isNotEmpty())
+            }
+        }
+
+        val selected = DemoModeManager.demoSelectedCourses()
+        assertEquals(4, selected.size)
+        assertEquals(12.0, selected.sumOf { it.credit }, 0.01)
+        val targetTt = DemoModeManager.demoTimetable("2026", "12")
+        assertEquals(
+            selected.map { it.courseId }.toSet(),
+            targetTt.courses.map { it.courseCode }.toSet()
+        )
     }
 
     @Test

@@ -157,7 +157,11 @@ class SandboxFragment : Fragment() {
     private var pendingLiveInitContext: SelectionContext? = null
 
     private fun resolveActiveStudentId(appCtx: android.content.Context): String =
-        AuthPreferences.currentStudentId(appCtx).trim()
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+        } else {
+            AuthPreferences.currentStudentId(appCtx).trim()
+        }
 
     private fun effectiveBoundStudentId(): String? = boundStudentId.takeIf { it.isNotBlank() }
 
@@ -285,6 +289,10 @@ class SandboxFragment : Fragment() {
             cn.edu.usst.jwgl.ui.common.SelectionDiagnosticLogDialog.show(requireContext())
         }
         tvContextMeta = view.findViewById(R.id.tvSandboxContextMeta)
+        tabLayout = view.findViewById(R.id.tabLayoutSandbox)
+        viewPager = view.findViewById(R.id.vpSandbox)
+        llBottomBar = view.findViewById(R.id.llSandboxBottomBar)
+        tvSummaryLine = view.findViewById(R.id.tvSandboxSummaryLine)
         btnSubmitPreview = view.findViewById(R.id.btnOpenSubmitPreview)
 
         boundStudentId = resolveActiveStudentId(ctx.applicationContext)
@@ -320,6 +328,14 @@ class SandboxFragment : Fragment() {
     }
 
     private fun initDefaultTargetSemester() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            isTargetNextSemester = true
+            applyTargetSemester(
+                cn.edu.usst.jwgl.data.demo.DemoDataFactory.DEMO_TARGET_YEAR,
+                cn.edu.usst.jwgl.data.demo.DemoDataFactory.DEMO_TARGET_XQM
+            )
+            return
+        }
         val curSem = SemesterHelper.getCurrentSemester()
         val currentWeek = RemoteConfigManager.getCurrentWeek()
         val (autoXnm, autoXqm, isNext) = SandboxRuleEngine.resolveAutoTargetSemester(
@@ -833,6 +849,15 @@ class SandboxFragment : Fragment() {
     fun requestDropLiveSelectedCourse(item: SelectedCourseItem, onComplete: (() -> Unit)? = null) {
         val ctx = context ?: run {
             onComplete?.invoke()
+            return
+        }
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            onComplete?.invoke()
+            Toast.makeText(
+                ctx,
+                "当前为演示预览阶段，不支持实盘选/退/换课；可在选课预览中点击其他教学班「预换」自主安排",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         if (!canDropLiveCourseNow()) {
@@ -1598,10 +1623,11 @@ class SandboxFragment : Fragment() {
             )
             val state = SelectionChannelStateResolver.resolveChannelState(liveSelectionContext, rules = sandboxRules)
             btnSubmitPreview?.visibility = View.VISIBLE
-            btnSubmitPreview?.text = if (state == SelectionChannelState.OPEN_SELECTABLE || state == SelectionChannelState.PREVIEW_ONLY || state == SelectionChannelState.DROP_ONLY) {
-                "返回手动选课"
-            } else {
-                "官方选课网页"
+            btnSubmitPreview?.text = when (state) {
+                SelectionChannelState.PREVIEW_ONLY -> "返回选课预览"
+                SelectionChannelState.OPEN_SELECTABLE,
+                SelectionChannelState.DROP_ONLY -> "返回手动选课"
+                else -> "官方选课网页"
             }
         }
     }

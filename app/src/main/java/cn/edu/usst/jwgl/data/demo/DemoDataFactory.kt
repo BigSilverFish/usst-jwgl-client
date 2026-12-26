@@ -23,8 +23,14 @@ import cn.edu.usst.jwgl.data.model.RankingSnapshot
 import cn.edu.usst.jwgl.data.model.SandboxEntry
 import cn.edu.usst.jwgl.data.model.SandboxPlan
 import cn.edu.usst.jwgl.data.model.SandboxSlot
+import cn.edu.usst.jwgl.data.model.SelectedCourseItem
+import cn.edu.usst.jwgl.data.model.SelectionCategoryTab
+import cn.edu.usst.jwgl.data.model.SelectionContext
+import cn.edu.usst.jwgl.data.model.SelectionCourse
+import cn.edu.usst.jwgl.data.model.SelectionFilterOption
 import cn.edu.usst.jwgl.data.model.SemesterGradeSummary
 import cn.edu.usst.jwgl.data.model.StudentProfile
+import cn.edu.usst.jwgl.data.model.TeachingClass
 import cn.edu.usst.jwgl.data.model.TimetableData
 import cn.edu.usst.jwgl.data.model.TronClassActivityItem
 import cn.edu.usst.jwgl.data.model.TronClassBulletin
@@ -60,6 +66,9 @@ object DemoDataFactory {
     const val DEMO_CURRENT_YEAR = "2026"
     const val DEMO_CURRENT_TERM = "1"
     const val DEMO_SEMESTER_CODE = "2026-2027-1"
+    const val DEMO_TARGET_YEAR = "2026"
+    const val DEMO_TARGET_XQM = "12"
+    const val DEMO_TARGET_SEMESTER_CODE = "2026-2027-2"
     const val DEMO_SEMESTER_TITLE = "2026-2027学年 第1学期"
     const val DEMO_START_DATE = "2026-09-07"
     const val DEMO_CURRENT_WEEK = 8
@@ -874,10 +883,288 @@ object DemoDataFactory {
             item("sc_10", "GEN301", "人工智能通识导论", "通识教育选修课", "2.0", "光电信息与计算机工程学院（演示）", "张教授", 3, 11, 2, "卓越楼101"),
             item("sc_11", "GEN302", "科学史与医药伦理", "通识教育选修课", "2.0", "马克思主义学院（演示）", "黄老师", 2, 11, 2, "一教308"),
             item("sc_12", "GEN305", "数据可视化与办公效率", "通识教育选修课", "2.0", "光电信息与计算机工程学院（演示）", "徐老师", 4, 11, 2, "综合楼A106"),
+            item("sc_12b", "GEN308", "社会心理学与沟通艺术", "通识教育选修课", "2.0", "外语学院（演示）", "韩老师", 5, 11, 2, "一教108"),
             item("sc_13", "PE204", "体育(4) 乒乓球", "体育与健康", "1.0", "体育教学部（演示）", "杨教练", 5, 6, 2, "体育馆B区"),
             item("sc_14", "PE204", "体育(4) 网球", "体育与健康", "1.0", "体育教学部（演示）", "马教练", 4, 1, 2, "网球场1"),
+            item("sc_14b", "PE204", "体育(4) 羽毛球", "体育与健康", "1.0", "体育教学部（演示）", "钱教练", 3, 6, 2, "体育馆A区"),
             item("sc_15", "MATH208", "计算方法与MATLAB应用", "学科基础课程", "2.5", "理学院（演示）", "赵副教授", 1, 3, 2, "一教402"),
             item("sc_16", "CHEM210", "仪器分析", "专业选修课程", "2.5", "材料与化学学院（演示）", "何教授", 5, 3, 2, "卓越楼412")
+        )
+    }
+
+    fun createDemoSelectionContext(): SelectionContext = SelectionContext(
+        xkxnm = DEMO_TARGET_YEAR,
+        xkxqm = DEMO_TARGET_XQM,
+        roundName = "2026-2027-2 选课预览（演示）",
+        timeRange = "正式选课尚未开始",
+        indexParams = mapOf(
+            "xszxzt" to "0",
+            "sfkxk" to "0",
+            "iskxk" to "0",
+            "sfktk" to "0"
+        ),
+        categories = listOf(
+            SelectionCategoryTab(
+                id = "01",
+                name = "主修课程",
+                xkkzId = "demo_xkkz_01",
+                xkkzXh = "1",
+                grade = DEMO_GRADE,
+                major = "DEMO01"
+            ),
+            SelectionCategoryTab(
+                id = "10",
+                name = "通识教育选修课",
+                xkkzId = "demo_xkkz_10",
+                xkkzXh = "2",
+                grade = DEMO_GRADE,
+                major = "DEMO01"
+            ),
+            SelectionCategoryTab(
+                id = "05",
+                name = "体育",
+                xkkzId = "demo_xkkz_05",
+                xkkzXh = "3",
+                grade = DEMO_GRADE,
+                major = "DEMO01"
+            )
+        ),
+        collegeOptions = createDemoColleges().mapIndexed { idx, name ->
+            SelectionFilterOption(code = "demo_col_$idx", name = name)
+        },
+        affiliationOptions = listOf(
+            SelectionFilterOption(code = "aff_sci", name = "科技进步与科学精神"),
+            SelectionFilterOption(code = "aff_hum", name = "人文经典与文化传承"),
+            SelectionFilterOption(code = "aff_soc", name = "社会发展与公民责任")
+        )
+    )
+
+    fun createDemoSelectedCourses(): List<SelectedCourseItem> = listOf(
+        SelectedCourseItem(
+            courseId = "PHARM301",
+            courseUniqueId = "demo_kchid_PHARM301",
+            courseName = "药物化学",
+            jxbId = "demo_jxb_PHARM301_01",
+            doJxbId = "",
+            className = "(2026-2027-2)-PHARM301-01",
+            teacherInfo = "10001/林教授/教授",
+            scheduleTime = "周一第1-2节{1-16周};周三第3-4节{1-16周}",
+            location = "一教201",
+            credit = 3.5,
+            xkxnm = DEMO_TARGET_YEAR,
+            xkxqm = DEMO_TARGET_XQM
+        ),
+        SelectedCourseItem(
+            courseId = "PHARM302",
+            courseUniqueId = "demo_kchid_PHARM302",
+            courseName = "药剂学",
+            jxbId = "demo_jxb_PHARM302_01",
+            doJxbId = "",
+            className = "(2026-2027-2)-PHARM302-01",
+            teacherInfo = "10002/孙教授/教授",
+            scheduleTime = "周二第1-2节{1-16周};周四第3-4节{1-16周}",
+            location = "二教305",
+            credit = 3.5,
+            xkxnm = DEMO_TARGET_YEAR,
+            xkxqm = DEMO_TARGET_XQM
+        ),
+        SelectedCourseItem(
+            courseId = "POLS202",
+            courseUniqueId = "demo_kchid_POLS202",
+            courseName = "马克思主义基本原理",
+            jxbId = "demo_jxb_POLS202_01",
+            doJxbId = "",
+            className = "(2026-2027-2)-POLS202-01",
+            teacherInfo = "10003/刘老师/讲师",
+            scheduleTime = "周一第6-7节{1-16周}",
+            location = "一教105",
+            credit = 3.0,
+            xkxnm = DEMO_TARGET_YEAR,
+            xkxqm = DEMO_TARGET_XQM
+        ),
+        SelectedCourseItem(
+            courseId = "ENG203",
+            courseUniqueId = "demo_kchid_ENG203",
+            courseName = "制药专业英语",
+            jxbId = "demo_jxb_ENG203_01",
+            doJxbId = "",
+            className = "(2026-2027-2)-ENG203-01",
+            teacherInfo = "10004/李老师/副教授",
+            scheduleTime = "周五第1-2节{1-16周}",
+            location = "二教102",
+            credit = 2.0,
+            xkxnm = DEMO_TARGET_YEAR,
+            xkxqm = DEMO_TARGET_XQM
+        )
+    )
+
+    fun createTargetPresetTimetable(xnm: String = DEMO_TARGET_YEAR, xqm: String = DEMO_TARGET_XQM): TimetableData {
+        val allWeeks = (1..16).toList()
+        val presetItems = listOf(
+            CourseItem(
+                id = "demo_preset_PHARM301_1", name = "药物化学", teacher = "林教授", classroom = "一教201",
+                dayOfWeek = 1, startSection = 1, step = 2, rawSections = "1-2",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 3.5, courseType = "专业核心课程",
+                colorIndex = 0, courseCode = "PHARM301", examType = "考试",
+                classCode = "(2026-2027-2)-PHARM301-01", jxbId = "demo_jxb_PHARM301_01",
+                kchId = "demo_kchid_PHARM301", kklxdm = "01", campusName = "军工路校区"
+            ),
+            CourseItem(
+                id = "demo_preset_PHARM301_2", name = "药物化学", teacher = "林教授", classroom = "一教201",
+                dayOfWeek = 3, startSection = 3, step = 2, rawSections = "3-4",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 3.5, courseType = "专业核心课程",
+                colorIndex = 0, courseCode = "PHARM301", examType = "考试",
+                classCode = "(2026-2027-2)-PHARM301-01", jxbId = "demo_jxb_PHARM301_01",
+                kchId = "demo_kchid_PHARM301", kklxdm = "01", campusName = "军工路校区"
+            ),
+            CourseItem(
+                id = "demo_preset_PHARM302_1", name = "药剂学", teacher = "孙教授", classroom = "二教305",
+                dayOfWeek = 2, startSection = 1, step = 2, rawSections = "1-2",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 3.5, courseType = "专业核心课程",
+                colorIndex = 1, courseCode = "PHARM302", examType = "考试",
+                classCode = "(2026-2027-2)-PHARM302-01", jxbId = "demo_jxb_PHARM302_01",
+                kchId = "demo_kchid_PHARM302", kklxdm = "01", campusName = "军工路校区"
+            ),
+            CourseItem(
+                id = "demo_preset_PHARM302_2", name = "药剂学", teacher = "孙教授", classroom = "二教305",
+                dayOfWeek = 4, startSection = 3, step = 2, rawSections = "3-4",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 3.5, courseType = "专业核心课程",
+                colorIndex = 1, courseCode = "PHARM302", examType = "考试",
+                classCode = "(2026-2027-2)-PHARM302-01", jxbId = "demo_jxb_PHARM302_01",
+                kchId = "demo_kchid_PHARM302", kklxdm = "01", campusName = "军工路校区"
+            ),
+            CourseItem(
+                id = "demo_preset_POLS202_1", name = "马克思主义基本原理", teacher = "刘老师", classroom = "一教105",
+                dayOfWeek = 1, startSection = 6, step = 2, rawSections = "6-7",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 3.0, courseType = "思想政治理论课",
+                colorIndex = 2, courseCode = "POLS202", examType = "考试",
+                classCode = "(2026-2027-2)-POLS202-01", jxbId = "demo_jxb_POLS202_01",
+                kchId = "demo_kchid_POLS202", kklxdm = "01", campusName = "军工路校区"
+            ),
+            CourseItem(
+                id = "demo_preset_ENG203_1", name = "制药专业英语", teacher = "李老师", classroom = "二教102",
+                dayOfWeek = 5, startSection = 1, step = 2, rawSections = "1-2",
+                weeks = allWeeks, rawWeeks = "1-16周", credit = 2.0, courseType = "大学外语",
+                colorIndex = 3, courseCode = "ENG203", examType = "考查",
+                classCode = "(2026-2027-2)-ENG203-01", jxbId = "demo_jxb_ENG203_01",
+                kchId = "demo_kchid_ENG203", kklxdm = "01", campusName = "军工路校区"
+            )
+        )
+        return TimetableData(
+            academicYear = xnm,
+            semester = xqm,
+            semesterTitle = "2026-2027学年 第2学期",
+            studentName = DEMO_NAME,
+            className = DEMO_CLASS,
+            courses = presetItems,
+            currentWeek = 1,
+            campusName = "军工路校区",
+            gradeCode = DEMO_GRADE,
+            majorCode = "DEMO01"
+        )
+    }
+
+    fun createDemoSelectionCoursesByTab(): Map<String, List<SelectionCourse>> = linkedMapOf(
+        "01" to listOf(
+            SelectionCourse("PHARM301", "demo_kchid_PHARM301", "药物化学", 3.5, "56", "01", "专业核心课程", 112, collegeName = DEMO_COLLEGE),
+            SelectionCourse("PHARM302", "demo_kchid_PHARM302", "药剂学", 3.5, "56", "01", "专业核心课程", 108, collegeName = DEMO_COLLEGE),
+            SelectionCourse("POLS202", "demo_kchid_POLS202", "马克思主义基本原理", 3.0, "48", "01", "思想政治理论课", 160, collegeName = "马克思主义学院（演示）"),
+            SelectionCourse("ENG203", "demo_kchid_ENG203", "制药专业英语", 2.0, "32", "01", "大学外语", 86, collegeName = "外语学院（演示）"),
+            SelectionCourse("PHARM303", "demo_kchid_PHARM303", "药物分析", 3.0, "48", "01", "专业核心课程", 74, collegeName = DEMO_COLLEGE),
+            SelectionCourse("PHARM310", "demo_kchid_PHARM310", "制药工艺设计", 2.5, "40", "01", "专业选修课程", 58, collegeName = DEMO_COLLEGE),
+            SelectionCourse("PHARM312", "demo_kchid_PHARM312", "生物制药技术", 2.5, "40", "01", "专业选修课程", 62, collegeName = DEMO_COLLEGE),
+            SelectionCourse("CHEM210", "demo_kchid_CHEM210", "仪器分析", 2.5, "40", "01", "专业选修课程", 45, collegeName = "材料与化学学院（演示）"),
+            SelectionCourse("MATH208", "demo_kchid_MATH208", "计算方法与MATLAB应用", 2.5, "40", "01", "学科基础课程", 52, collegeName = "理学院（演示）")
+        ),
+        "10" to listOf(
+            SelectionCourse("GEN301", "demo_kchid_GEN301", "人工智能通识导论", 2.0, "32", "10", "通识教育选修课", 142, collegeName = "光电信息与计算机工程学院（演示）", attribution = "科技进步与科学精神"),
+            SelectionCourse("GEN302", "demo_kchid_GEN302", "科学史与医药伦理", 2.0, "32", "10", "通识教育选修课", 89, collegeName = "马克思主义学院（演示）", attribution = "人文经典与文化传承"),
+            SelectionCourse("GEN305", "demo_kchid_GEN305", "数据可视化与办公效率", 2.0, "32", "10", "通识教育选修课", 118, collegeName = "光电信息与计算机工程学院（演示）", attribution = "科技进步与科学精神"),
+            SelectionCourse("GEN308", "demo_kchid_GEN308", "社会心理学与沟通艺术", 2.0, "32", "10", "通识教育选修课", 96, collegeName = "外语学院（演示）", attribution = "社会发展与公民责任")
+        ),
+        "05" to listOf(
+            SelectionCourse("PE204", "demo_kchid_PE204", "体育(4)", 1.0, "32", "05", "体育与健康", 128, collegeName = "体育教学部（演示）")
+        )
+    )
+
+    fun createDemoTeachingClassesByCourse(): Map<String, List<TeachingClass>> {
+        fun tc(
+            code: String, no: String, teacher: String, schedule: String, location: String,
+            cap: Int, selected: Int, credit: Double, college: String, chosen: Boolean = false
+        ): TeachingClass = TeachingClass(
+            jxbId = "demo_jxb_${code}_$no",
+            doJxbId = "",
+            className = "(2026-2027-2)-$code-$no",
+            jxbbh = no,
+            teacherInfo = teacher,
+            scheduleTime = schedule,
+            location = location,
+            campus = "军工路校区",
+            capacity = cap,
+            selectedCount = selected,
+            remainingCapacity = (cap - selected).coerceAtLeast(0),
+            credit = credit,
+            collegeName = college,
+            teachingMode = "线上线下混合式",
+            isChosenByStudent = chosen
+        )
+
+        return linkedMapOf(
+            "demo_kchid_PHARM301" to listOf(
+                tc("PHARM301", "01", "10001/林教授/教授", "周一第1-2节{1-16周};周三第3-4节{1-16周}", "一教201", 60, 56, 3.5, DEMO_COLLEGE, chosen = true),
+                tc("PHARM301", "02", "10011/宋副教授/副教授", "周二第3-4节{1-16周};周四第1-2节{1-16周}", "一教205", 60, 48, 3.5, DEMO_COLLEGE)
+            ),
+            "demo_kchid_PHARM302" to listOf(
+                tc("PHARM302", "01", "10002/孙教授/教授", "周二第1-2节{1-16周};周四第3-4节{1-16周}", "二教305", 60, 54, 3.5, DEMO_COLLEGE, chosen = true),
+                tc("PHARM302", "02", "10012/郭老师/讲师", "周一第3-4节{1-16周};周五第3-4节{1-16周}", "二教302", 60, 44, 3.5, DEMO_COLLEGE)
+            ),
+            "demo_kchid_POLS202" to listOf(
+                tc("POLS202", "01", "10003/刘老师/讲师", "周一第6-7节{1-16周}", "一教105", 100, 82, 3.0, "马克思主义学院（演示）", chosen = true),
+                tc("POLS202", "02", "10013/陆副教授/副教授", "周三第6-7节{1-16周}", "一教108", 100, 76, 3.0, "马克思主义学院（演示）")
+            ),
+            "demo_kchid_ENG203" to listOf(
+                tc("ENG203", "01", "10004/李老师/副教授", "周五第1-2节{1-16周}", "二教102", 50, 43, 2.0, "外语学院（演示）", chosen = true),
+                tc("ENG203", "02", "10014/沈老师/讲师", "周四第6-7节{1-16周}", "二教104", 50, 39, 2.0, "外语学院（演示）")
+            ),
+            "demo_kchid_PHARM303" to listOf(
+                tc("PHARM303", "01", "10005/郑老师/副教授", "周二第6-7节{1-16周}", "卓越楼315", 55, 38, 3.0, DEMO_COLLEGE),
+                tc("PHARM303", "02", "10015/胡老师/讲师", "周四第6-7节{1-16周}", "卓越楼318", 55, 36, 3.0, DEMO_COLLEGE)
+            ),
+            "demo_kchid_PHARM310" to listOf(
+                tc("PHARM310", "01", "10006/陈教授/教授", "周三第6-7节{1-16周}", "综合楼B204", 50, 31, 2.5, DEMO_COLLEGE),
+                tc("PHARM310", "02", "10016/邓副教授/副教授", "周五第6-7节{1-16周}", "综合楼B206", 50, 27, 2.5, DEMO_COLLEGE)
+            ),
+            "demo_kchid_PHARM312" to listOf(
+                tc("PHARM312", "01", "10007/周副教授/副教授", "周四第6-7节{1-16周}", "卓越楼208", 50, 34, 2.5, DEMO_COLLEGE),
+                tc("PHARM312", "02", "10017/梁老师/讲师", "周二第8-9节{1-16周}", "卓越楼210", 50, 28, 2.5, DEMO_COLLEGE)
+            ),
+            "demo_kchid_CHEM210" to listOf(
+                // 01 故意满员（0/45），用于演示预览页「已满」状态显示
+                tc("CHEM210", "01", "10008/何教授/教授", "周五第3-4节{1-16周}", "卓越楼412", 45, 45, 2.5, "材料与化学学院（演示）"),
+                tc("CHEM210", "02", "10018/彭副教授/副教授", "周三第8-9节{1-16周}", "卓越楼414", 45, 29, 2.5, "材料与化学学院（演示）")
+            ),
+            "demo_kchid_MATH208" to listOf(
+                tc("MATH208", "01", "10009/赵副教授/副教授", "周一第3-4节{1-16周}", "一教402", 65, 41, 2.5, "理学院（演示）")
+            ),
+            "demo_kchid_GEN301" to listOf(
+                tc("GEN301", "01", "10021/张教授/教授", "周三第11-12节{1-16周}", "卓越楼101", 80, 66, 2.0, "光电信息与计算机工程学院（演示）"),
+                tc("GEN301", "02", "10022/曹老师/讲师", "周一第11-12节{1-16周}", "卓越楼103", 80, 76, 2.0, "光电信息与计算机工程学院（演示）")
+            ),
+            "demo_kchid_GEN302" to listOf(
+                tc("GEN302", "01", "10023/黄老师/副教授", "周二第11-12节{1-16周}", "一教308", 75, 52, 2.0, "马克思主义学院（演示）")
+            ),
+            "demo_kchid_GEN305" to listOf(
+                tc("GEN305", "01", "10024/徐老师/讲师", "周四第11-12节{1-16周}", "综合楼A106", 70, 58, 2.0, "光电信息与计算机工程学院（演示）"),
+                tc("GEN305", "02", "10025/朱老师/讲师", "周五第11-12节{1-16周}", "综合楼A108", 70, 60, 2.0, "光电信息与计算机工程学院（演示）")
+            ),
+            "demo_kchid_GEN308" to listOf(
+                tc("GEN308", "01", "10026/韩老师/副教授", "周五第11-12节{1-16周}", "一教108", 75, 55, 2.0, "外语学院（演示）")
+            ),
+            "demo_kchid_PE204" to listOf(
+                tc("PE204", "01", "10031/杨教练/讲师", "周五第6-7节{1-16周}", "体育馆B区（乒乓球）", 40, 32, 1.0, "体育教学部（演示）"),
+                tc("PE204", "02", "10032/马教练/讲师", "周四第1-2节{1-16周}", "网球场1（网球）", 36, 30, 1.0, "体育教学部（演示）"),
+                tc("PE204", "03", "10033/钱教练/讲师", "周三第6-7节{1-16周}", "体育馆A区（羽毛球）", 40, 35, 1.0, "体育教学部（演示）")
+            )
         )
     }
 
@@ -900,30 +1187,34 @@ object DemoDataFactory {
     }
 
     fun createInitialSandboxPlans(): MutableList<SandboxPlan> {
-        val merged = MergedSchoolCourse.fromLappItems(createDemoSchoolCourses())
-        val picks = listOf("PHARM301", "PHARM302", "POLS202", "GEN301")
-        val catMap = mapOf(
-            "PHARM301" to "cat_core",
-            "PHARM302" to "cat_core",
-            "POLS202" to "cat_gen_pols",
-            "GEN301" to "cat_gen_elec"
+        val selCtx = createDemoSelectionContext()
+        val coursesByTab = createDemoSelectionCoursesByTab()
+        val classesByCourse = createDemoTeachingClassesByCourse()
+        val tabById = selCtx.categories.associateBy { it.id }
+
+        val picks = listOf(
+            Triple("01", "PHARM303", "cat_core"),
+            Triple("10", "GEN301", "cat_gen_elec")
         )
-        val entries = picks.mapIndexedNotNull { idx, code ->
-            val m = merged.firstOrNull { it.kcdm == code } ?: return@mapIndexedNotNull null
-            SandboxEntry.fromMergedSchoolCourse(
-                course = m,
-                categoryNodeId = catMap[code].orEmpty(),
-                inferredCampus = "军工路校区",
+        val entries = picks.mapIndexedNotNull { idx, (tabId, code, nodeId) ->
+            val tab = tabById[tabId] ?: return@mapIndexedNotNull null
+            val course = coursesByTab[tabId]?.firstOrNull { it.courseId == code } ?: return@mapIndexedNotNull null
+            val tc = classesByCourse[course.courseUniqueId]?.firstOrNull() ?: return@mapIndexedNotNull null
+            SandboxEntry.fromSelectionCourse(
+                course = course,
+                section = tc,
+                tab = tab,
                 actionType = EntryActionType.ADD,
-                priority = idx
-            ).copy(source = EntrySource.SCHOOL_SCHEDULE)
+                priority = idx,
+                categoryNodeId = nodeId
+            )
         }.toMutableList()
 
         return mutableListOf(
             SandboxPlan(
                 id = "demo_plan_2026_2",
                 name = "制药工程规划方案（演示）",
-                semesterCode = "2026-2027-2",
+                semesterCode = DEMO_TARGET_SEMESTER_CODE,
                 entries = entries,
                 campusOverride = "军工路校区"
             )

@@ -1326,6 +1326,18 @@ object SandboxRuleEngine {
         val (curXnm, curXqm) = SemesterHelper.getCurrentSemester()
         val currentTermKey = "${curXnm}_${curXqm}"
 
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val progress = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoAcademicProgress()
+            return@withContext Result.success(
+                CachedFullPlanBundle(
+                    progress = progress,
+                    flatCourses = progress.coursesByCategory.values.flatten(),
+                    updatedAt = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp(),
+                    supplementedTerm = currentTermKey
+                )
+            )
+        }
+
         if (!forceRefresh) {
             planManager.getFullAcademicPlan()?.let { cached ->
                 if (cached.flatCourses.isNotEmpty()) {

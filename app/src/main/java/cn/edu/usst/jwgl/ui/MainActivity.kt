@@ -665,6 +665,11 @@ class MainActivity : AppCompatActivity() {
             SandboxRulesManager.init(applicationContext)
             SandboxRulesManager.getRules(applicationContext)
         }.getOrNull()
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cachedSelectionContext?.let {
+                SelectionChannelStateResolver.resolveChannelState(it, rules = rules)
+            } ?: SelectionChannelState.PREVIEW_ONLY
+        }
         val liveCtx = cachedSelectionContext
         if (liveCtx != null) {
             return SelectionChannelStateResolver.resolveChannelState(liveCtx, rules = rules)
@@ -677,6 +682,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveLastMoreSandboxState(state: SelectionChannelState) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         getSharedPreferences("usst_more_sandbox_state", MODE_PRIVATE)
             .edit()
             .putString(moreSandboxStatePrefKey(), state.name)
@@ -700,19 +706,30 @@ class MainActivity : AppCompatActivity() {
         renderMoreSandboxHeroCard(mb, resolveCurrentMoreSandboxState(), cachedSelectionContext)
 
         if (isGuestMode) return
-        val auth = AuthPreferences(applicationContext)
-        val probedSid = auth.getStudentId().trim()
+        val isDemo = cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        val probedSid = if (isDemo) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+        } else {
+            AuthPreferences(applicationContext).getStudentId().trim()
+        }
         if (probedSid.isBlank()) return
         val now = System.currentTimeMillis()
         if (!force && (now - lastSelectionProbeMs) < 30_000L && cachedSelectionContext != null) return
         moreSelectionProbeJob?.cancel()
         moreSelectionProbeJob = lifecycleScope.launch {
             val probed = withContext(Dispatchers.IO) {
-                SandboxRulesManager.init(applicationContext)
+                if (!isDemo) {
+                    SandboxRulesManager.init(applicationContext)
+                }
                 CourseSelectionService.fetchSelectionContext(applicationContext).getOrNull()
             }
             if (isDestroyed || isFinishing) return@launch
-            if (AuthPreferences.currentStudentId(applicationContext).trim() != probedSid) return@launch
+            val currentSid = if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+            } else {
+                AuthPreferences.currentStudentId(applicationContext).trim()
+            }
+            if (currentSid != probedSid) return@launch
             if (probed != null) {
                 onSandboxSelectionContextUpdated(probed)
             }

@@ -12,7 +12,11 @@ import cn.edu.usst.jwgl.data.model.GradeReport
 import cn.edu.usst.jwgl.data.model.LappCourseItem
 import cn.edu.usst.jwgl.data.model.RankingHistoryReport
 import cn.edu.usst.jwgl.data.model.SandboxPlan
+import cn.edu.usst.jwgl.data.model.SelectedCourseItem
+import cn.edu.usst.jwgl.data.model.SelectionContext
+import cn.edu.usst.jwgl.data.model.SelectionCourse
 import cn.edu.usst.jwgl.data.model.StudentProfile
+import cn.edu.usst.jwgl.data.model.TeachingClass
 import cn.edu.usst.jwgl.data.model.TimetableData
 import cn.edu.usst.jwgl.data.model.TronClassActivityItem
 import cn.edu.usst.jwgl.data.model.TronClassBulletin
@@ -57,11 +61,15 @@ object DemoModeManager {
         val chaoXingRollcalls: List<ChaoXingActiveItem> = DemoDataFactory.createChaoXingRollcalls()
         val colleges: List<String> = DemoDataFactory.createDemoColleges()
         val schoolCourses: List<LappCourseItem> = DemoDataFactory.createDemoSchoolCourses()
+        val selectionContext: SelectionContext = DemoDataFactory.createDemoSelectionContext()
+        val selectionCoursesByTab: Map<String, List<SelectionCourse>> = DemoDataFactory.createDemoSelectionCoursesByTab()
+        val teachingClassesByCourse: Map<String, List<TeachingClass>> = DemoDataFactory.createDemoTeachingClassesByCourse()
+        val selectedCourses: List<SelectedCourseItem> = DemoDataFactory.createDemoSelectedCourses()
         val sandboxPlansBySemester: MutableMap<String, MutableList<SandboxPlan>> = mutableMapOf(
-            "2026-2027-2" to DemoDataFactory.createInitialSandboxPlans()
+            DemoDataFactory.DEMO_TARGET_SEMESTER_CODE to DemoDataFactory.createInitialSandboxPlans()
         )
         val activeSandboxPlanIdBySemester: MutableMap<String, String> = mutableMapOf(
-            "2026-2027-2" to "demo_plan_2026_2"
+            DemoDataFactory.DEMO_TARGET_SEMESTER_CODE to "demo_plan_2026_2"
         )
         var dualPlatformEnabled: Boolean = true
         val createdAtMs: Long = System.currentTimeMillis()
@@ -175,10 +183,10 @@ object DemoModeManager {
     fun demoExams(xnm: String = DemoDataFactory.DEMO_CURRENT_YEAR, xqm: String = DemoDataFactory.DEMO_CURRENT_TERM): List<ExamItem> =
         ensureSession().exams.map { it.copy(yearName = xnm, semesterName = xqm) }
     fun demoTimetable(xnm: String = DemoDataFactory.DEMO_CURRENT_YEAR, xqm: String = DemoDataFactory.DEMO_CURRENT_TERM): TimetableData =
-        if (xnm == DemoDataFactory.DEMO_CURRENT_YEAR && xqm == DemoDataFactory.DEMO_CURRENT_TERM) {
-            ensureSession().timetable
-        } else {
-            DemoDataFactory.createTimetableData(xnm, xqm)
+        when {
+            xqm == "12" || xqm == "2" -> DemoDataFactory.createTargetPresetTimetable(xnm, xqm)
+            xnm == DemoDataFactory.DEMO_CURRENT_YEAR && (xqm == DemoDataFactory.DEMO_CURRENT_TERM || xqm == "3") -> ensureSession().timetable
+            else -> DemoDataFactory.createTimetableData(xnm, xqm)
         }
     fun demoTimestamp(): Long = ensureSession().createdAtMs
 
@@ -198,6 +206,12 @@ object DemoModeManager {
 
     fun demoColleges(): List<String> = ensureSession().colleges
     fun demoSchoolCourses(): List<LappCourseItem> = ensureSession().schoolCourses
+    fun demoSelectionContext(): SelectionContext = ensureSession().selectionContext
+    fun demoSelectionCourses(tabId: String): List<SelectionCourse> =
+        ensureSession().selectionCoursesByTab[tabId].orEmpty()
+    fun demoTeachingClasses(courseUniqueId: String): List<TeachingClass> =
+        ensureSession().teachingClassesByCourse[courseUniqueId].orEmpty()
+    fun demoSelectedCourses(): List<SelectedCourseItem> = ensureSession().selectedCourses
     fun demoFreeClassrooms(building: String? = null): List<FreeClassroomInfo> =
         DemoDataFactory.createDemoFreeClassrooms(building)
 
