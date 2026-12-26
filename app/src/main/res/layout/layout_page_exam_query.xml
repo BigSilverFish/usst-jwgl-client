@@ -120,7 +120,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="期末、期中与缓补考日程查询 · 考场与座号"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="自动提醒已关闭"
                         android:textColor="@color/text_secondary"
                         android:textSize="11.5sp" />
                 </LinearLayout>

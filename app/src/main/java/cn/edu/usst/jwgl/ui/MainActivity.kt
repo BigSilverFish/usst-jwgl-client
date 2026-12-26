@@ -1703,12 +1703,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             MainTab.EXAM_QUERY -> {
-                if (supportFragmentManager.findFragmentByTag("ExamQueryFragment") == null) {
+                val existing = supportFragmentManager.findFragmentByTag("ExamQueryFragment") as? cn.edu.usst.jwgl.ui.exam.ExamQueryFragment
+                if (existing == null) {
                     replaceTabFragmentImmediately(
                         R.id.containerExamQuery,
                         cn.edu.usst.jwgl.ui.exam.ExamQueryFragment.newInstance(),
                         "ExamQueryFragment"
                     )
+                } else {
+                    existing.refreshReminderSubtitle()
                 }
             }
             MainTab.GRADE_REPORTS -> {

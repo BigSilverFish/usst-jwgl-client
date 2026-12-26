@@ -202,13 +202,7 @@ class ExamQueryFragment : Fragment() {
         examXqm = curXqm
 
         page.tvExamSemesterBadge.text = formatSemesterName(examXnm, examXqm)
-
-        if (CourseReminderManager.isExamReminderEnabled(context)) {
-            val adv = CourseReminderManager.formatAdvanceMinutes(CourseReminderManager.getExamReminderAdvanceMinutes(context))
-            page.tvExamQuerySubtitle.text = "支持期末、期中与缓补考 · 考前 $adv 自动提醒"
-        } else {
-            page.tvExamQuerySubtitle.text = "期末、期中与缓补考日程查询 · 考场与座号"
-        }
+        refreshReminderSubtitle()
 
         val cached = cacheManager.getExams(examXnm, examXqm).let {
             if (it.isEmpty()) cacheManager.getAllCachedExams() else it
@@ -330,6 +324,29 @@ class ExamQueryFragment : Fragment() {
         val isPad = TabletLayoutHelper.isTabletLandscape(requireContext())
         binding.rvExamQueryList.layoutManager = if (isPad) GridLayoutManager(requireContext(), 2) else LinearLayoutManager(requireContext())
         setupNavigationButton()
+    }
+
+    fun refreshReminderSubtitle() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        b.tvExamQuerySubtitle.text = if (CourseReminderManager.isExamReminderEnabled(ctx)) {
+            val adv = CourseReminderManager.formatAdvanceMinutes(
+                CourseReminderManager.getExamReminderAdvanceMinutes(ctx)
+            ).replace(" ", "")
+            "考前${adv}自动提醒"
+        } else {
+            "自动提醒已关闭"
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshReminderSubtitle()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) refreshReminderSubtitle()
     }
 
     override fun onDestroyView() {

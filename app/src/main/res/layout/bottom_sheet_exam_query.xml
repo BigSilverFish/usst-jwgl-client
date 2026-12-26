@@ -45,7 +45,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="支持期末、期中、补考与缓考 · 考前 30 分钟自动提醒"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="自动提醒已关闭"
                 android:textColor="@color/text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>

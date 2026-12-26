@@ -69,11 +69,13 @@ class ExamQueryBottomSheet : BottomSheetDialogFragment() {
             tvTitle.text = "$semesterTitle 考试日程"
         }
 
-        if (CourseReminderManager.isExamReminderEnabled(requireContext())) {
-            val adv = CourseReminderManager.formatAdvanceMinutes(CourseReminderManager.getExamReminderAdvanceMinutes(requireContext()))
-            tvSubtitle.text = "支持期末、期中、补考与缓考 · 考前 $adv 自动提醒"
+        tvSubtitle.text = if (CourseReminderManager.isExamReminderEnabled(requireContext())) {
+            val adv = CourseReminderManager.formatAdvanceMinutes(
+                CourseReminderManager.getExamReminderAdvanceMinutes(requireContext())
+            ).replace(" ", "")
+            "考前${adv}自动提醒"
         } else {
-            tvSubtitle.text = "支持期末、期中、补考与缓考 · 考前提醒未开启"
+            "自动提醒已关闭"
         }
 
         val cacheManager = DataCacheManager(requireContext())
