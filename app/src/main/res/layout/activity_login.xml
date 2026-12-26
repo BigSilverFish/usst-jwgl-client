@@ -237,6 +237,18 @@
                     app:iconSize="16dp" />
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDemoMode"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="免登录演示模式"
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
+
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

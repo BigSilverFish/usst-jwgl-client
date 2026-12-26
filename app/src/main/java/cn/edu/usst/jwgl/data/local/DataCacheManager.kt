@@ -276,6 +276,12 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getGradesFromMemoryFast(studentId: String? = null): CachedGradesBundle? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return CachedGradesBundle(
+                report = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoGrades(),
+                updateTime = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+            )
+        }
         val prefix = getFastAccountPrefix(studentId)
         val report = memGradeReport[prefix] ?: return null
         return CachedGradesBundle(
@@ -285,6 +291,12 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getAcademicProgressFromMemoryFast(studentId: String? = null): CachedAcademicProgressBundle? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return CachedAcademicProgressBundle(
+                progress = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoAcademicProgress(),
+                updateTime = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+            )
+        }
         val prefix = getFastAccountPrefix(studentId)
         val progress = memAcademicProgress[prefix] ?: return null
         return CachedAcademicProgressBundle(
@@ -295,6 +307,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Profile Cache (Encrypted) ---
     fun saveProfile(profile: StudentProfile, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val targetSid = if (!studentId.isNullOrBlank()) studentId else profile.studentId.ifBlank { AuthPreferences(context).getStudentId() }
         // 防御性保护：若传入档案的关键信息（姓名、学院、专业）均为空，且本地已有有效档案，坚决拒绝覆盖合法缓存
         if (profile.name.isBlank() && profile.college.isBlank() && profile.major.isBlank()) {
@@ -336,6 +349,7 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun clearProfile(studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val keyJson = prefix + KEY_PROFILE_JSON
         val keyTime = prefix + KEY_PROFILE_TIME
@@ -360,6 +374,9 @@ class DataCacheManager(private val context: Context) {
      * 完整加密档案由调用方在后台线程异步水合。
      */
     fun getFastProfileHint(studentId: String? = null): StudentProfile? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile()
+        }
         return try {
             val savedId = prefs.getString(KEY_FAST_HINT_ID, "").orEmpty().trim()
             if (savedId.isBlank()) return null
@@ -385,6 +402,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getProfile(studentId: String? = null): StudentProfile? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile()
+        }
         val prefix = getAccountPrefix(studentId)
         val keyJson = prefix + KEY_PROFILE_JSON
         val keyTime = prefix + KEY_PROFILE_TIME
@@ -434,6 +454,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getProfileUpdateTime(studentId: String? = null): Long {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+        }
         val prefix = getAccountPrefix(studentId)
         val keyTime = prefix + KEY_PROFILE_TIME
         val t = securePrefs.getLong(keyTime, 0L)
@@ -448,6 +471,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Timetable Cache ---
     fun saveTimetable(xnm: String, xqm: String, data: TimetableData, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val baseKey = "${xnm}_${xqm}"
         val keyJson = prefix + PREFIX_TIMETABLE_JSON + baseKey
@@ -460,6 +484,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getTimetable(xnm: String, xqm: String, studentId: String? = null): TimetableData? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimetable(xnm, xqm)
+        }
         val prefix = getAccountPrefix(studentId)
         val baseKey = "${xnm}_${xqm}"
         val keyJson = prefix + PREFIX_TIMETABLE_JSON + baseKey
@@ -474,6 +501,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getTimetableUpdateTime(xnm: String, xqm: String, studentId: String? = null): Long {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+        }
         val prefix = getAccountPrefix(studentId)
         val baseKey = "${xnm}_${xqm}"
         val keyTime = prefix + PREFIX_TIMETABLE_TIME + baseKey
@@ -483,6 +513,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getAllCachedTimetables(studentId: String? = null): List<TimetableData> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return listOf(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimetable())
+        }
         val prefix = getAccountPrefix(studentId)
         val targetPrefix = prefix + PREFIX_TIMETABLE_JSON
         val list = mutableListOf<TimetableData>()
@@ -502,6 +535,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Grades Cache (Fast Keystore AES-GCM File + EncryptedSharedPreferences Backup) ---
     fun saveGrades(report: GradeReport, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val now = System.currentTimeMillis()
         memGradeReport[prefix] = report
@@ -541,6 +575,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getGrades(studentId: String? = null): GradeReport? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoGrades()
+        }
         val prefix = getAccountPrefix(studentId)
         memGradeReport[prefix]?.let { return it }
 
@@ -594,6 +631,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getGradesUpdateTime(studentId: String? = null): Long {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+        }
         val prefix = getAccountPrefix(studentId)
         memGradesUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
         readFastEncryptedBundle(fastCacheFile(FAST_GRADES_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
@@ -613,6 +653,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Academic Progress / Credit Nodes Cache ---
     fun saveAcademicProgress(progress: AcademicProgress, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         memAcademicProgress[prefix] = progress
         memAcademicUpdateTime[prefix] = progress.updatedAt
@@ -636,6 +677,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getAcademicProgress(studentId: String? = null): AcademicProgress? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoAcademicProgress()
+        }
         val prefix = getAccountPrefix(studentId)
         memAcademicProgress[prefix]?.let { return it }
 
@@ -675,6 +719,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getAcademicProgressUpdateTime(studentId: String? = null): Long {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+        }
         val prefix = getAccountPrefix(studentId)
         memAcademicUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
         readFastEncryptedBundle(fastCacheFile(FAST_ACADEMIC_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
@@ -692,6 +739,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Ranking History Cache ---
     fun saveRankingHistory(report: RankingHistoryReport, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val ts = report.fetchedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
         memRankingReport[prefix] = report
@@ -716,6 +764,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getRankingHistory(studentId: String? = null): RankingHistoryReport? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoRankingHistory()
+        }
         val prefix = getAccountPrefix(studentId)
         memRankingReport[prefix]?.let { return it }
 
@@ -750,6 +801,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getRankingHistoryUpdateTime(studentId: String? = null): Long {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+        }
         val prefix = getAccountPrefix(studentId)
         memRankingUpdateTime[prefix]?.takeIf { it > 0L }?.let { return it }
         readFastEncryptedBundle(fastCacheFile(FAST_RANKING_FILE_PREFIX, prefix))?.first?.takeIf { it > 0L }?.let { ts ->
@@ -765,6 +819,7 @@ class DataCacheManager(private val context: Context) {
 
     // --- Exams Cache ---
     fun saveExams(xnm: String, xqm: String, exams: List<ExamItem>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val baseKey = "${xnm}_${xqm}"
         val keyJson = prefix + PREFIX_EXAM_JSON + baseKey
@@ -777,6 +832,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getExams(xnm: String, xqm: String, studentId: String? = null): List<ExamItem> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoExams(xnm, xqm)
+        }
         val prefix = getAccountPrefix(studentId)
         val baseKey = "${xnm}_${xqm}"
         val keyJson = prefix + PREFIX_EXAM_JSON + baseKey
@@ -791,6 +849,7 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun clearExams(studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val editor = prefs.edit()
         for (k in prefs.all.keys) {
@@ -802,6 +861,9 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun getAllCachedExams(studentId: String? = null): List<ExamItem> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoExams()
+        }
         val prefix = getAccountPrefix(studentId)
         val targetPrefix = prefix + PREFIX_EXAM_JSON
         val all = prefs.all
@@ -848,6 +910,7 @@ class DataCacheManager(private val context: Context) {
      * 清理指定账号专属的本地缓存
      */
     fun clearAccountCache(studentId: String) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (studentId.isBlank()) return
         val prefix = "${studentId}_"
         memGradeReport.remove(prefix)
@@ -875,6 +938,7 @@ class DataCacheManager(private val context: Context) {
     }
 
     fun clearAll() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         memGradeReport.clear()
         memGradesUpdateTime.clear()
         memAcademicProgress.clear()

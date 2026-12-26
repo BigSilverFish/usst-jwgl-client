@@ -28,6 +28,7 @@ object RollcallMonitorScheduler {
     }
 
     fun scheduleFromPreferences(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences.getInstance(context)
         if (prefs.isRollcallMonitorEnabled()) {
             checkAndSchedule(context)
@@ -45,6 +46,7 @@ object RollcallMonitorScheduler {
     }
 
     fun checkAndSchedule(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences.getInstance(context)
         if (!prefs.isRollcallMonitorEnabled() || !hasAnyMonitoredPlatformLoggedIn(context, prefs)) {
             cancel(context)
@@ -73,6 +75,7 @@ object RollcallMonitorScheduler {
      * 调度下一次上课唤醒闹钟
      */
     fun scheduleNext(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences.getInstance(context)
         if (!prefs.isRollcallMonitorEnabled() || !hasAnyMonitoredPlatformLoggedIn(context, prefs)) {
             cancel(context)

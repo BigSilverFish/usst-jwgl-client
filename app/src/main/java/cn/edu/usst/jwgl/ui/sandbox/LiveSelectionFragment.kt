@@ -403,6 +403,17 @@ class LiveSelectionFragment : Fragment() {
     }
 
     fun loadLiveSelectionData(forceRefreshContext: Boolean) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            llLoading?.visibility = View.GONE
+            srlCourses?.isRefreshing = false
+            srlCourses?.isEnabled = false
+            tvRoundMeta?.text = "演示模式 · 仅只读提示"
+            showEmptyState(
+                "演示模式下实盘选课仅作只读提示",
+                "请返回「选课规划沙盘」体验课程清单、预选课表与学分缺口；真实选/退/换班请退出演示后登录教务账号。"
+            )
+            return
+        }
         val ctx = context ?: return
         val appCtx = ctx.applicationContext
         val host = parentFragment as? SandboxFragment

@@ -16,7 +16,7 @@ class WidgetFeedSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        if (!WidgetUpdateHelper.hasAnyActiveWidget(appContext)) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive || !WidgetUpdateHelper.hasAnyActiveWidget(appContext)) {
             return Result.success()
         }
         return try {

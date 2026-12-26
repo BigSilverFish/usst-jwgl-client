@@ -112,7 +112,7 @@ class RollcallMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive || intent?.action == ACTION_STOP) {
             stopMonitoringAndSelf()
             return START_NOT_STICKY
         }

@@ -31,6 +31,7 @@ object TronClassDdlScheduler {
      * 根据设置项初始化周期性后台检查和精准闹钟
      */
     fun scheduleFromPreferences(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences(context)
         if (!prefs.isAnyDdlReminderEnabled()) {
             cancel(context)
@@ -44,6 +45,7 @@ object TronClassDdlScheduler {
      * 注册周期性后台 DDL 预警守护（每 1 小时自动静默检查一次，有网络连接时触发）
      */
     fun schedulePeriodicWork(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences(context)
         if (!prefs.isAnyDdlReminderEnabled()) {
             cancel(context)
@@ -69,6 +71,7 @@ object TronClassDdlScheduler {
      * 针对已缓存的待办列表设定精准系统闹钟（截止前24小时与提前1-3小时二级预警）
      */
     fun scheduleExactAlarms(context: Context, todos: List<TronClassTodo>) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefs = TronClassPreferences(context)
         val is24hEnabled = prefs.isDdlReminder24hEnabled()
         val isUrgentEnabled = prefs.isDdlReminderUrgentEnabled()

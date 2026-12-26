@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import cn.edu.usst.jwgl.data.model.MergedSchoolCourse
 
-class AppDatabase private constructor(context: Context, val dbName: String = DATABASE_NAME) {
+class AppDatabase private constructor(context: Context, val dbName: String? = DATABASE_NAME) {
 
     private val dbHelper = DatabaseHelper(context.applicationContext, dbName)
 
@@ -17,6 +17,21 @@ class AppDatabase private constructor(context: Context, val dbName: String = DAT
         private const val DATABASE_VERSION = 4
 
         private val instances = java.util.concurrent.ConcurrentHashMap<String, AppDatabase>()
+
+        @Volatile
+        private var demoInstance: AppDatabase? = null
+
+        private val demoLock = Any()
+
+        fun resetDemoDatabase(context: Context): AppDatabase = synchronized(demoLock) {
+            try { demoInstance?.dbHelper?.close() } catch (_: Exception) {}
+            AppDatabase(context.applicationContext, dbName = null).also { demoInstance = it }
+        }
+
+        fun closeDemoDatabase() = synchronized(demoLock) {
+            try { demoInstance?.dbHelper?.close() } catch (_: Exception) {}
+            demoInstance = null
+        }
 
         fun getDatabaseName(studentId: String? = null): String {
             val targetStudentId = studentId?.trim()?.takeIf { it.isNotEmpty() } ?: ""
@@ -30,6 +45,11 @@ class AppDatabase private constructor(context: Context, val dbName: String = DAT
 
         fun getDatabase(context: Context, studentId: String? = null): AppDatabase {
             val appCtx = context.applicationContext
+            if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                return demoInstance ?: synchronized(demoLock) {
+                    demoInstance ?: AppDatabase(appCtx, dbName = null).also { demoInstance = it }
+                }
+            }
             val targetStudentId = studentId?.trim()?.takeIf { it.isNotEmpty() }
                 ?: try {
                     cn.edu.usst.jwgl.data.local.AuthPreferences.currentStudentId(appCtx)
@@ -65,6 +85,7 @@ class AppDatabase private constructor(context: Context, val dbName: String = DAT
         }
 
         fun closeAll() {
+            closeDemoDatabase()
             instances.values.forEach {
                 try { it.dbHelper.close() } catch (_: Exception) {}
             }
@@ -72,11 +93,13 @@ class AppDatabase private constructor(context: Context, val dbName: String = DAT
         }
     }
 
-    private class DatabaseHelper(context: Context, databaseName: String) :
+    private class DatabaseHelper(context: Context, databaseName: String?) :
         SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION) {
 
         init {
-            setWriteAheadLoggingEnabled(true)
+            if (databaseName != null) {
+                setWriteAheadLoggingEnabled(true)
+            }
         }
 
         override fun onConfigure(db: SQLiteDatabase) {

@@ -27,6 +27,9 @@ object InitialSyncHelper {
         studentId: String? = null,
         onProgress: ((String) -> Unit)? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(1)
+        }
         val authPrefs = AuthPreferences(context)
         val cacheManager = DataCacheManager(context)
         val db = AppDatabase.getDatabase(context)

@@ -394,7 +394,15 @@ class AiQuestionTutorActivity : AppCompatActivity() {
 
         refreshHeaderControls()
         updateSendStopButtonUi(isStreaming = false)
-        startInitialGeneration(forceRefresh = false)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            etFollowUp.isEnabled = false
+            etFollowUp.hint = "演示模式下 AI 助教仅作只读提示，退出演示后登录可解析"
+            btnSendOrStop.isEnabled = false
+            btnSendOrStop.alpha = 0.4f
+            Toast.makeText(this, "演示模式下 AI 助教仅为只读提示，不发起联网解析", Toast.LENGTH_LONG).show()
+        } else {
+            startInitialGeneration(forceRefresh = false)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -408,6 +416,10 @@ class AiQuestionTutorActivity : AppCompatActivity() {
     }
 
     private fun handleSendOrStopClick() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Toast.makeText(this, "演示模式下 AI 助教仅为只读提示", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (activeJob?.isActive == true) {
             cancelActiveGeneration()
             return

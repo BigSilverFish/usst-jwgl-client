@@ -8,6 +8,7 @@ import com.google.gson.Gson
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 /**
  * 畅课（TronClass）统一门面客户端，内部按业务域委托至专职 API 服务
@@ -141,7 +142,9 @@ class TronClassClient(context: Context) {
     // --- Rollcall ---
 
     suspend fun fetchOngoingRollcalls(expectedAccount: String? = null): Result<List<TronClassRollcall>> =
-        rollcallApi.fetchOngoingRollcalls(expectedAccount)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassRollcalls())
+        } else rollcallApi.fetchOngoingRollcalls(expectedAccount)
 
     suspend fun answerQRRollcall(
         rollcallId: Long,
@@ -152,7 +155,9 @@ class TronClassClient(context: Context) {
         allowRejectedRetry: Boolean = true,
         courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerQRRollcall(
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else rollcallApi.answerQRRollcall(
             rollcallId, qrTokenData, customSessionId, customDeviceId, customAccountKey, allowRejectedRetry, courseIdHint
         )
 
@@ -164,7 +169,9 @@ class TronClassClient(context: Context) {
         customAccountKey: String? = null,
         courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerNumberRollcall(rollcallId, numberCode, customSessionId, customDeviceId, customAccountKey, courseIdHint)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else rollcallApi.answerNumberRollcall(rollcallId, numberCode, customSessionId, customDeviceId, customAccountKey, courseIdHint)
 
     suspend fun answerSelfRegistrationRollcall(
         rollcallId: Long,
@@ -173,16 +180,22 @@ class TronClassClient(context: Context) {
         customAccountKey: String? = null,
         courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerSelfRegistrationRollcall(rollcallId, customSessionId, customDeviceId, customAccountKey, courseIdHint)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else rollcallApi.answerSelfRegistrationRollcall(rollcallId, customSessionId, customDeviceId, customAccountKey, courseIdHint)
 
     suspend fun queryRollcallAttendance(
         rollcall: TronClassRollcall,
         expectedAccount: String? = null
     ): Result<TronClassStudentRollcall?> =
-        rollcallApi.queryRollcallAttendance(rollcall, expectedAccount)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(null)
+        } else rollcallApi.queryRollcallAttendance(rollcall, expectedAccount)
 
     suspend fun getRollcallInfoLite(rollcallId: Long): Result<JSONObject> =
-        rollcallApi.getRollcallInfoLite(rollcallId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else rollcallApi.getRollcallInfoLite(rollcallId)
 
     suspend fun answerRadarRollcall(
         rollcallId: Long,
@@ -194,7 +207,9 @@ class TronClassClient(context: Context) {
         customAccountKey: String? = null,
         courseIdHint: Long = 0L
     ): Result<RollcallSubmitResult> =
-        rollcallApi.answerRadarRollcall(
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else rollcallApi.answerRadarRollcall(
             rollcallId, latitude, longitude, accuracy, customSessionId, customDeviceId, customAccountKey, courseIdHint
         )
 
@@ -223,31 +238,49 @@ class TronClassClient(context: Context) {
     // --- Course ---
 
     suspend fun fetchTodos(): Result<List<TronClassTodo>> =
-        courseApi.fetchTodos()
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassTodos())
+        } else courseApi.fetchTodos()
 
     suspend fun fetchMyCourses(): Result<List<TronClassCourse>> =
-        courseApi.fetchMyCourses()
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassCourses())
+        } else courseApi.fetchMyCourses()
 
     suspend fun fetchCourseModules(courseId: Long): Result<List<TronClassModule>> =
-        courseApi.fetchCourseModules(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassModules(courseId))
+        } else courseApi.fetchCourseModules(courseId)
 
     suspend fun fetchCourseActivities(courseId: Long): Result<List<TronClassActivityItem>> =
-        courseApi.fetchCourseActivities(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassActivities(courseId))
+        } else courseApi.fetchCourseActivities(courseId)
 
     suspend fun fetchCourseBulletins(courseId: Long): Result<List<TronClassBulletin>> =
-        courseApi.fetchCourseBulletins(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassBulletins(courseId))
+        } else courseApi.fetchCourseBulletins(courseId)
 
     suspend fun fetchBulletinDetail(bulletinId: Long, courseId: Long = 0L): Result<TronClassBulletin> =
-        courseApi.fetchBulletinDetail(bulletinId, courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val found = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassBulletins(courseId)
+                .firstOrNull { it.id == bulletinId }
+                ?: cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassBulletins(courseId).first()
+            Result.success(found)
+        } else courseApi.fetchBulletinDetail(bulletinId, courseId)
 
     suspend fun fetchCourseMembers(courseId: Long): Result<List<TronClassMember>> =
-        courseApi.fetchCourseMembers(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) Result.success(emptyList())
+        else courseApi.fetchCourseMembers(courseId)
 
     suspend fun fetchActivityReads(courseId: Long): Result<Map<Long, String>> =
-        courseApi.fetchActivityReads(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) Result.success(emptyMap())
+        else courseApi.fetchActivityReads(courseId)
 
     suspend fun logActivityRead(activityId: Long, uploadId: Long = 0L): Result<Boolean> =
-        courseApi.logActivityRead(activityId, uploadId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) Result.success(false)
+        else courseApi.logActivityRead(activityId, uploadId)
 
     suspend fun reportVideoProgress(
         activityId: Long,
@@ -255,7 +288,8 @@ class TronClassClient(context: Context) {
         uploadId: Long = 0L,
         onProgress: ((currentSec: Int, totalSec: Int) -> Unit)? = null
     ): Result<Boolean> =
-        courseApi.reportVideoProgress(activityId, durationSeconds, uploadId, onProgress)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        else courseApi.reportVideoProgress(activityId, durationSeconds, uploadId, onProgress)
 
     // --- Discussion ---
 
@@ -320,30 +354,39 @@ class TronClassClient(context: Context) {
         submissionId: Long? = null,
         allowRetry: Boolean = true
     ): Result<Boolean> =
-        assessmentApi.submitHomework(activityId, comment, uploads, isResubmit, submissionId, allowRetry)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else assessmentApi.submitHomework(activityId, comment, uploads, isResubmit, submissionId, allowRetry)
 
     suspend fun retractHomework(
         activityId: Long,
         submissionId: Long? = null,
         allowRetry: Boolean = true
     ): Result<Boolean> =
-        assessmentApi.retractHomework(activityId, submissionId, allowRetry)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else assessmentApi.retractHomework(activityId, submissionId, allowRetry)
 
     suspend fun fetchCourseExams(courseId: Long): Result<List<TronClassExam>> =
-        assessmentApi.fetchCourseExams(courseId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) Result.success(emptyList())
+        else assessmentApi.fetchCourseExams(courseId)
 
     suspend fun fetchExamDetail(
         examId: Long,
         targetSubmissionId: Long? = null
     ): Result<TronClassExamDetail> =
-        assessmentApi.fetchExamDetail(examId, targetSubmissionId)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else assessmentApi.fetchExamDetail(examId, targetSubmissionId)
 
     suspend fun submitExamAnswers(
         examId: Long,
         answers: Map<String, Any>,
         allowRetry: Boolean = true
     ): Result<Boolean> =
-        assessmentApi.submitExamAnswers(examId, answers, allowRetry)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else assessmentApi.submitExamAnswers(examId, answers, allowRetry)
 
     data class ParsedQrRollcall(
         val rollcallId: Long,

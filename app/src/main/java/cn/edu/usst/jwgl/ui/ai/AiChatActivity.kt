@@ -159,6 +159,10 @@ class AiChatActivity : AppCompatActivity() {
         fun onSuggestionClick(label: String, prompt: String) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                    Toast.makeText(this@AiChatActivity, "演示模式下 AI 助教仅为只读提示", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
                 if (activeJob?.isActive == true) return@runOnUiThread
                 if (!settingsStore.hasUsableLlmConfig()) {
                     Toast.makeText(this@AiChatActivity, "请先配置上理 AI Key", Toast.LENGTH_SHORT).show()
@@ -439,6 +443,20 @@ class AiChatActivity : AppCompatActivity() {
     }
 
     private fun refreshOnboardingAndHeader() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            AiChatUiHelper.updateModelChip(
+                views = modelChip,
+                modelId = "只读演示",
+                channelTag = "演示模式"
+            )
+            cardOnboarding.visibility = View.GONE
+            inputContainer.visibility = View.VISIBLE
+            etPrompt.isEnabled = false
+            etPrompt.hint = "演示模式下 AI 助教仅作只读提示，退出演示后登录可对话"
+            btnSendOrStop.isEnabled = false
+            btnSendOrStop.alpha = 0.4f
+            return
+        }
         AiChatUiHelper.updateModelChip(
             views = modelChip,
             modelId = activeModelName(),

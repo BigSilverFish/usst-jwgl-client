@@ -299,8 +299,13 @@ val ALL_KNOWN_BUILDINGS = listOf(
     fun normalizeKeyword(input: String): String =
         LappScheduleFilter.normalizeKeyword(input)
 
-    fun getFullSchoolScheduleCached(context: Context, xn: String, xq: String): Pair<Long, List<LappCourseItem>>? =
-        LappScheduleCacheStore.getFullSchoolScheduleCached(context, xn, xq)
+    fun getFullSchoolScheduleCached(context: Context, xn: String, xq: String): Pair<Long, List<LappCourseItem>>? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp() to
+                cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSchoolCourses()
+        }
+        return LappScheduleCacheStore.getFullSchoolScheduleCached(context, xn, xq)
+    }
 
     internal fun shouldSelfHealWithPreset(
         localSize: Int?,
@@ -347,6 +352,12 @@ val ALL_KNOWN_BUILDINGS = listOf(
         xq: String,
         forceRefresh: Boolean = false
     ): Result<List<LappCourseItem>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            lastQueryFromCache = true
+            lastQueryFullCacheVerified = true
+            lastQueryCacheTime = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSchoolCourses())
+        }
         val termKey = fullScheduleKey(xn, xq)
         if (!forceRefresh) {
             getFullSchoolScheduleCached(context, xn, xq)?.let { (ts, list) ->
@@ -525,6 +536,22 @@ val ALL_KNOWN_BUILDINGS = listOf(
         // 1. 优先检查是否存在全校课表全量缓存，若存在直接在内存中秒级检索
         lastQueryFullCacheVerified = null
         var cachedFullPair = getFullSchoolScheduleCached(context, xn, xq)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val all = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoSchoolCourses()
+            var seq = all.asSequence()
+            if (week > 0) seq = seq.filter { isCourseActiveInWeek(it, week) }
+            if (xy.isNotEmpty()) seq = seq.filter { matchesCollege(it.xy, xy) }
+            if (zj > 0) seq = seq.filter { it.zj == zj }
+            if (jc != "-1") seq = seq.filter { matchesSection(it, jc, false) }
+            if (kcmc.isNotBlank()) seq = seq.filter { it.kcmc.contains(kcmc.trim(), ignoreCase = true) }
+            if (kcdm.isNotBlank()) seq = seq.filter { it.kcdm.contains(kcdm.trim(), ignoreCase = true) }
+            if (lsmc.isNotBlank()) seq = seq.filter { it.lsmc.contains(lsmc.trim(), ignoreCase = true) }
+            val filtered = seq.toList()
+            lastQueryFromCache = true
+            lastQueryFullCacheVerified = true
+            lastQueryCacheTime = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimestamp()
+            return@withContext Result.success(filtered.size to filtered)
+        }
         val isCompositeSection = jc != "-1" && jc.contains("-")
         if (isCompositeSection || (cachedFullPair != null && (forceRefresh || fullScheduleKey(xn, xq) !in verifiedFullSchedules))) {
             val fullResult = getOrFetchFullSchoolSchedule(context, xn, xq, forceRefresh)
@@ -677,6 +704,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
      * 查询开课学院列表（支持本地缓存）
      */
     suspend fun queryColleges(context: Context, forceRefresh: Boolean = false): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoColleges())
+        }
         val prefs = context.getSharedPreferences(LappScheduleCacheStore.PREF_LAPP_CACHE, Context.MODE_PRIVATE)
         if (!forceRefresh) {
             val cachedJson = prefs.getString("cached_colleges", null)
@@ -776,6 +806,9 @@ val ALL_KNOWN_BUILDINGS = listOf(
         building: String,
         forceRefresh: Boolean = false
     ): Result<List<FreeClassroomInfo>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoFreeClassrooms(building))
+        }
         try {
             val targetWeek = if (week > 0) week else 1
             val occupiedMap = mutableMapOf<String, LappCourseItem>()

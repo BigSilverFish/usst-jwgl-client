@@ -352,7 +352,10 @@ object ProfileSettingsListBuilder {
         appendGroup(out, "system", "系统与关于", systemItems)
 
         if (!state.isTabletLandscape) {
-            out += SettingsRowModel.DangerButtonRow(SettingsItemId.LOGOUT)
+            out += SettingsRowModel.DangerButtonRow(
+                id = SettingsItemId.LOGOUT,
+                label = if (state.isDemoMode) "退出演示模式并登录" else "退出登录并切换账号"
+            )
         }
 
         return out

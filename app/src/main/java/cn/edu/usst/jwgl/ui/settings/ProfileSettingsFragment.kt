@@ -358,7 +358,10 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val studentName = profile?.name?.takeIf { it.isNotBlank() } ?: "学生用户"
         val studentId = profile?.studentId?.takeIf { it.isNotBlank() }
             ?: AuthPreferences(ctx).getStudentId().ifBlank { "--" }
-        val roleBadge = if (profile != null &&
+        val isDemo = cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        val roleBadge = if (isDemo) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_ROLE_BADGE
+        } else if (profile != null &&
             (profile.educationLevel.isNotBlank() || profile.status.isNotBlank())
         ) {
             listOf(profile.educationLevel, profile.status).filter { it.isNotBlank() }.joinToString(" · ")
@@ -397,6 +400,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             englishLevel = profile?.studentCategory?.ifBlank { "常规 / 未标注" }.orEmpty(),
             isArchiveExpanded = isArchiveExpanded,
             isGuestMode = isGuest,
+            isDemoMode = isDemo,
             isTabletLandscape = isTablet,
             isBottomBarMode = isBottomMode,
             darkModeLabel = ThemeManager.getThemeModeName(ThemeManager.getThemeMode(ctx)),
@@ -453,13 +457,17 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         binding.tvTabletAvatar.text = avatarInitial
         binding.tvTabletStudentName.text = studentName
         binding.tvTabletStudentId.text = "学号: $studentId"
-        binding.tvTabletStudentRoleBadge.text = if (profile != null &&
+        val isDemo = cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        binding.tvTabletStudentRoleBadge.text = if (isDemo) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_ROLE_BADGE
+        } else if (profile != null &&
             (profile.educationLevel.isNotBlank() || profile.status.isNotBlank())
         ) {
             listOf(profile.educationLevel, profile.status).filter { it.isNotBlank() }.joinToString(" · ")
         } else {
             "本科生 · 在读"
         }
+        binding.btnTabletLogout.text = if (isDemo) "退出演示模式并登录" else "退出登录并切换账号"
 
         binding.tvTabletCollege.text = profile?.college?.ifBlank { "未知学院" } ?: "--"
         binding.tvTabletMajor.text = profile?.major?.ifBlank { "未知专业" } ?: "--"

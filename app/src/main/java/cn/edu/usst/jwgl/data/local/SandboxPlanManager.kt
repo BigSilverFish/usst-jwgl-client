@@ -234,6 +234,9 @@ class SandboxPlanManager(private val context: Context) {
         "${accountPrefix(studentId)}${PREFIX_ACTIVE}$semesterCode"
 
     fun loadPlans(semesterCode: String, studentId: String? = null): List<SandboxPlan> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.loadDemoSandboxPlans(semesterCode)
+        }
         val json = prefs.getString(plansKey(semesterCode, studentId), null) ?: return emptyList()
         return try {
             val type = object : TypeToken<List<SandboxPlan>>() {}.type
@@ -247,6 +250,10 @@ class SandboxPlanManager(private val context: Context) {
     }
 
     private fun persistPlans(semesterCode: String, plans: List<SandboxPlan>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.saveDemoSandboxPlans(semesterCode, plans)
+            return
+        }
         prefs.edit().putString(plansKey(semesterCode, studentId), gson.toJson(plans)).apply()
     }
 
@@ -263,13 +270,21 @@ class SandboxPlanManager(private val context: Context) {
             setActivePlan(semesterCode, created.id, studentId)
             return created
         }
-        val activeId = prefs.getString(activeKey(semesterCode, studentId), null)
+        val activeId = if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.getDemoActivePlanId(semesterCode)
+        } else {
+            prefs.getString(activeKey(semesterCode, studentId), null)
+        }
         return plans.find { it.id == activeId } ?: plans.first().also {
             setActivePlan(semesterCode, it.id, studentId)
         }
     }
 
     fun setActivePlan(semesterCode: String, planId: String, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.setDemoActivePlanId(semesterCode, planId)
+            return
+        }
         prefs.edit().putString(activeKey(semesterCode, studentId), planId).apply()
     }
 
@@ -346,7 +361,11 @@ class SandboxPlanManager(private val context: Context) {
         if (plans.size <= 1) return plans.firstOrNull()
         plans.removeAll { it.id == planId }
         persistPlans(semesterCode, plans, studentId)
-        val activeId = prefs.getString(activeKey(semesterCode, studentId), null)
+        val activeId = if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.getDemoActivePlanId(semesterCode)
+        } else {
+            prefs.getString(activeKey(semesterCode, studentId), null)
+        }
         val nextActive = if (activeId == planId) plans.firstOrNull() else plans.find { it.id == activeId } ?: plans.firstOrNull()
         if (nextActive != null) {
             setActivePlan(semesterCode, nextActive.id, studentId)
@@ -375,6 +394,7 @@ class SandboxPlanManager(private val context: Context) {
         catalog: AuthoritativeSelectionCatalog,
         studentId: String? = null
     ) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val key = "${accountPrefix(studentId)}${PREFIX_AUTH_CATALOG}$semesterCode"
         prefs.edit().putString(key, gson.toJson(catalog)).apply()
     }
@@ -383,6 +403,7 @@ class SandboxPlanManager(private val context: Context) {
         semesterCode: String,
         studentId: String? = null
     ): AuthoritativeSelectionCatalog? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return null
         val key = "${accountPrefix(studentId)}${PREFIX_AUTH_CATALOG}$semesterCode"
         val json = prefs.getString(key, null) ?: return null
         return try {
@@ -408,6 +429,7 @@ class SandboxPlanManager(private val context: Context) {
     }
 
     fun saveFullAcademicPlan(bundle: CachedFullPlanBundle, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val json = gson.toJson(bundle)
         try {
             ScheduleCacheCrypto.encryptAndWrite(context, planTreeCacheFile(studentId), json)
@@ -418,6 +440,7 @@ class SandboxPlanManager(private val context: Context) {
     }
 
     fun getFullAcademicPlan(studentId: String? = null): CachedFullPlanBundle? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return null
         val file = planTreeCacheFile(studentId)
         val json = try {
             if (file.exists()) ScheduleCacheCrypto.readAndDecrypt(context, file) else null
@@ -446,6 +469,7 @@ class SandboxPlanManager(private val context: Context) {
 
     @Synchronized
     fun savePreviewSnapshot(snapshot: CachedSelectionPreviewSnapshot, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val sanitized = snapshot.sanitizedForStorage()
         val json = gson.toJson(sanitized)
         try {
@@ -457,6 +481,7 @@ class SandboxPlanManager(private val context: Context) {
 
     @Synchronized
     fun getPreviewSnapshot(semesterCode: String, studentId: String? = null): CachedSelectionPreviewSnapshot? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return null
         val file = previewSnapshotFile(semesterCode, studentId)
         val json = try {
             if (file.exists()) ScheduleCacheCrypto.readAndDecrypt(context, file) else null

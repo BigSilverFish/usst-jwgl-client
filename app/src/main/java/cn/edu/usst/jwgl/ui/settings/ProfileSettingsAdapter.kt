@@ -82,7 +82,7 @@ class ProfileSettingsAdapter(
             is SettingsRowModel.SectionHeaderRow -> (holder as SectionHeaderViewHolder).bind(item)
             is SettingsRowModel.ActionRow -> (holder as ActionRowViewHolder).bind(item)
             is SettingsRowModel.SwitchRow -> (holder as SwitchRowViewHolder).bind(item)
-            is SettingsRowModel.DangerButtonRow -> (holder as DangerButtonViewHolder).bind()
+            is SettingsRowModel.DangerButtonRow -> (holder as DangerButtonViewHolder).bind(item)
         }
     }
 
@@ -214,7 +214,8 @@ class ProfileSettingsAdapter(
     inner class DangerButtonViewHolder(
         private val binding: ItemSettingsDangerButtonBinding
     ) : RecyclerView.ViewHolder(binding.root) {
-        fun bind() {
+        fun bind(item: SettingsRowModel.DangerButtonRow) {
+            binding.btnLogout.text = item.label
             binding.btnLogout.setOnClickListener { listener.onLogoutClick() }
         }
     }

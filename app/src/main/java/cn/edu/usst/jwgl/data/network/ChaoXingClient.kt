@@ -25,6 +25,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -761,6 +762,9 @@ class ChaoXingClient(private val context: Context) {
      * 5. 获取当前学期超星在修课程列表 (拉取与清洗)
      */
     suspend fun fetchCourses(studentId: String? = null): Result<List<ChaoXingCourse>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingCourses())
+        }
         val account = studentId ?: AuthPreferences(context).getStudentId()
         val ensureRes = ensureSession(account)
         if (ensureRes.isFailure) {
@@ -856,6 +860,11 @@ class ChaoXingClient(private val context: Context) {
         studentId: String? = null,
         resolveMissingDeadlines: Boolean = false
     ): Result<List<UnifiedTodo>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(
+                cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingUnifiedTodos()
+            )
+        }
         val account = studentId ?: AuthPreferences(context).getStudentId()
         val ensureRes = ensureSession(account)
         if (ensureRes.isFailure) {
@@ -1124,6 +1133,9 @@ class ChaoXingClient(private val context: Context) {
      * 7. 拉取超星课程通知与系统公告 (转换为 UnifiedBulletin)
      */
     suspend fun fetchNotices(studentId: String? = null): Result<List<UnifiedBulletin>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingNotices())
+        }
         val account = studentId ?: AuthPreferences(context).getStudentId()
         val ensureRes = ensureSession(account)
         if (ensureRes.isFailure) {
@@ -1214,7 +1226,11 @@ class ChaoXingClient(private val context: Context) {
         studentId: String? = null,
         maxCourses: Int = 12
     ): Result<List<Pair<ChaoXingCourse, ChaoXingActiveItem>>> =
-        signService.fetchActiveSignsForCourses(courses, studentId, maxCourses)
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val first = courses.firstOrNull()
+            val item = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingRollcalls().firstOrNull()
+            Result.success(if (first != null && item != null) listOf(first to item) else emptyList())
+        } else signService.fetchActiveSignsForCourses(courses, studentId, maxCourses)
 
     suspend fun fetchSignDetail(
         courseId: String,
@@ -1243,7 +1259,9 @@ class ChaoXingClient(private val context: Context) {
         studentId: String? = null,
         allowRejectedRetry: Boolean = false
     ): Result<ChaoXingSignResult> =
-        signService.submitSign(
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Result.failure(IOException(cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_READONLY_NOTICE))
+        } else signService.submitSign(
             courseId, classId, activeId, signType, enc, signCode, objectId,
             latitude, longitude, address, studentId, allowRejectedRetry
         )

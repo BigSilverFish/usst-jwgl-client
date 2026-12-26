@@ -31,6 +31,9 @@ class TronClassDdlWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return Result.success()
+        }
         val prefs = TronClassPreferences(appContext)
         val is24hEnabled = prefs.isDdlReminder24hEnabled()
         val isUrgentEnabled = prefs.isDdlReminderUrgentEnabled()

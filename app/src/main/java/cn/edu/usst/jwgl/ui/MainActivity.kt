@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_FAST_PROFILE_HINT = "extra_fast_profile_hint"
         const val EXTRA_TAB = "extra_tab"
         const val EXTRA_GUEST_MODE = "extra_guest_mode"
+        const val EXTRA_DEMO_MODE = "extra_demo_mode"
         private const val KEY_SAVED_TAB_NAME = "key_saved_tab_name"
         var topBarHeightPx: Int = 0
         var bottomBarHeightPx: Int = 0
@@ -342,6 +343,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 杀进程冷启动后内存态演示标记自动复位，若系统尝试恢复演示页则强制退回登录页
+        val launchedAsDemo = intent.getBooleanExtra(EXTRA_DEMO_MODE, false)
+        if (launchedAsDemo && !cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            val loginIntent = Intent(this, LoginActivity::class.java).apply {
+                putExtra(LoginActivity.EXTRA_FROM_LOGOUT, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            startActivity(loginIntent)
+            finish()
+            return
+        }
+
         cacheManager = DataCacheManager.getInstance(this)
         db = AppDatabase.getDatabase(this)
         RemoteConfigManager.init(this)
@@ -351,15 +364,20 @@ class MainActivity : AppCompatActivity() {
 
         val passedProfile = if (isGuestMode) {
             null
+        } else if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getSerializableExtra(EXTRA_PROFILE, StudentProfile::class.java)
         } else {
             @Suppress("DEPRECATION")
             intent.getSerializableExtra(EXTRA_PROFILE) as? StudentProfile
         }
-        val isFastProfileHint = !isGuestMode && intent.getBooleanExtra(EXTRA_FAST_PROFILE_HINT, false)
+        val isFastProfileHint = !isGuestMode && !cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive &&
+            intent.getBooleanExtra(EXTRA_FAST_PROFILE_HINT, false)
         val initialProfile = if (isGuestMode) {
             null
+        } else if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile()
         } else {
             passedProfile ?: cacheManager.getFastProfileHint()
         }
@@ -368,8 +386,9 @@ class MainActivity : AppCompatActivity() {
         displayProfile(initialProfile)
 
         // 异步水合完整加密学籍档案，并在完整档案为空时触发自愈拉取，避免冷启动主线程阻塞 Keystore IPC
-        val needsAsyncProfileHydration = !isGuestMode && (isFastProfileHint || passedProfile == null)
-        val needsDirectSelfHeal = !isGuestMode && !needsAsyncProfileHydration &&
+        val needsAsyncProfileHydration = !isGuestMode && !cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive &&
+            (isFastProfileHint || passedProfile == null)
+        val needsDirectSelfHeal = !isGuestMode && !cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive && !needsAsyncProfileHydration &&
             (initialProfile == null || (initialProfile.name.isBlank() && initialProfile.college.isBlank()))
         if (needsAsyncProfileHydration || needsDirectSelfHeal) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -447,7 +466,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val authPrefs = AuthPreferences(this)
-        if (!authPrefs.hasInitialSyncCompleted() && authPrefs.getStudentId().isNotEmpty() && !isGuestMode) {
+        if (!cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive &&
+            !authPrefs.hasInitialSyncCompleted() && authPrefs.getStudentId().isNotEmpty() && !isGuestMode
+        ) {
             lifecycleScope.launch {
                 binding.timetableProgressBar.visibility = View.VISIBLE
                 val res = InitialSyncHelper.performInitialSync(this@MainActivity, authPrefs.getStudentId())
@@ -559,17 +580,40 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, cn.edu.usst.jwgl.widget.TodayScheduleWidgetConfigActivity::class.java))
         }
         mb.rowMoreJwglWeb.setOnClickListener {
+            if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                Toast.makeText(this, "演示模式不支持访问校内认证网页", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             JwglWebActivity.start(this, JwglWebActivity.DEFAULT_TARGET_URL, "官方教务系统 (jwgl)")
         }
         mb.rowMoreXgWeb.setOnClickListener {
+            if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                Toast.makeText(this, "演示模式不支持访问校内认证网页", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             JwglWebActivity.start(this, JwglWebActivity.XG_TARGET_URL, "学工一体化 (new2017)")
         }
         mb.rowMoreLiveWeb.setOnClickListener {
+            if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                Toast.makeText(this, "演示模式不支持访问校内认证网页", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             JwglWebActivity.start(this, JwglWebActivity.LIVE_TARGET_URL, "课程直播与点播平台 (live)")
         }
     }
 
     internal fun performLogout() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.exitDemoMode()
+            Toast.makeText(this, "已退出演示模式", Toast.LENGTH_SHORT).show()
+            val intent = Intent(this, LoginActivity::class.java).apply {
+                putExtra(LoginActivity.EXTRA_FROM_LOGOUT, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            startActivity(intent)
+            finish()
+            return
+        }
         AuthPreferences(this).performFullLogout()
         Toast.makeText(this, "已退出登录并清除本地缓存", Toast.LENGTH_SHORT).show()
         val intent = Intent(this, LoginActivity::class.java).apply {
@@ -600,6 +644,10 @@ class MainActivity : AppCompatActivity() {
     private var moreSelectionProbeJob: Job? = null
 
     internal fun openCourseSelectionWeb() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            Toast.makeText(this, "演示模式不支持打开官方选课网页", Toast.LENGTH_SHORT).show()
+            return
+        }
         JwglWebActivity.start(
             this,
             JwglWebActivity.COURSE_SELECTION_TARGET_URL,
@@ -2027,7 +2075,11 @@ class MainActivity : AppCompatActivity() {
                 val studentName = profile.name.trim()
                 val displayName = if (studentName.endsWith("同学")) studentName else "${studentName}同学"
                 binding.layoutDrawer.tvDrawerStudentName.text = displayName
-                binding.layoutDrawer.tvDrawerStudentId.text = "学号: ${profile.studentId.ifBlank { "--" }}"
+                binding.layoutDrawer.tvDrawerStudentId.text = if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                    "学号: ${profile.studentId.ifBlank { "--" }} · 演示模式"
+                } else {
+                    "学号: ${profile.studentId.ifBlank { "--" }}"
+                }
                 val avatarChar = studentName.filter { it.isLetter() }.firstOrNull()?.toString() ?: "理"
                 binding.layoutDrawer.tvDrawerAvatar.text = avatarChar
                 val collegeMajor = listOfNotNull(profile.college.takeIf { it.isNotBlank() }, profile.major.takeIf { it.isNotBlank() }).joinToString(" · ")

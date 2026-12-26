@@ -31,6 +31,7 @@ object WidgetFeedSyncScheduler {
     }
 
     fun scheduleOrUpdate(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         if (!WidgetUpdateHelper.hasAnyActiveWidget(appContext)) {
@@ -58,6 +59,7 @@ object WidgetFeedSyncScheduler {
     }
 
     fun triggerImmediateSync(context: Context) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val appContext = context.applicationContext
         if (!WidgetUpdateHelper.hasAnyActiveWidget(appContext)) return
 

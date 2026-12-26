@@ -257,6 +257,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
     // --- 3. 课程章节目录 (Modules) 缓存 ---
     fun saveCourseModules(courseId: Long, modules: List<TronClassModule>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val key = bucketKey("$PREFIX_MODULES$courseId", studentId)
         val timeKey = bucketKey("$PREFIX_MODULES_TIME$courseId", studentId)
         memModules[key] = modules
@@ -267,6 +268,7 @@ class TronClassDataCacheManager(private val context: Context) {
     }
 
     fun getCachedCourseModules(courseId: Long, studentId: String? = null): List<TronClassModule> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassModules(courseId)
         val key = bucketKey("$PREFIX_MODULES$courseId", studentId)
         memModules[key]?.let { return it }
         val json = prefs.getString(key, null) ?: return emptyList()
@@ -285,6 +287,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
     // --- 3.1 学习进度 / 完成度映射缓存 ---
     fun saveCourseReads(courseId: Long, reads: Map<Long, String>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val key = bucketKey("$PREFIX_READS$courseId", studentId)
         val timeKey = bucketKey("$PREFIX_READS_TIME$courseId", studentId)
         memReads[key] = reads
@@ -415,6 +418,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
     // --- 6. 课程公告缓存 ---
     fun saveCourseBulletins(courseId: Long, bulletins: List<TronClassBulletin>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val key = bucketKey("$PREFIX_BULLETINS$courseId", studentId)
         val timeKey = bucketKey("$PREFIX_BULLETINS_TIME$courseId", studentId)
         memBulletins[key] = bulletins
@@ -425,6 +429,7 @@ class TronClassDataCacheManager(private val context: Context) {
     }
 
     fun getCachedCourseBulletins(courseId: Long, studentId: String? = null): List<TronClassBulletin> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassBulletins(courseId)
         val key = bucketKey("$PREFIX_BULLETINS$courseId", studentId)
         memBulletins[key]?.let { return it }
         val json = prefs.getString(key, null) ?: return emptyList()
@@ -443,6 +448,7 @@ class TronClassDataCacheManager(private val context: Context) {
 
     // --- 6.1 主页多课程聚合公告缓存 ---
     fun saveHomeBulletins(bulletins: List<TronClassBulletin>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val key = bucketKey(KEY_HOME_BULLETINS, studentId)
         val timeKey = bucketKey(KEY_HOME_BULLETINS_TIME, studentId)
         memHomeBulletins[key] = bulletins
@@ -453,6 +459,9 @@ class TronClassDataCacheManager(private val context: Context) {
     }
 
     fun getCachedHomeBulletins(studentId: String? = null): List<TronClassBulletin> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassBulletins(900101L)
+        }
         val key = bucketKey(KEY_HOME_BULLETINS, studentId)
         memHomeBulletins[key]?.let { return it }
         val json = prefs.getString(key, null) ?: return emptyList()

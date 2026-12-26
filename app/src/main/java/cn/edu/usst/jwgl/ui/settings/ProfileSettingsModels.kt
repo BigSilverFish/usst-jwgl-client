@@ -65,6 +65,7 @@ data class ProfileSettingsState(
     val englishLevel: String = "",
     val isArchiveExpanded: Boolean,
     val isGuestMode: Boolean,
+    val isDemoMode: Boolean = false,
     val isTabletLandscape: Boolean,
     val isBottomBarMode: Boolean,
     val darkModeLabel: String,
@@ -155,7 +156,8 @@ sealed class SettingsRowModel {
     }
 
     data class DangerButtonRow(
-        val id: SettingsItemId = SettingsItemId.LOGOUT
+        val id: SettingsItemId = SettingsItemId.LOGOUT,
+        val label: String = "退出登录并切换账号"
     ) : SettingsRowModel() {
         override val stableId: String = "danger_${id.name}"
     }

@@ -576,6 +576,9 @@ object JwglClient {
         fallbackStudentId: String = "",
         context: android.content.Context? = null
     ): StudentProfile = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile()
+        }
         val profileReq = Request.Builder()
             .url(PROFILE_URL)
             .header("User-Agent", USER_AGENT)
@@ -694,6 +697,9 @@ object JwglClient {
     }
 
     suspend fun fetchGrades(context: android.content.Context? = null): Result<cn.edu.usst.jwgl.data.model.GradeReport> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoGrades())
+        }
         try {
             Log.d(TAG, "Fetching grades from $GRADE_URL...")
             val formBody = FormBody.Builder()
@@ -845,6 +851,9 @@ object JwglClient {
      * 对应正方教务系统功能 N105515: xsxyqk_cxXsxyqkIndex.html
      */
     suspend fun fetchAcademicProgress(context: android.content.Context? = null): Result<cn.edu.usst.jwgl.data.model.AcademicProgress> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoAcademicProgress())
+        }
         try {
             if (context != null && !ensureSessionMatchesActiveAccount(context)) {
                 return@withContext Result.failure(IOException("教务会话与当前账号不匹配，请重新登录"))
@@ -891,6 +900,9 @@ object JwglClient {
         studentId: String,
         context: android.content.Context? = null
     ): Result<List<cn.edu.usst.jwgl.data.model.AcademicCourse>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoCategoryCourses(categoryId))
+        }
         try {
             if (categoryId.isBlank()) return@withContext Result.success(emptyList())
             var courses = fetchCategoryCourseList("/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqKcxx.html?gnmkdm=N105515", categoryId, studentId, context)
@@ -961,6 +973,9 @@ object JwglClient {
         xqm: String = "3",
         context: android.content.Context? = null
     ): Result<cn.edu.usst.jwgl.data.model.TimetableData> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTimetable(xnm, xqm))
+        }
         Log.d(TAG, "Fetching timetable for xnm=$xnm, xqm=$xqm. Attempting fast timetable API first...")
         val fastResult = fetchTimetableFast(xnm, xqm, context)
         if (fastResult.isSuccess) {
@@ -1118,6 +1133,9 @@ object JwglClient {
         xqm: String = "",
         context: android.content.Context? = null
     ): Result<List<ExamItem>> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoExams(xnm, xqm))
+        }
         try {
             Log.d(TAG, "Fetching exams for xnm=$xnm, xqm=$xqm from $EXAM_URL...")
             val formBody = FormBody.Builder()
@@ -1219,6 +1237,9 @@ object JwglClient {
         context: android.content.Context? = null,
         retried: Boolean = false
     ): Result<cn.edu.usst.jwgl.data.model.RankingHistoryReport> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.success(cn.edu.usst.jwgl.data.demo.DemoModeManager.demoRankingHistory())
+        }
         try {
             if (context != null) {
                 ensureSessionMatchesActiveAccount(context)
@@ -1396,6 +1417,9 @@ object JwglClient {
         destinationFile: java.io.File,
         studentId: String = ""
     ): Result<java.io.File> = withContext(Dispatchers.IO) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return@withContext Result.failure(IOException("演示模式不支持联网下载官方证明"))
+        }
         try {
             Log.d(TAG, "Requesting grade document download: ${docType.displayName}")
             val effectiveStudentId = studentId.ifEmpty {

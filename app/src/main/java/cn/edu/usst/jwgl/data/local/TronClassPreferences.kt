@@ -274,6 +274,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun isLoggedIn(studentId: String? = null): Boolean {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return true
         getSessionMetaFast(studentId)?.let { return it.isLoggedIn }
         return readAndCacheSessionMeta(studentId).isLoggedIn
     }
@@ -310,6 +311,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun getUserName(studentId: String? = null): String? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile().name
         getSessionMetaFast(studentId)?.let { return it.userName }
         return readAndCacheSessionMeta(studentId).userName
     }
@@ -321,6 +323,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun getUserNo(studentId: String? = null): String? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
         getSessionMetaFast(studentId)?.let { return it.userNo }
         return readAndCacheSessionMeta(studentId).userNo
     }
@@ -388,6 +391,7 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun clearSession(studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         val curId = try { AuthPreferences.currentStudentId(context) } catch (_: Exception) { "" }
         val isCurrentOrEmpty = prefix.isEmpty() || (studentId == null || studentId == curId)
@@ -438,18 +442,22 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun saveCachedTodos(todos: List<TronClassTodo>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         saveLearningCache(KEY_CACHED_TODOS, todos.toList(), studentId)
     }
 
     fun getCachedTodos(studentId: String? = null): List<TronClassTodo> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassTodos()
         return getLearningCache(KEY_CACHED_TODOS, studentId, object : TypeToken<List<TronClassTodo>>() {})
     }
 
     fun saveCachedCourses(courses: List<TronClassCourse>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         saveLearningCache(KEY_CACHED_COURSES, courses.map { it.copy(instructors = it.instructors?.toList().orEmpty()) }, studentId)
     }
 
     fun getCachedCourses(studentId: String? = null): List<TronClassCourse> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoTronClassCourses()
         return getLearningCache(KEY_CACHED_COURSES, studentId, object : TypeToken<List<TronClassCourse>>() {})
     }
 
@@ -655,10 +663,17 @@ class TronClassPreferences(private val context: Context) {
      * 双平台融合模式开关（默认为 false，即纯畅课模式）
      */
     fun isDualPlatformModeEnabled(): Boolean {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.isDualPlatformEnabled()
+        }
         return prefs.getBoolean(KEY_DUAL_PLATFORM_MODE_ENABLED, false)
     }
 
     fun setDualPlatformModeEnabled(enabled: Boolean) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.setDualPlatformEnabled(enabled)
+            return
+        }
         prefs.edit().putBoolean(KEY_DUAL_PLATFORM_MODE_ENABLED, enabled).apply()
     }
 

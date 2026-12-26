@@ -167,6 +167,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun isLoggedIn(studentId: String? = null): Boolean {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return true
         val prefix = getAccountPrefix(studentId)
         val isLogged = securePrefs.getBoolean(prefix + KEY_IS_LOGGED_IN, false)
         val cookies = getCookies(studentId)
@@ -199,6 +200,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun clearSession(studentId: String? = null) = synchronized(sessionLock) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         securePrefs.edit().apply {
             remove(prefix + KEY_COOKIES)
@@ -209,6 +211,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun saveCachedCourses(courses: List<ChaoXingCourse>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
@@ -225,6 +228,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun getCachedCourses(studentId: String? = null): List<ChaoXingCourse> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingCourses()
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
         val key = prefix + KEY_CACHED_COURSES
@@ -298,6 +302,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun saveCachedTodos(todos: List<UnifiedTodo>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
@@ -314,6 +319,9 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun getCachedTodos(studentId: String? = null): List<UnifiedTodo> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingUnifiedTodos()
+        }
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
         val key = prefix + KEY_CACHED_TODOS
@@ -336,6 +344,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun saveCachedNotices(notices: List<UnifiedBulletin>, studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return
         try {
@@ -352,6 +361,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun getCachedNotices(studentId: String? = null): List<UnifiedBulletin> {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingNotices()
         val prefix = getAccountPrefix(studentId)
         if (prefix.isEmpty()) return emptyList()
         val key = prefix + KEY_CACHED_NOTICES
@@ -384,6 +394,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun getUserInfo(studentId: String? = null): ChaoXingUserInfo {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return cn.edu.usst.jwgl.data.demo.DemoModeManager.demoChaoXingUser()
         return ChaoXingUserInfo(
             uid = getUid(studentId) ?: "",
             name = getUserName(studentId),

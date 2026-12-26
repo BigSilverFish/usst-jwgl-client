@@ -175,6 +175,25 @@ class LoginActivity : AppCompatActivity() {
             }
             startActivity(intent)
         }
+
+        binding.btnDemoMode.setOnClickListener {
+            if (!authPrefs.hasAgreedDisclaimer()) {
+                showDisclaimerDialog { enterDemoMode() }
+            } else {
+                enterDemoMode()
+            }
+        }
+    }
+
+    private fun enterDemoMode() {
+        val profile = cn.edu.usst.jwgl.data.demo.DemoModeManager.enterDemoMode(this)
+        val intent = Intent(this@LoginActivity, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_PROFILE, profile)
+            putExtra(MainActivity.EXTRA_DEMO_MODE, true)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+        finish()
     }
 
     private fun performLogin(studentId: String, password: String, isAuto: Boolean = false) {
@@ -213,6 +232,7 @@ class LoginActivity : AppCompatActivity() {
     private fun setLoadingState(isLoading: Boolean, isAuto: Boolean = false) {
         binding.btnLogin.isEnabled = !isLoading
         binding.btnSsoLogin.isEnabled = !isLoading
+        binding.btnDemoMode.isEnabled = !isLoading
         binding.etStudentId.isEnabled = !isLoading
         binding.etPassword.isEnabled = !isLoading
         binding.cbAutoLogin.isEnabled = !isLoading
