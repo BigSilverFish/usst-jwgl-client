@@ -1039,8 +1039,12 @@ class GradesFragment : Fragment() {
     private fun populateCreditNodeMasterList(progress: AcademicProgress) = masterPaneBinder.populateCreditNodeMasterList(progress)
     private fun queryAndShowRanking() {
         if (!isAdded) return
-        val auth = AuthPreferences(requireContext())
-        val studentId = auth.getStudentId()
+        val isDemo = cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        val studentId = if (isDemo) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+        } else {
+            AuthPreferences(requireContext()).getStudentId()
+        }
 
         if (studentId.isEmpty()) {
             Toast.makeText(requireContext(), "未检测到学号，请重新登录", Toast.LENGTH_SHORT).show()
@@ -1049,6 +1053,11 @@ class GradesFragment : Fragment() {
 
         val cached = cacheManager.getRankingHistory(studentId)
         val hasCache = cached != null && cached.snapshots.isNotEmpty()
+
+        if (isDemo && hasCache) {
+            showOrUpdateRankingSheet(cached!!, isRefreshing = false, studentId = studentId)
+            return
+        }
 
         if (hasCache) {
             val sheet = showOrUpdateRankingSheet(cached!!, isRefreshing = true, studentId = studentId)

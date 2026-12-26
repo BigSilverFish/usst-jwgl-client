@@ -279,23 +279,60 @@ object DemoDataFactory {
         )
     }
 
+    /**
+     * 上海理工大学百分制成绩 -> 绩点换算规则（4.5 制分档）
+     */
+    fun usstScoreToGpa(score: Double): Double = when {
+        score >= 95.0 -> 4.5
+        score >= 90.0 -> 4.0
+        score >= 85.0 -> 3.5
+        score >= 80.0 -> 3.0
+        score >= 75.0 -> 2.5
+        score >= 70.0 -> 2.0
+        score >= 61.0 -> 1.5
+        score >= 60.0 -> 1.0
+        else -> 0.0
+    }
+
     fun createGradeReport(): GradeReport {
+        fun grade(
+            code: String, name: String, credit: Double,
+            reg: String, regRatio: String, fin: String, finRatio: String,
+            overall: String, xnm: String, xqm: String, semTitle: String,
+            type: String, nature: String
+        ) = CourseGrade(
+            courseId = code,
+            courseName = name,
+            credit = credit,
+            regularScore = reg,
+            regularRatio = regRatio,
+            finalScore = fin,
+            finalRatio = finRatio,
+            overallScore = overall,
+            gpa = usstScoreToGpa(overall.toDoubleOrNull() ?: 0.0),
+            yearName = xnm,
+            semesterName = xqm,
+            semesterTitle = semTitle,
+            examType = type,
+            ksxz = nature
+        )
+
         val sem1Courses = listOf(
-            CourseGrade("MATH101", "高等数学A(1)", 5.0, "92", "30", "89", "70", "90", 4.0, "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
-            CourseGrade("CHEM101", "无机化学", 4.0, "94", "30", "91", "70", "92", 4.2, "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
-            CourseGrade("ENG101", "大学英语(1)", 3.0, "88", "40", "84", "60", "86", 3.6, "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
-            CourseGrade("CS101", "程序设计基础", 3.0, "90", "40", "88", "60", "89", 3.9, "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
-            CourseGrade("POLS101", "思想道德与法治", 3.0, "91", "50", "87", "50", "89", 3.9, "2025", "1", "2025-2026学年 第1学期", "考查", "正常考试"),
-            CourseGrade("PE101", "体育(1)", 1.0, "92", "100", "92", "0", "92", 4.2, "2025", "1", "2025-2026学年 第1学期", "考查", "正常考试")
+            grade("MATH101", "高等数学A(1)", 5.0, "92", "30", "89", "70", "90", "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
+            grade("CHEM101", "无机化学", 4.0, "96", "30", "95", "70", "95", "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
+            grade("ENG101", "大学英语(1)", 3.0, "88", "40", "84", "60", "86", "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
+            grade("CS101", "程序设计基础", 3.0, "90", "40", "88", "60", "89", "2025", "1", "2025-2026学年 第1学期", "考试", "正常考试"),
+            grade("POLS101", "思想道德与法治", 3.0, "91", "50", "87", "50", "89", "2025", "1", "2025-2026学年 第1学期", "考查", "正常考试"),
+            grade("PE101", "体育(1)", 1.0, "92", "100", "92", "0", "92", "2025", "1", "2025-2026学年 第1学期", "考查", "正常考试")
         )
         val sem2Courses = listOf(
-            CourseGrade("MATH102", "高等数学A(2)", 5.0, "93", "30", "92", "70", "92", 4.2, "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
-            CourseGrade("MATH103", "线性代数", 3.0, "90", "30", "86", "70", "87", 3.7, "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
-            CourseGrade("CHEM102", "分析化学", 3.5, "95", "30", "93", "70", "94", 4.4, "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
-            CourseGrade("ENG102", "大学英语(2)", 3.0, "90", "40", "87", "60", "88", 3.8, "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
-            CourseGrade("HIST101", "中国近现代史纲要", 3.0, "92", "50", "90", "50", "91", 4.1, "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试"),
-            CourseGrade("PHARM102", "制药安全与环保", 2.0, "94", "40", "90", "60", "92", 4.2, "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试"),
-            CourseGrade("PE102", "体育(2)", 1.0, "90", "100", "90", "0", "90", 4.0, "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试")
+            grade("MATH102", "高等数学A(2)", 5.0, "93", "30", "92", "70", "92", "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
+            grade("MATH103", "线性代数", 3.0, "90", "30", "86", "70", "87", "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
+            grade("CHEM102", "分析化学", 3.5, "97", "30", "95", "70", "96", "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
+            grade("ENG102", "大学英语(2)", 3.0, "90", "40", "87", "60", "88", "2025", "2", "2025-2026学年 第2学期", "考试", "正常考试"),
+            grade("HIST101", "中国近现代史纲要", 3.0, "92", "50", "90", "50", "91", "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试"),
+            grade("PHARM102", "制药安全与环保", 2.0, "94", "40", "90", "60", "92", "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试"),
+            grade("PE102", "体育(2)", 1.0, "90", "100", "90", "0", "90", "2025", "2", "2025-2026学年 第2学期", "考查", "正常考试")
         )
 
         val sem1 = buildSemesterSummary("2025-2026学年 第1学期", sem1Courses)
@@ -418,18 +455,18 @@ object DemoDataFactory {
                 majorTotal = 120,
                 classTotal = 30,
                 collegeTotal = 420,
-                weightedGpa = 3.93,
-                weightedGpaText = "3.93",
+                weightedGpa = 3.87,
+                weightedGpaText = "3.87",
                 gpaMajorRank = 18,
                 gpaMajorPct = 15.0,
                 gpaClassRank = 4,
                 gpaCollegeRank = 58,
-                weightedScore = 89.26,
-                weightedScoreText = "89.26",
-                scoreMajorRank = 20,
-                scoreMajorPct = 16.7,
-                scoreClassRank = 5,
-                scoreCollegeRank = 64
+                weightedScore = 90.21,
+                weightedScoreText = "90.21",
+                scoreMajorRank = 19,
+                scoreMajorPct = 15.8,
+                scoreClassRank = 4,
+                scoreCollegeRank = 61
             ),
             RankingSnapshot(
                 id = "demo_rank_2",
@@ -445,18 +482,18 @@ object DemoDataFactory {
                 majorTotal = 120,
                 classTotal = 30,
                 collegeTotal = 420,
-                weightedGpa = 4.00,
-                weightedGpaText = "4.00",
+                weightedGpa = 3.91,
+                weightedGpaText = "3.91",
                 gpaMajorRank = 14,
                 gpaMajorPct = 11.7,
                 gpaClassRank = 3,
                 gpaCollegeRank = 45,
-                weightedScore = 89.97,
-                weightedScoreText = "89.97",
+                weightedScore = 90.68,
+                weightedScoreText = "90.68",
                 scoreMajorRank = 15,
                 scoreMajorPct = 12.5,
                 scoreClassRank = 3,
-                scoreCollegeRank = 49
+                scoreCollegeRank = 48
             ),
             RankingSnapshot(
                 id = "demo_rank_3",
@@ -472,21 +509,22 @@ object DemoDataFactory {
                 majorTotal = 120,
                 classTotal = 30,
                 collegeTotal = 420,
-                weightedGpa = 4.05,
-                weightedGpaText = "4.05",
+                weightedGpa = 3.95,
+                weightedGpaText = "3.95",
                 gpaMajorRank = 11,
                 gpaMajorPct = 9.2,
                 gpaClassRank = 2,
                 gpaCollegeRank = 36,
-                weightedScore = 90.35,
-                weightedScoreText = "90.35",
+                weightedScore = 91.05,
+                weightedScoreText = "91.05",
                 scoreMajorRank = 12,
                 scoreMajorPct = 10.0,
                 scoreClassRank = 2,
-                scoreCollegeRank = 41
+                scoreCollegeRank = 40
             )
         ),
-        source = RankingDataSource.OFFICIAL_API
+        source = RankingDataSource.OFFICIAL_API,
+        fetchedAt = System.currentTimeMillis()
     )
 
     fun createExams(xnm: String = DEMO_CURRENT_YEAR, xqm: String = DEMO_CURRENT_TERM): List<ExamItem> = listOf(

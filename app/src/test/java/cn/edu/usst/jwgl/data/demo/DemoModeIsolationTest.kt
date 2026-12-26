@@ -40,6 +40,12 @@ class DemoModeIsolationTest {
         grades.semesters.flatMap { it.courses }.forEach { course ->
             assertFalse("regularRatio should not include %: ${course.regularRatio}", course.regularRatio.contains("%"))
             assertFalse("finalRatio should not include %: ${course.finalRatio}", course.finalRatio.contains("%"))
+            assertEquals(
+                "Course ${course.courseId} GPA mismatch",
+                DemoDataFactory.usstScoreToGpa(course.overallScore.toDouble()),
+                course.gpa,
+                0.001
+            )
         }
 
         val progress = DemoModeManager.demoAcademicProgress()
@@ -50,6 +56,7 @@ class DemoModeIsolationTest {
         val ranking = DemoModeManager.demoRankingHistory()
         assertTrue(ranking.snapshots.size >= 2)
         assertEquals("制药工程（演示）", ranking.latestSnapshot?.major)
+        assertEquals(grades.cumulativeGpa, ranking.snapshots[1].weightedGpa ?: -1.0, 0.001)
 
         val exams = DemoModeManager.demoExams()
         assertTrue(exams.size >= 4)
@@ -116,5 +123,30 @@ class DemoModeIsolationTest {
         // Re-entering produces fresh initial seed data (no stale mutations)
         DemoModeManager.enterDemoModeForTest()
         assertEquals(1, DemoModeManager.loadDemoSandboxPlans("2026-2027-2").size)
+    }
+
+    @Test
+    fun usstScoreToGpaFollowsOfficialStepScale() {
+        val expected = listOf(
+            59.0 to 0.0,
+            60.0 to 1.0,
+            61.0 to 1.5,
+            69.0 to 1.5,
+            70.0 to 2.0,
+            74.0 to 2.0,
+            75.0 to 2.5,
+            79.0 to 2.5,
+            80.0 to 3.0,
+            84.0 to 3.0,
+            85.0 to 3.5,
+            89.0 to 3.5,
+            90.0 to 4.0,
+            94.0 to 4.0,
+            95.0 to 4.5,
+            100.0 to 4.5
+        )
+        expected.forEach { (score, gpa) ->
+            assertEquals("score=$score", gpa, DemoDataFactory.usstScoreToGpa(score), 0.001)
+        }
     }
 }
