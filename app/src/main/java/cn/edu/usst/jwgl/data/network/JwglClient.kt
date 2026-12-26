@@ -87,6 +87,13 @@ object JwglClient {
         .writeTimeout(40, TimeUnit.SECONDS)
         .build()
 
+    // Short-timeout derived client for course selection to fail fast on gateway congestion (shares pool & cookies)
+    val selectionClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .build()
+
     val noRedirectClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .followRedirects(false)
@@ -160,6 +167,206 @@ object JwglClient {
         if (sessionOwnerStudentId == expectedId && hasValidSession()) return true
         return ensureSession(context)
     }
+
+    suspend fun ensureSelectionSessionMatchesActiveAccount(context: android.content.Context?): Boolean {
+        if (context == null) return true
+        val expectedId = cn.edu.usst.jwgl.data.local.AuthPreferences.currentStudentId(context).trim()
+        if (expectedId.isBlank()) return true
+        if (sessionOwnerStudentId == expectedId && hasJwglSessionCookie()) return true
+        return refreshSelectionSession(context, forceRefresh = false)
+    }
+
+    /**
+     * 选课专用轻量化两段式静默续签（全程走 selectionClient，跳过拉取学生档案）：
+     * - Stage A：保留 ids6 CASTGC，仅清理 jwgl 域 Cookie 后单跳 ENTRY_URL 免密换新 JSESSIONID；
+     * - Stage B：仅当 CASTGC 也失效时再走账密 CAS POST，并在确认掉线(forceRefresh=true)时绕过 5s 复用窗口。
+     */
+    suspend fun refreshSelectionSession(
+        context: android.content.Context,
+        forceRefresh: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
+        val requestedAt = System.currentTimeMillis()
+        sessionMutex.withLock {
+            val auth = cn.edu.usst.jwgl.data.local.AuthPreferences(context)
+            val id = auth.getStudentId().trim()
+            val pwd = auth.getPassword()
+            if (id.isEmpty() || pwd.isEmpty()) return@withLock false
+
+            val elapsed = System.currentTimeMillis() - lastLoginSuccessMs
+            val canReuse = sessionOwnerStudentId == id &&
+                hasJwglSessionCookie() &&
+                if (forceRefresh) {
+                    lastLoginSuccessMs >= requestedAt
+                } else {
+                    lastLoginSuccessMs >= requestedAt || elapsed in 0..5_000L
+                }
+            if (canReuse) {
+                Log.d(TAG, "refreshSelectionSession: reusing fresh jwgl session for $id")
+                return@withLock true
+            }
+
+            if (sessionOwnerStudentId != null && sessionOwnerStudentId != id) {
+                clearSession()
+            }
+
+            val refreshStartMs = System.currentTimeMillis()
+            try {
+                val hasCasTgc = sessionOwnerStudentId == id &&
+                    cookieJar.getAllCookies().any { it.name.contains("CASTGC", ignoreCase = true) }
+                if (hasCasTgc) {
+                    cookieJar.clearForHost("jwgl.usst.edu.cn")
+                } else {
+                    clearSession()
+                }
+
+                val entryReq = Request.Builder()
+                    .url(ENTRY_URL)
+                    .header("User-Agent", USER_AGENT)
+                    .get()
+                    .build()
+                var (entryCode, entryOk, casUrl, casHtml, resolvedBaseUrl) = selectionClient.newCall(entryReq).execute().use { resp ->
+                    SelectionResp(resp.code, resp.isSuccessful, resp.request.url.toString(), resp.body?.string() ?: "", resp.request.url)
+                }
+
+                if (entryCode == 429 || entryCode >= 500) {
+                    val cost = System.currentTimeMillis() - refreshStartMs
+                    cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
+                        context, "SESSION", "轻量续签入口繁忙 HTTP $entryCode costMs=$cost hasCasTgc=$hasCasTgc"
+                    )
+                    Log.w(TAG, "refreshSelectionSession entry busy: HTTP $entryCode")
+                    return@withLock false
+                }
+
+                if (entryOk &&
+                    (casUrl.contains("jwglxt") || casUrl.contains("index_initMenu")) &&
+                    !casUrl.contains("authserver") &&
+                    !casHtml.contains("userNamePasswordLogin")
+                ) {
+                    sessionOwnerStudentId = id
+                    lastLoginSuccessMs = System.currentTimeMillis()
+                    val cost = lastLoginSuccessMs - refreshStartMs
+                    cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
+                        context, "SESSION", "CASTGC 单跳免密续签成功 costMs=$cost forceRefresh=$forceRefresh"
+                    )
+                    Log.d(TAG, "refreshSelectionSession: fast CASTGC single-hop succeeded for $id")
+                    return@withLock true
+                }
+
+                var doc = Jsoup.parse(casHtml)
+                var lt = doc.select("input[name=lt]").`val`()
+                var execution = doc.select("input[name=execution]").`val`()
+
+                if ((lt.isEmpty() || execution.isEmpty()) && hasCasTgc) {
+                    clearSession()
+                    val retry = selectionClient.newCall(entryReq).execute().use { resp ->
+                        SelectionResp(resp.code, resp.isSuccessful, resp.request.url.toString(), resp.body?.string() ?: "", resp.request.url)
+                    }
+                    entryCode = retry.code
+                    entryOk = retry.isSuccessful
+                    casUrl = retry.url
+                    casHtml = retry.body
+                    resolvedBaseUrl = retry.httpUrl
+                    if (entryCode == 429 || entryCode >= 500) {
+                        Log.w(TAG, "refreshSelectionSession clean entry busy: HTTP $entryCode")
+                        return@withLock false
+                    }
+                    if (entryOk &&
+                        (casUrl.contains("jwglxt") || casUrl.contains("index_initMenu")) &&
+                        !casUrl.contains("authserver") &&
+                        !casHtml.contains("userNamePasswordLogin")
+                    ) {
+                        sessionOwnerStudentId = id
+                        lastLoginSuccessMs = System.currentTimeMillis()
+                        return@withLock true
+                    }
+                    doc = Jsoup.parse(casHtml)
+                    lt = doc.select("input[name=lt]").`val`()
+                    execution = doc.select("input[name=execution]").`val`()
+                }
+
+                if (lt.isEmpty() || execution.isEmpty()) {
+                    Log.w(TAG, "refreshSelectionSession: missing CAS tokens at $casUrl")
+                    return@withLock false
+                }
+
+                val form = doc.select("form").first()
+                val formAction = form?.attr("action").orEmpty()
+                val eventId = doc.select("input[name=_eventId]").`val`().ifEmpty { "submit" }
+                val casPostUrl = if (formAction.isNotEmpty()) {
+                    resolvedBaseUrl.resolve(formAction)?.toString() ?: casUrl
+                } else {
+                    casUrl
+                }
+
+                val formBody = FormBody.Builder()
+                    .add("username", id)
+                    .add("password", pwd.trim())
+                    .add("lt", lt)
+                    .add("dllt", "userNamePasswordLogin")
+                    .add("execution", execution)
+                    .add("_eventId", eventId)
+                    .add("rmShown", "1")
+                    .build()
+
+                val loginReq = Request.Builder()
+                    .url(casPostUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Referer", casUrl)
+                    .post(formBody)
+                    .build()
+
+                val (_, loginOk, finalUrl, respBody, _) = selectionClient.newCall(loginReq).execute().use { resp ->
+                    SelectionResp(resp.code, resp.isSuccessful, resp.request.url.toString(), resp.body?.string() ?: "", resp.request.url)
+                }
+
+                val validTarget = loginOk && (
+                    finalUrl.contains("jwglxt") ||
+                        finalUrl.contains("index_initMenu") ||
+                        (finalUrl.contains("jwgl.usst.edu.cn") &&
+                            !finalUrl.contains("authserver") &&
+                            !respBody.contains("userNamePasswordLogin"))
+                    )
+                if (validTarget) {
+                    sessionOwnerStudentId = id
+                    lastLoginSuccessMs = System.currentTimeMillis()
+                    val cost = lastLoginSuccessMs - refreshStartMs
+                    cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
+                        context, "SESSION", "CAS 账密轻量续签成功 costMs=$cost forceRefresh=$forceRefresh"
+                    )
+                    Log.d(TAG, "refreshSelectionSession: lightweight CAS POST succeeded for $id")
+                    return@withLock true
+                }
+
+                val errTip = Jsoup.parse(respBody)
+                    .select("#showErrorTip, .auth_error, #msg, .error-message, #errorMsg")
+                    .text()
+                    .trim()
+                val cost = System.currentTimeMillis() - refreshStartMs
+                cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
+                    context, "SESSION_FAIL", "CAS 轻量续签失败 costMs=$cost tip=${errTip.ifBlank { "停留在认证页" }}"
+                )
+                Log.w(TAG, "refreshSelectionSession failed at $finalUrl tip=$errTip")
+                false
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val cost = System.currentTimeMillis() - refreshStartMs
+                cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
+                    context, "SESSION_FAIL", "轻量续签异常 costMs=$cost err=${e.javaClass.simpleName}: ${e.message}"
+                )
+                Log.e(TAG, "refreshSelectionSession exception", e)
+                false
+            }
+        }
+    }
+
+    private data class SelectionResp(
+        val code: Int,
+        val isSuccessful: Boolean,
+        val url: String,
+        val body: String,
+        val httpUrl: okhttp3.HttpUrl
+    )
 
     suspend fun login(studentId: String, password: String): Result<StudentProfile> = withContext(Dispatchers.IO) {
         try {

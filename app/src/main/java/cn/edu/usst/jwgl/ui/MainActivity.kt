@@ -82,8 +82,13 @@ import android.widget.ArrayAdapter
 import android.widget.Spinner
 import cn.edu.usst.jwgl.data.local.CustomCourseManager
 import cn.edu.usst.jwgl.data.model.LappCourseItem
+import cn.edu.usst.jwgl.data.model.SelectionChannelState
+import cn.edu.usst.jwgl.data.model.SelectionContext
 import cn.edu.usst.jwgl.data.network.LappClient
 import cn.edu.usst.jwgl.data.network.CourseCatalogService
+import cn.edu.usst.jwgl.data.network.CourseSelectionService
+import cn.edu.usst.jwgl.data.remote.SandboxRulesManager
+import cn.edu.usst.jwgl.data.sandbox.SelectionChannelStateResolver
 import com.google.android.material.materialswitch.MaterialSwitch
 import android.widget.FrameLayout
 
@@ -512,6 +517,7 @@ class MainActivity : AppCompatActivity() {
         }
         adaptiveLayoutController.syncMoreFeaturesPageAdaptiveState(mb)
         setupMoreFeaturesPageListeners(mb)
+        renderMoreSandboxHeroCard(mb, resolveCurrentMoreSandboxState(), cachedSelectionContext)
         ensureMoreFeaturesBlur()
         return mb
     }
@@ -536,7 +542,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupMoreFeaturesPageListeners(mb: LayoutPageMoreFeaturesBinding) {
         mb.btnOpenDrawerMoreFeatures.setOnClickListener { openNavDrawer() }
         mb.rowMoreCourseSearch.setOnClickListener { switchTab(MainTab.COURSE_SEARCH) }
-        mb.rowMoreCourseSelection.setOnClickListener { openCourseSelectionWeb() }
+        mb.rowMoreSandbox.setOnClickListener { openSandboxEntryFromMore() }
         mb.rowMoreAiChat.setOnClickListener {
             cn.edu.usst.jwgl.ui.ai.AiChatActivity.start(this)
         }
@@ -589,12 +595,143 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    private fun openCourseSelectionWeb() {
+    private var cachedSelectionContext: SelectionContext? = null
+    private var lastSelectionProbeMs: Long = 0L
+    private var moreSelectionProbeJob: Job? = null
+
+    internal fun openCourseSelectionWeb() {
         JwglWebActivity.start(
             this,
             JwglWebActivity.COURSE_SELECTION_TARGET_URL,
             "官方教务选课"
         )
+    }
+
+    private fun moreSandboxStatePrefKey(): String {
+        val sid = AuthPreferences.currentStudentId(applicationContext).trim()
+        return if (sid.isNotBlank()) "last_channel_state_$sid" else "last_channel_state"
+    }
+
+    private fun resolveCurrentMoreSandboxState(): SelectionChannelState {
+        val rules = runCatching {
+            SandboxRulesManager.init(applicationContext)
+            SandboxRulesManager.getRules(applicationContext)
+        }.getOrNull()
+        val liveCtx = cachedSelectionContext
+        if (liveCtx != null) {
+            return SelectionChannelStateResolver.resolveChannelState(liveCtx, rules = rules)
+        }
+        val savedName = getSharedPreferences("usst_more_sandbox_state", MODE_PRIVATE)
+            .getString(moreSandboxStatePrefKey(), null)
+        return runCatching {
+            if (savedName.isNullOrBlank()) SelectionChannelState.CLOSED else SelectionChannelState.valueOf(savedName)
+        }.getOrDefault(SelectionChannelState.CLOSED)
+    }
+
+    private fun saveLastMoreSandboxState(state: SelectionChannelState) {
+        getSharedPreferences("usst_more_sandbox_state", MODE_PRIVATE)
+            .edit()
+            .putString(moreSandboxStatePrefKey(), state.name)
+            .apply()
+    }
+
+    internal fun onSandboxSelectionContextUpdated(selCtx: SelectionContext?) {
+        cachedSelectionContext = selCtx
+        if (selCtx != null) {
+            lastSelectionProbeMs = System.currentTimeMillis()
+        }
+        val state = resolveCurrentMoreSandboxState()
+        saveLastMoreSandboxState(state)
+        moreFeaturesBinding?.let { mb ->
+            renderMoreSandboxHeroCard(mb, state, selCtx)
+        }
+    }
+
+    private fun probeSelectionChannelForMorePage(force: Boolean = false) {
+        val mb = moreFeaturesBinding ?: return
+        renderMoreSandboxHeroCard(mb, resolveCurrentMoreSandboxState(), cachedSelectionContext)
+
+        if (isGuestMode) return
+        val auth = AuthPreferences(applicationContext)
+        val probedSid = auth.getStudentId().trim()
+        if (probedSid.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastSelectionProbeMs) < 30_000L && cachedSelectionContext != null) return
+        moreSelectionProbeJob?.cancel()
+        moreSelectionProbeJob = lifecycleScope.launch {
+            val probed = withContext(Dispatchers.IO) {
+                SandboxRulesManager.init(applicationContext)
+                CourseSelectionService.fetchSelectionContext(applicationContext).getOrNull()
+            }
+            if (isDestroyed || isFinishing) return@launch
+            if (AuthPreferences.currentStudentId(applicationContext).trim() != probedSid) return@launch
+            if (probed != null) {
+                onSandboxSelectionContextUpdated(probed)
+            }
+        }
+    }
+
+    private fun renderMoreSandboxHeroCard(
+        mb: LayoutPageMoreFeaturesBinding,
+        state: SelectionChannelState,
+        selCtx: SelectionContext?
+    ) {
+        val roundLabel = selCtx?.roundName.orEmpty().ifBlank { "自主选课" }
+        val rangeNote = selCtx?.timeRange.orEmpty().trim()
+        val rules = runCatching { SandboxRulesManager.getRules(applicationContext) }.getOrNull()
+        val dropNote = rules?.dropOnlyDailyWindow?.note?.takeIf { it.isNotBlank() }
+            ?: "只退不选时段 · 可退课或沙盘预校验"
+
+        val (bgRes, strokeRes, title, subtitle, badge) = when (state) {
+            SelectionChannelState.CLOSED -> HeroCardVisual(
+                bgColorRes = R.color.hero_card_bg,
+                strokeColorRes = R.color.hero_card_divider,
+                title = "选课与规划",
+                subtitle = "课程预选规划与手动实时选课",
+                badge = "未选课"
+            )
+            SelectionChannelState.PREVIEW_ONLY -> HeroCardVisual(
+                bgColorRes = R.color.hero_sandbox_blue_bg,
+                strokeColorRes = R.color.hero_sandbox_blue_stroke,
+                title = "选课预览 · 沙盘规划",
+                subtitle = if (rangeNote.isNotEmpty()) "$roundLabel 预览中 · $rangeNote" else "$roundLabel 预览开放 · 可提前规划",
+                badge = "预览中"
+            )
+            SelectionChannelState.DROP_ONLY -> HeroCardVisual(
+                bgColorRes = R.color.hero_sandbox_blue_bg,
+                strokeColorRes = R.color.hero_sandbox_blue_stroke,
+                title = "选课沙盘 · 只退不选",
+                subtitle = "$roundLabel · $dropNote",
+                badge = "只退不选"
+            )
+            SelectionChannelState.OPEN_SELECTABLE -> HeroCardVisual(
+                bgColorRes = R.color.hero_sandbox_green_bg,
+                strokeColorRes = R.color.hero_sandbox_green_stroke,
+                title = "实时选课 · 通道已开放",
+                subtitle = if (rangeNote.isNotEmpty()) "$roundLabel 开放中 · $rangeNote" else "$roundLabel 开放中 · 点击进入手动选课",
+                badge = "可选课"
+            )
+        }
+
+        mb.rowMoreSandbox.setCardBackgroundColor(ContextCompat.getColor(this, bgRes))
+        mb.rowMoreSandbox.strokeColor = ContextCompat.getColor(this, strokeRes)
+        mb.tvMoreSandboxTitle.text = title
+        mb.tvMoreSandboxSubtitle.text = subtitle
+        mb.tvMoreSandboxBadge.text = badge
+    }
+
+    private data class HeroCardVisual(
+        val bgColorRes: Int,
+        val strokeColorRes: Int,
+        val title: String,
+        val subtitle: String,
+        val badge: String
+    )
+
+    private fun openSandboxEntryFromMore() {
+        switchTab(MainTab.SANDBOX)
+        val sf = supportFragmentManager.findFragmentByTag("SandboxFragment") as? cn.edu.usst.jwgl.ui.sandbox.SandboxFragment
+        sf?.openLiveSelectionMode(cachedSelectionContext)
     }
 
     private fun scheduleStaggeredWarmup() {
@@ -1312,6 +1449,7 @@ class MainActivity : AppCompatActivity() {
         TRONCLASS,
         MORE_FEATURES,
         COURSE_SEARCH,
+        SANDBOX,
         FREE_CLASSROOM,
         EXAM_QUERY,
         GRADE_REPORTS,
@@ -1332,6 +1470,7 @@ class MainActivity : AppCompatActivity() {
         MainTab.PROFILE -> binding.containerProfile
         MainTab.MORE_FEATURES -> moreFeaturesBinding?.layoutMoreFeatures
         MainTab.COURSE_SEARCH -> binding.containerCourseSearch
+        MainTab.SANDBOX -> binding.containerSandbox
         MainTab.FREE_CLASSROOM -> binding.containerFreeClassroom
         MainTab.EXAM_QUERY -> binding.containerExamQuery
         MainTab.GRADE_REPORTS -> binding.containerGradeReports
@@ -1340,6 +1479,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun isMoreSubPage(tab: MainTab): Boolean = when (tab) {
         MainTab.COURSE_SEARCH,
+        MainTab.SANDBOX,
         MainTab.FREE_CLASSROOM,
         MainTab.EXAM_QUERY,
         MainTab.GRADE_REPORTS -> true
@@ -1394,6 +1534,7 @@ class MainActivity : AppCompatActivity() {
             MainTab.PROFILE -> binding.containerProfile
             MainTab.MORE_FEATURES -> ensureMoreFeaturesPageInflated().layoutMoreFeatures
             MainTab.COURSE_SEARCH -> binding.containerCourseSearch
+            MainTab.SANDBOX -> binding.containerSandbox
             MainTab.FREE_CLASSROOM -> binding.containerFreeClassroom
             MainTab.EXAM_QUERY -> binding.containerExamQuery
             MainTab.GRADE_REPORTS -> binding.containerGradeReports
@@ -1406,6 +1547,7 @@ class MainActivity : AppCompatActivity() {
             binding.containerProfile,
             moreFeaturesBinding?.layoutMoreFeatures,
             binding.containerCourseSearch,
+            binding.containerSandbox,
             binding.containerFreeClassroom,
             binding.containerExamQuery,
             binding.containerGradeReports,
@@ -1463,6 +1605,7 @@ class MainActivity : AppCompatActivity() {
                     val h = moreFeaturesBinding?.llMoreFeaturesHeaderContainer?.height ?: 0
                     if (h > 0) updateMoreFeaturesHeaderSpacing(h)
                 }
+                probeSelectionChannelForMorePage()
             }
             MainTab.COURSE_SEARCH -> {
                 if (supportFragmentManager.findFragmentByTag("SchoolCourseSearchFragment") == null) {
@@ -1471,6 +1614,18 @@ class MainActivity : AppCompatActivity() {
                         cn.edu.usst.jwgl.ui.school.SchoolCourseSearchFragment.newInstance(),
                         "SchoolCourseSearchFragment"
                     )
+                }
+            }
+            MainTab.SANDBOX -> {
+                val sf = supportFragmentManager.findFragmentByTag("SandboxFragment") as? cn.edu.usst.jwgl.ui.sandbox.SandboxFragment
+                if (sf == null) {
+                    replaceTabFragmentImmediately(
+                        R.id.containerSandbox,
+                        cn.edu.usst.jwgl.ui.sandbox.SandboxFragment.newInstance(),
+                        "SandboxFragment"
+                    )
+                } else {
+                    sf.onTabSelected()
                 }
             }
             MainTab.FREE_CLASSROOM -> {
@@ -1971,10 +2126,13 @@ class MainActivity : AppCompatActivity() {
                     closeNavDrawer()
                 } else if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.handleBackPressed() == true) {
                     // Handled by TronClassFragment child fragment manager
+                } else if (currentTab == MainTab.SANDBOX && (supportFragmentManager.findFragmentByTag("SandboxFragment") as? cn.edu.usst.jwgl.ui.sandbox.SandboxFragment)?.handleBackPressed() == true) {
+                    // Handled by SandboxFragment closing detail view
                 } else if (currentTab == MainTab.GRADE_REPORTS && (isPhoneBottomBarMode() || gradeReportsReturnTab == MainTab.GRADES)) {
                     navigateBackFromGradeReports()
                 } else if (isPhoneBottomBarMode() && (
                         currentTab == MainTab.COURSE_SEARCH ||
+                        currentTab == MainTab.SANDBOX ||
                         currentTab == MainTab.FREE_CLASSROOM ||
                         currentTab == MainTab.EXAM_QUERY ||
                         (isGradesFoldedIntoMoreActive() && currentTab == MainTab.GRADES)
@@ -2040,9 +2198,9 @@ class MainActivity : AppCompatActivity() {
             switchTab(MainTab.COURSE_SEARCH)
         }
 
-        binding.layoutDrawer.drawerItemCourseSelection.setOnClickListener {
+        binding.layoutDrawer.drawerItemSandbox.setOnClickListener {
             closeNavDrawer()
-            openCourseSelectionWeb()
+            openSandboxEntryFromMore()
         }
 
         binding.layoutDrawer.drawerItemAiChat.setOnClickListener {

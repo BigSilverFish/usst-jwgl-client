@@ -292,6 +292,14 @@ object ProfileSettingsListBuilder {
                 valueText = if (state.rollcallDiagnosticLogCount > 0) "${state.rollcallDiagnosticLogCount} 条" else "暂无",
                 iconRes = R.drawable.ic_rollcall_history,
                 iconTone = IconTone.PURPLE
+            ),
+            SettingsRowModel.ActionRow(
+                id = SettingsItemId.SELECTION_DIAGNOSTIC_LOG,
+                title = "选课诊断日志",
+                subtitle = "查看、一键复制或导出实时选课、退选与换班脱敏日志",
+                valueText = if (state.selectionDiagnosticLogCount > 0) "${state.selectionDiagnosticLogCount} 条" else "暂无",
+                iconRes = R.drawable.ic_rollcall_history,
+                iconTone = IconTone.BLUE
             )
         )
         appendGroup(out, "reliability", "提醒保障与诊断", reliabilityItems)

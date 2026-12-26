@@ -1,4 +1,12 @@
 import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
@@ -22,8 +30,8 @@ android {
         applicationId = "bsf.usst.jwgl"
         minSdk = 24
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.4.3"
+        versionCode = 20
+        versionName = "1.4.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -73,6 +81,35 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+abstract class SyncSandboxRulesAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun syncAsset() {
+        val outDir = outputDir.get().asFile
+        outDir.mkdirs()
+        sourceFile.get().asFile.copyTo(outDir.resolve("sandbox_rules.json"), overwrite = true)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}SandboxRulesAsset"
+        val taskProvider = tasks.register<SyncSandboxRulesAssetTask>(taskName) {
+            sourceFile.set(rootProject.layout.projectDirectory.file("sandbox_rules.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            SyncSandboxRulesAssetTask::outputDir
+        )
     }
 }
 

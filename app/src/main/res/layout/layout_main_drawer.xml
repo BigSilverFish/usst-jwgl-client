@@ -306,9 +306,9 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Feature: 教务选课 -->
+            <!-- Feature: 选课与规划 -->
             <LinearLayout
-                android:id="@+id/drawerItemCourseSelection"
+                android:id="@+id/drawerItemSandbox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="?attr/selectableItemBackground"
@@ -320,7 +320,7 @@
                 android:paddingVertical="10dp">
 
                 <ImageView
-                    android:id="@+id/ivDrawerCourseSelection"
+                    android:id="@+id/ivDrawerSandbox"
                     android:layout_width="22dp"
                     android:layout_height="22dp"
                     android:src="@drawable/ic_layers"
@@ -334,20 +334,20 @@
                     android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/tvDrawerCourseSelectionTitle"
+                        android:id="@+id/tvDrawerSandboxTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="教务选课"
+                        android:text="选课与规划"
                         android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/tvDrawerCourseSelectionSub"
+                        android:id="@+id/tvDrawerSandboxSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
-                        android:text="直达官方自主选课页面"
+                        android:text="课程预选规划与手动实时选课"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>

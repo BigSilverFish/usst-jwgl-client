@@ -12,7 +12,11 @@ data class AppConfig(
     @SerializedName("adjustments")
     val adjustments: List<ScheduleAdjustment> = emptyList(),
     @SerializedName("announcement")
-    val announcement: AnnouncementInfo? = null
+    val announcement: AnnouncementInfo? = null,
+    @SerializedName("sandbox_rules")
+    val sandboxRules: SandboxRulesConfig? = null,
+    @SerializedName("selection_windows")
+    val selectionWindows: List<SelectionWindowConfig>? = emptyList()
 )
 
 data class SemesterConfigItem(
@@ -136,4 +140,165 @@ data class AnnouncementInfo(
     val content: String = "",
     @SerializedName("show_dialog")
     val showDialog: Boolean = false
+)
+
+data class SandboxRulesConfig(
+    @SerializedName("schema_version")
+    val schemaVersion: Int? = null,
+    @SerializedName("target_semester")
+    val targetSemester: TargetSemesterRuleConfig? = null,
+    @SerializedName("credit_limit")
+    val creditLimit: CreditLimitConfig? = null,
+    @SerializedName("campus_choices")
+    val campusChoices: List<String>? = null,
+    @SerializedName("category_rules")
+    val categoryRules: CategoryRulesConfig? = null,
+    @SerializedName("public_term_overrides")
+    val publicTermOverrides: PublicTermOverridesConfig? = null,
+    @SerializedName("english_tracks")
+    val englishTracks: EnglishTracksConfig? = null,
+    @SerializedName("drop_only_daily_window")
+    val dropOnlyDailyWindow: DropOnlyDailyWindowConfig? = null,
+    @SerializedName("selection_windows")
+    val selectionWindows: List<SelectionWindowConfig>? = null
+) {
+    companion object {
+        fun empty(): SandboxRulesConfig = SandboxRulesConfig()
+    }
+}
+
+data class DropOnlyDailyWindowConfig(
+    @SerializedName("enabled")
+    val enabled: Boolean? = null,
+    @SerializedName("start_time")
+    val startTime: String? = null,
+    @SerializedName("end_time")
+    val endTime: String? = null,
+    @SerializedName("note")
+    val note: String? = null
+)
+
+data class TargetSemesterRuleConfig(
+    @SerializedName("current_semester_max_week")
+    val currentSemesterMaxWeek: Int? = null,
+    @SerializedName("allow_manual_switch")
+    val allowManualSwitch: Boolean? = null
+)
+
+data class CreditLimitConfig(
+    @SerializedName("default_max_credits")
+    val defaultMaxCredits: Double? = null,
+    @SerializedName("special_major_rules")
+    val specialMajorRules: List<SpecialMajorCreditRule>? = null
+)
+
+data class SpecialMajorCreditRule(
+    @SerializedName("major_codes")
+    val majorCodes: List<String>? = null,
+    @SerializedName("major_names")
+    val majorNames: List<String>? = null,
+    @SerializedName("max_credits")
+    val maxCredits: Double? = null,
+    @SerializedName("note")
+    val note: String? = null
+)
+
+data class GeneralSubModulePreset(
+    @SerializedName("label")
+    val label: String = "",
+    @SerializedName("filter")
+    val filter: String? = null
+)
+
+data class MergedGeneralModuleAlias(
+    @SerializedName("target_leaf_keyword")
+    val targetLeafKeyword: String = "",
+    @SerializedName("parent_keywords")
+    val parentKeywords: List<String> = emptyList(),
+    @SerializedName("source_modules")
+    val sourceModules: List<String> = emptyList(),
+    @SerializedName("min_grade")
+    val minGrade: Int = 0
+)
+
+data class SpecialInProgressCourseMapping(
+    @SerializedName("course_codes")
+    val courseCodes: List<String> = emptyList(),
+    @SerializedName("name_keywords")
+    val nameKeywords: List<String> = emptyList(),
+    @SerializedName("target_affiliation")
+    val targetAffiliation: String = "",
+    @SerializedName("default_credits")
+    val defaultCredits: Double = 0.0
+)
+
+data class CategoryRulesConfig(
+    @SerializedName("retake_class_keywords")
+    val retakeClassKeywords: List<String>? = null,
+    @SerializedName("retake_course_name_keywords")
+    val retakeCourseNameKeywords: List<String>? = null,
+    @SerializedName("pe_visible_max_study_term")
+    val peVisibleMaxStudyTerm: Int? = null,
+    @SerializedName("pe_code_prefixes")
+    val peCodePrefixes: List<String>? = null,
+    @SerializedName("pe_college_keywords")
+    val peCollegeKeywords: List<String>? = null,
+    @SerializedName("pe_name_keywords")
+    val peNameKeywords: List<String>? = null,
+    @SerializedName("general_code_prefixes")
+    val generalCodePrefixes: List<String>? = null,
+    @SerializedName("general_college_keywords")
+    val generalCollegeKeywords: List<String>? = null,
+    @SerializedName("general_name_keywords")
+    val generalNameKeywords: List<String>? = null,
+    @SerializedName("major_plan_keywords")
+    val majorPlanKeywords: List<String>? = null,
+    @SerializedName("general_plan_keywords")
+    val generalPlanKeywords: List<String>? = null,
+    @SerializedName("general_submodule_presets")
+    val generalSubmodulePresets: List<GeneralSubModulePreset>? = null,
+    @SerializedName("non_selectable_keywords")
+    val nonSelectableKeywords: List<String>? = null,
+    @SerializedName("general_submodule_short_labels")
+    val generalSubmoduleShortLabels: Map<String, String>? = null,
+    @SerializedName("merged_general_module_aliases")
+    val mergedGeneralModuleAliases: List<MergedGeneralModuleAlias>? = null,
+    @SerializedName("special_in_progress_course_mappings")
+    val specialInProgressCourseMappings: List<SpecialInProgressCourseMapping>? = null
+)
+
+data class PublicTermOverridesConfig(
+    @SerializedName("override_plan_term")
+    val overridePlanTerm: Boolean? = null,
+    @SerializedName("rules")
+    val rules: List<PublicTermRule>? = null
+)
+
+data class PublicTermRule(
+    @SerializedName("courses")
+    val courses: List<String> = emptyList(),
+    @SerializedName("min_study_term")
+    val minStudyTerm: Int = 1,
+    @SerializedName("note")
+    val note: String = ""
+)
+
+data class EnglishTracksConfig(
+    @SerializedName("override_plan_term")
+    val overridePlanTerm: Boolean? = null,
+    @SerializedName("by_category")
+    val byCategory: Map<String, Map<String, List<String>>>? = null
+)
+
+data class SelectionWindowConfig(
+    @SerializedName("semester_id")
+    val semesterId: String = "",
+    @SerializedName("round_name")
+    val roundName: String = "",
+    @SerializedName("start_time")
+    val startTime: String = "",
+    @SerializedName("end_time")
+    val endTime: String = "",
+    @SerializedName("grade_start_times")
+    val gradeStartTimes: Map<String, String> = emptyMap()
 )

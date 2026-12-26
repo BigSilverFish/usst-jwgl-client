@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.3">
-    <img src="https://img.shields.io/badge/Release-v1.4.3-blue.svg" alt="Release v1.4.3" />
+  <a href="https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.4">
+    <img src="https://img.shields.io/badge/Release-v1.4.4-blue.svg" alt="Release v1.4.4" />
   </a>
   <a href="https://developer.android.com">
     <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-green.svg" alt="Android 7.0+" />
@@ -70,6 +70,7 @@
 - **成绩与学分节点**：支持分学期与总览 GPA 统计（自动去重重修/补考）、学分节点层级树（含「在修·课表」双段进度与平板横屏双栏滚动）、替代课程标记、直连教务排名统计面板（GPA / 均分双口径、专业/班级/学院三级排名及历年趋势折线图）与成绩报表导出；支持将成绩入口折叠收纳至「更多功能」精简底栏。
 - **多形态桌面微件（AppWidget）**：提供「今日课表」「2×2 下一节课倒计时」「学习动态（近 7 天待办与通知）」与「全能校园（课表/待办/通知多合一）」多种桌面微件，支持微件内 Tab 切换、日期翻页、一键直达签到与外观自定义预览。
 - **官方系统直通**：原生直连 CAS 认证并提供官方 SSO 网页容灾通道；内置教务系统、官方自主选课、学工一体化与课程直录播免重登直通入口。
+- **选课沙盘与手动实时选课**：支持在「更多功能」进入课程预选规划（课程清单、模拟预选课表冲突检测、学分缺口分析）及通道开放后的原生手动单门选课、退选与安全换班（含换班失败自动回滚保护与脱敏诊断日志）；同时保留一键跳转官方选课网页入口。
 
 ---
 
@@ -107,8 +108,8 @@
 
 ## 📥 下载与安装
 
-- **GitHub Releases**：[v1.4.3 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.3)
-- **APK 直链**：[app-release.apk (v1.4.3)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.3/app-release.apk)
+- **GitHub Releases**：[v1.4.4 Release](https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.4)
+- **APK 直链**：[app-release.apk (v1.4.4)](https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.4/app-release.apk)
 - **系统要求**：Android 7.0 (API 24) 及以上，`arm64-v8a` 设备。
 
 > **升级提示**：建议直接覆盖安装最新安装包以获得稳定体验。

@@ -426,6 +426,7 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             isPowerfulReminderEnabled = CourseReminderManager.isPowerfulReminderEnabled(ctx),
             missingDiagnosticCount = diagnosticSnapshot.missingItems().size,
             rollcallDiagnosticLogCount = cn.edu.usst.jwgl.util.RollcallDiagnosticLogger.entryCount(ctx),
+            selectionDiagnosticLogCount = cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.entryCount(ctx),
             isAiConfigured = aiConfigured,
             aiModelLabel = if (!aiConfigured) {
                 "未配置"
@@ -551,6 +552,11 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             SettingsItemId.NOTIFICATION_DIAGNOSTIC -> act.showNotificationSettingsDialog()
             SettingsItemId.ROLLCALL_DIAGNOSTIC_LOG -> {
                 cn.edu.usst.jwgl.ui.common.RollcallDiagnosticLogDialog.show(act) {
+                    refreshSettingsState()
+                }
+            }
+            SettingsItemId.SELECTION_DIAGNOSTIC_LOG -> {
+                cn.edu.usst.jwgl.ui.common.SelectionDiagnosticLogDialog.show(act) {
                     refreshSettingsState()
                 }
             }

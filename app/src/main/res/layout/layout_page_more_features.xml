@@ -41,9 +41,9 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <!-- Hero Bento Card: 官方教务选课直通入口 -->
+        <!-- Hero Bento Card: 选课规划 / 手动实时选课动态入口 -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/rowMoreCourseSelection"
+            android:id="@+id/rowMoreSandbox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:clickable="true"
@@ -85,30 +85,30 @@
                     android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/tvMoreCourseSelectionTitle"
+                        android:id="@+id/tvMoreSandboxTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="教务选课"
+                        android:text="选课与规划"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/tvMoreCourseSelectionSubtitle"
+                        android:id="@+id/tvMoreSandboxSubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="直达官方自主选课页面"
+                        android:text="课程预选规划与手动实时选课"
                         android:textColor="#E0FFFFFF"
                         android:textSize="12.5sp" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvMoreCourseSelectionBadge"
+                    android:id="@+id/tvMoreSandboxBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -116,7 +116,7 @@
                     android:backgroundTint="#26FFFFFF"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
-                    android:text="官方直通"
+                    android:text="未选课"
                     android:textColor="#FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />

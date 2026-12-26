@@ -389,6 +389,14 @@
             android:background="@color/background"
             android:visibility="gone" />
 
+        <!-- 10. Course Selection Sandbox Container -->
+        <FrameLayout
+            android:id="@+id/containerSandbox"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/background"
+            android:visibility="gone" />
+
     </FrameLayout>
     </LinearLayout>
 

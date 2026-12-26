@@ -1,4 +1,4 @@
-﻿package cn.edu.usst.jwgl.ui
+package cn.edu.usst.jwgl.ui
 
 import android.content.res.Configuration
 import android.view.View
@@ -69,6 +69,8 @@ internal class MainAdaptiveLayoutController(
         }
         (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)
             ?.applyBottomPadding(bottomBarHeightPx)
+        (activity.supportFragmentManager.findFragmentByTag("SandboxFragment") as? cn.edu.usst.jwgl.ui.sandbox.SandboxFragment)
+            ?.applyBottomBarInsetPadding()
 
 
 
@@ -510,10 +512,10 @@ internal class MainAdaptiveLayoutController(
             tab == MainTab.COURSE_SEARCH
         )
         setNavActive(
-            binding.layoutDrawer.drawerItemCourseSelection,
-            binding.layoutDrawer.ivDrawerCourseSelection,
-            binding.layoutDrawer.tvDrawerCourseSelectionTitle,
-            false
+            binding.layoutDrawer.drawerItemSandbox,
+            binding.layoutDrawer.ivDrawerSandbox,
+            binding.layoutDrawer.tvDrawerSandboxTitle,
+            tab == MainTab.SANDBOX
         )
         setNavActive(
             binding.layoutDrawer.drawerItemFreeClassroom,
