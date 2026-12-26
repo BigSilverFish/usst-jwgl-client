@@ -195,7 +195,7 @@
                 android:layout_weight="1"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="🚀 原生播放器 (PPT合流/PiP)"
+                android:text="原生播放器 (PPT合流/PiP)"
                 android:textColor="@color/live_media_on_primary"
                 android:textSize="12sp"
                 app:backgroundTint="@color/live_media_primary" />
@@ -208,7 +208,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingHorizontal="12dp"
-                android:text="🌐 全局浮窗"
+                android:text="全局浮窗"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
                 app:strokeColor="@color/live_media_divider" />
@@ -269,7 +269,7 @@
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="10dp"
-                android:text="✨ 润色"
+                android:text="润色"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
                 app:strokeColor="@color/live_media_divider" />

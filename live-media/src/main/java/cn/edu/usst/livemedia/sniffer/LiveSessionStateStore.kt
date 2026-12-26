@@ -8,6 +8,7 @@ import cn.edu.usst.livemedia.model.PlatformCaptionItem
 import cn.edu.usst.livemedia.model.PlaybackClock
 import cn.edu.usst.livemedia.model.cameraNameForViewNum
 import cn.edu.usst.livemedia.model.inferCameraLabel
+import cn.edu.usst.livemedia.model.isGenericCameraLabel
 import cn.edu.usst.livemedia.model.isLikelySilentView
 import cn.edu.usst.livemedia.model.isPlaybackRoute
 import cn.edu.usst.livemedia.model.normalizeMediaKey
@@ -136,7 +137,8 @@ class LiveSessionStateStore {
                 val betterName = when {
                     betterViewNum > 0 && cameraNameForViewNum(betterViewNum) != null ->
                         cameraNameForViewNum(betterViewNum)!! + " (${kind.name})"
-                    source == "api" || existing.source == "webRequest" || existing.source == "performance" -> label
+                    !isGenericCameraLabel(label) && (isGenericCameraLabel(existing.viewName) || source == "api") ->
+                        label
                     else -> existing.viewName
                 }
                 val betterUrl = if (cleanUrl.length >= existing.fullUrl.length) cleanUrl else existing.fullUrl

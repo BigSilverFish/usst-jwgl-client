@@ -273,8 +273,8 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
                 val res = ctrl.testAsrConnection(built)
                 binding.btnTestAsr.isEnabled = true
                 binding.tvSettingsStatus.text = res.fold(
-                    onSuccess = { "✔ $it" },
-                    onFailure = { "✘ ${it.message ?: "连接失败"}" }
+                    onSuccess = { it },
+                    onFailure = { it.message ?: "连接失败" }
                 )
             }
         }
@@ -314,7 +314,7 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
         binding.btnSaveLlm.setOnClickListener {
             val built = buildLlmSettingsFromForm() ?: return@setOnClickListener
             ctrl.saveLlmSettings(built)
-            binding.tvLlmStatus.text = "✔ 已保存：${built.model}"
+            binding.tvLlmStatus.text = "已保存：${built.model}"
             Toast.makeText(requireContext(), "LLM 配置已保存", Toast.LENGTH_SHORT).show()
         }
 
@@ -327,8 +327,8 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
                 val res = ctrl.testLlmConnection(built)
                 binding.btnTestLlm.isEnabled = true
                 binding.tvLlmStatus.text = res.fold(
-                    onSuccess = { "✔ $it" },
-                    onFailure = { "✘ ${it.message ?: "LLM 连接失败"}" }
+                    onSuccess = { it },
+                    onFailure = { it.message ?: "LLM 连接失败" }
                 )
             }
         }
@@ -446,7 +446,7 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
                             if (st.mode == SubtitleJobMode.OFFLINE_GENERATING || st.mode == SubtitleJobMode.LLM_POLISHING) View.VISIBLE else View.GONE
                         st.progressPercent?.let { binding.progressSubJob.progress = it }
                         binding.btnPolishSub.text =
-                            if (st.mode == SubtitleJobMode.LLM_POLISHING) "停止润色" else "✨ 润色"
+                            if (st.mode == SubtitleJobMode.LLM_POLISHING) "停止润色" else "润色"
                     }
                 }
 
@@ -472,7 +472,7 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
 
                 launch {
                     LivePlaybackSessionHub.globalOverlayRunning.collect { running ->
-                        binding.btnToggleGlobalOverlay.text = if (running) "🌐 关闭浮窗" else "🌐 全局浮窗"
+                        binding.btnToggleGlobalOverlay.text = if (running) "关闭浮窗" else "全局浮窗"
                     }
                 }
             }

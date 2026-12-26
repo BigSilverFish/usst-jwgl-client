@@ -242,7 +242,7 @@ object TranscriptPolisher {
             onProgress(
                 OfflineAlignedTranscriber.ProgressUpdate(
                     pct,
-                    "✨ AI 润色校对第 ${b + 1}/$totalBatches 批 ($pct%)..."
+                    "AI 润色校对第 ${b + 1}/$totalBatches 批 ($pct%)..."
                 )
             )
 

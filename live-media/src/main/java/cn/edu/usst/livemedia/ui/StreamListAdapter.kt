@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import cn.edu.usst.livemedia.databinding.LiveMediaItemStreamBinding
 import cn.edu.usst.livemedia.model.MediaKind
 import cn.edu.usst.livemedia.model.MediaStream
+import cn.edu.usst.livemedia.model.cameraDescriptionForStream
 
 class StreamListAdapter(
     private val onPrimaryExportClick: (MediaStream) -> Unit,
@@ -28,11 +29,7 @@ class StreamListAdapter(
         fun bind(item: MediaStream) {
             binding.tvStreamTitle.text = item.viewName
             binding.tvStreamTag.text = item.kind.name
-            binding.tvStreamHint.text = if (item.likelySilent) {
-                "提示：PPT/采集卡机位通常无音频，做字幕或抽音频建议选教师视角"
-            } else {
-                "来源: ${item.source} · ${item.fullUrl.substringBefore('?')}"
-            }
+            binding.tvStreamHint.text = cameraDescriptionForStream(item)
 
             when (item.kind) {
                 MediaKind.FLV -> {

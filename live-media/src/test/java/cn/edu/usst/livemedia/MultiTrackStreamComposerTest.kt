@@ -3,10 +3,13 @@ package cn.edu.usst.livemedia
 import cn.edu.usst.livemedia.model.MediaKind
 import cn.edu.usst.livemedia.model.MediaStream
 import cn.edu.usst.livemedia.model.TranscriptCue
+import cn.edu.usst.livemedia.model.cameraDescriptionForStream
+import cn.edu.usst.livemedia.model.inferCameraLabel
 import cn.edu.usst.livemedia.model.isPlaybackRoute
 import cn.edu.usst.livemedia.player.MultiTrackStreamComposer
 import cn.edu.usst.livemedia.player.PlayableTrackOption
 import cn.edu.usst.livemedia.sniffer.LiveSessionStateStore
+import cn.edu.usst.livemedia.sniffer.LiveSnifferBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,5 +115,123 @@ class MultiTrackStreamComposerTest {
         // Switching to a different video clears previous video's streams
         store.onRouteChanged("https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/play-video?teclId=200")
         assertEquals(0, store.snapshot.value.streams.size)
+    }
+
+    @Test
+    fun inferCameraLabelAndMergeUpgradeIvsStreamsWithoutDowngrading() {
+        val store = LiveSessionStateStore()
+        val teacherUrl = "https://livevod.usst.edu.cn/ivs/123/56108/record.mp4"
+        val pptUrl = "https://livevod.usst.edu.cn/ivs/123/56109/record.mp4"
+
+        // Early sniff yields generic channel ID labels
+        assertEquals("机位 56108 (MP4)", inferCameraLabel(teacherUrl, null, MediaKind.MP4, 0))
+        store.addOrMergeStream(teacherUrl, viewNum = 0, explicitLabel = null, kindHint = MediaKind.MP4, source = "webRequest")
+        store.addOrMergeStream(pptUrl, viewNum = 0, explicitLabel = null, kindHint = MediaKind.MP4, source = "webRequest")
+        assertEquals("机位 56108 (MP4)", store.snapshot.value.streams.first { it.fullUrl == teacherUrl }.viewName)
+
+        // API view info upgrades labels to semantic camera roles
+        store.addOrMergeStream(teacherUrl, viewNum = 1, explicitLabel = "教师1", kindHint = MediaKind.MP4, source = "api")
+        store.addOrMergeStream(pptUrl, viewNum = 5, explicitLabel = "PPT", kindHint = MediaKind.MP4, source = "api")
+
+        val teacher = store.snapshot.value.streams.first { it.fullUrl == teacherUrl }
+        val ppt = store.snapshot.value.streams.first { it.fullUrl == pptUrl }
+        assertEquals("教师全景 (MP4)", teacher.viewName)
+        assertEquals("PPT大屏 (MP4)", ppt.viewName)
+        assertFalse(teacher.likelySilent)
+        assertTrue(ppt.likelySilent)
+
+        // Subsequent generic sniff event must NOT downgrade semantic labels
+        store.addOrMergeStream(teacherUrl, viewNum = 0, explicitLabel = "机位 56108 (MP4)", kindHint = MediaKind.MP4, source = "performance")
+        store.addOrMergeStream(pptUrl, viewNum = 0, explicitLabel = "机位 56109 (MP4)", kindHint = MediaKind.MP4, source = "webRequest")
+        assertEquals("教师全景 (MP4)", store.snapshot.value.streams.first { it.fullUrl == teacherUrl }.viewName)
+        assertEquals("PPT大屏 (MP4)", store.snapshot.value.streams.first { it.fullUrl == pptUrl }.viewName)
+
+        // Merged option label contains no sparkle emoji
+        val options = MultiTrackStreamComposer.buildPlayableOptions(store.snapshot.value.streams)
+        val merged = options.first() as PlayableTrackOption.Merged
+        assertFalse(merged.label.contains("✨"))
+        assertEquals("PPT画面 + 教师声音 (合流)", merged.label)
+    }
+
+    @Test
+    fun cameraDescriptionForStreamIncludesRoleAndIvsChannelId() {
+        val teacher = MediaStream(
+            id = "t",
+            viewNum = 1,
+            viewName = "教师全景 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/ivs/123/56108/a.mp4",
+            kind = MediaKind.MP4
+        )
+        val ppt = MediaStream(
+            id = "p",
+            viewNum = 5,
+            viewName = "PPT大屏 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/ivs/123/56109/a.mp4",
+            kind = MediaKind.MP4
+        )
+        val board = MediaStream(
+            id = "b",
+            viewNum = 6,
+            viewName = "电子白板/黑板 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/ivs/123/56110/a.mp4",
+            kind = MediaKind.MP4
+        )
+        val student = MediaStream(
+            id = "s",
+            viewNum = 3,
+            viewName = "学生全景 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/ivs/123/56111/a.mp4",
+            kind = MediaKind.MP4
+        )
+
+        val tDesc = cameraDescriptionForStream(teacher)
+        val pDesc = cameraDescriptionForStream(ppt)
+        val bDesc = cameraDescriptionForStream(board)
+        val sDesc = cameraDescriptionForStream(student)
+
+        assertTrue(tDesc.contains("教师全景") && tDesc.contains("黑板") && tDesc.contains("#56108"))
+        assertTrue(pDesc.contains("PPT") && pDesc.contains("无音频") && pDesc.contains("#56109"))
+        assertTrue(bDesc.contains("黑板") && bDesc.contains("无音频") && bDesc.contains("#56110"))
+        assertTrue(sDesc.contains("学生全景") && sDesc.contains("#56111"))
+    }
+
+    @Test
+    fun snifferBridgeProcessesVodApiCameraViews() {
+        val store = LiveSessionStateStore()
+        val bridge = LiveSnifferBridge(store)
+        val json = """
+            {
+              "type": "API_CAMERA_VIEWS",
+              "payload": {
+                "teclId": "3903",
+                "views": [
+                  {
+                    "viewNum": 1,
+                    "viewName": "教师全景 (MP4)",
+                    "fullUrl": "https://livevod.usst.edu.cn/ivs/99/56108/1.mp4",
+                    "kind": "mp4"
+                  },
+                  {
+                    "viewNum": 5,
+                    "viewName": "PPT大屏 (MP4)",
+                    "fullUrl": "https://livevod.usst.edu.cn/ivs/99/56109/1.mp4",
+                    "kind": "mp4"
+                  },
+                  {
+                    "viewNum": 6,
+                    "viewName": "电子白板/黑板 (MP4)",
+                    "fullUrl": "https://livevod.usst.edu.cn/ivs/99/56110/1.mp4",
+                    "kind": "mp4"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        bridge.onEvent(json)
+        val streams = store.snapshot.value.streams
+        assertEquals(3, streams.size)
+        assertEquals("教师全景 (MP4)", streams.first { it.viewNum == 1 }.viewName)
+        assertEquals("PPT大屏 (MP4)", streams.first { it.viewNum == 5 }.viewName)
+        assertEquals("电子白板/黑板 (MP4)", streams.first { it.viewNum == 6 }.viewName)
     }
 }

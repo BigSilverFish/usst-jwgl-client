@@ -10,10 +10,35 @@
     2: '教师特写',
     3: '学生全景',
     4: '学生特写',
-    5: 'PPT大屏采集卡',
-    6: '电子白板',
-    7: '合成通道',
+    5: 'PPT大屏',
+    6: '电子白板/黑板',
+    7: '合成画面',
   };
+
+  var CAMERA_LABEL_ALIASES = {
+    '教师1': '教师全景',
+    '教师2': '教师特写',
+    '学生1': '学生全景',
+    '学生2': '学生特写',
+    'PPT': 'PPT大屏',
+    'PPT大屏采集卡': 'PPT大屏',
+    '大屏采集卡': 'PPT大屏',
+    '课件': 'PPT大屏',
+    '电脑屏幕': 'PPT大屏',
+    '电子白板': '电子白板/黑板',
+    '合成通道': '合成画面',
+  };
+
+  function resolveCameraLabel(viewNum, explicitName) {
+    var n = Number(viewNum || 0);
+    if (n > 0 && CAMERA_NAMES[n]) return CAMERA_NAMES[n];
+    var clean = String(explicitName || '').replace(/\s*\((?:MP4|FLV|HLS|M3U8|AUDIO|VTT|SRT|MEDIA|UNKNOWN)\)\s*$/i, '').trim();
+    if (!clean) return '';
+    if (Object.prototype.hasOwnProperty.call(CAMERA_LABEL_ALIASES, clean)) {
+      return CAMERA_LABEL_ALIASES[clean];
+    }
+    return clean;
+  }
 
   var state = {
     chaseEnabled: true,
@@ -294,13 +319,23 @@
     };
   }
 
-  function inferStreamLabel(url, explicitLabel, kind) {
-    var cleanLabel = String(explicitLabel || '').trim();
-    if (cleanLabel) return cleanLabel;
-    var u = String(url || '');
+  function inferStreamLabel(url, explicitLabel, kind, viewNum) {
     var kindLabel = String(kind || 'media').toUpperCase();
+    var num = Number(viewNum || 0);
+    if (num > 0 && CAMERA_NAMES[num]) {
+      return CAMERA_NAMES[num] + ' (' + kindLabel + ')';
+    }
+    var cleanLabel = resolveCameraLabel(0, explicitLabel);
+    if (cleanLabel) {
+      return /\([^)]+\)\s*$/.test(cleanLabel) ? cleanLabel : (cleanLabel + ' (' + kindLabel + ')');
+    }
+    var u = String(url || '');
     var ipcMatch = u.match(/CloudIPC-\d+-\d+-(\d+)/i);
     if (ipcMatch && ipcMatch[1]) {
+      var subNum = Number(ipcMatch[1]);
+      if (subNum > 0 && CAMERA_NAMES[subNum]) {
+        return CAMERA_NAMES[subNum] + ' (' + kindLabel + ')';
+      }
       return '机位 ' + ipcMatch[1] + ' (' + kindLabel + ')';
     }
     var ivsMatch = u.match(/\/ivs\/\d+\/(\d+)/i);
@@ -325,6 +360,40 @@
     emit('STREAM_FOUND', streamObj);
   }
 
+  function emitVodViewList(vodList, teclId) {
+    if (!Array.isArray(vodList) || vodList.length === 0) return;
+    var views = [];
+    for (var i = 0; i < vodList.length; i++) {
+      var item = vodList[i];
+      if (!item || typeof item !== 'object') continue;
+      var fullUrl = buildFullUrl(
+        item.url || item.playUrl || item.videoUrl || item.chanNameMainPlayUrl,
+        item.token || item.mainTokenStr
+      );
+      if (!fullUrl) continue;
+      var viewNum = Number(item.viewNum || item.deviViewNum || 0);
+      var kind = classifyUrl(fullUrl, '');
+      if (kind === 'mp4') state.detectedVod = true;
+      var label = resolveCameraLabel(
+        viewNum,
+        item.viewName || item.deviViewName || item.chanName || item.name
+      );
+      var streamItem = {
+        id: 'api-vod-' + viewNum + '-' + fullUrl.slice(0, 48),
+        viewNum: viewNum,
+        viewName: inferStreamLabel(fullUrl, label, kind, viewNum),
+        fullUrl: fullUrl,
+        kind: kind === 'unknown' ? 'mp4' : kind,
+        source: 'api',
+      };
+      views.push(streamItem);
+      emitStream(streamItem);
+    }
+    if (views.length > 0) {
+      emit('API_CAMERA_VIEWS', { teclId: teclId || null, views: views });
+    }
+  }
+
   function inspectJsonObject(url, json) {
     if (!json || typeof json !== 'object') return;
     var lowerUrl = String(url || '').toLowerCase();
@@ -339,13 +408,15 @@
         if (!item) continue;
         var fullUrl = buildFullUrl(item.chanNameMainPlayUrl || item.playUrl, item.mainTokenStr);
         if (!fullUrl) continue;
-        var viewNum = Number(item.deviViewNum || 0);
+        var viewNum = Number(item.deviViewNum || item.viewNum || 0);
+        var kind = classifyUrl(fullUrl, '');
+        var liveLabel = resolveCameraLabel(viewNum, item.viewName || item.deviViewName);
         var streamItem = {
           id: 'api-' + viewNum + '-' + fullUrl.slice(0, 48),
           viewNum: viewNum,
-          viewName: CAMERA_NAMES[viewNum] || ('机位 ' + viewNum),
+          viewName: inferStreamLabel(fullUrl, liveLabel, kind, viewNum),
           fullUrl: fullUrl,
-          kind: classifyUrl(fullUrl, ''),
+          kind: kind,
           deviceStatus: item.deviceStatus,
           source: 'api',
         };
@@ -357,8 +428,14 @@
       }
     }
 
+    if (json.data && Array.isArray(json.data.courseVodViewList)) {
+      emitVodViewList(json.data.courseVodViewList, json.data.teclId);
+    } else if (Array.isArray(json.courseVodViewList)) {
+      emitVodViewList(json.courseVodViewList, json.teclId);
+    }
+
     // Deep scan VOD / subtitle hints
-    scanJsonObject(json, url, 0, new Set());
+    scanJsonObject(json, url, 0, new Set(), { viewNum: 0, label: '' });
   }
 
   function inspectTextForMediaAndApi(url, contentType, text) {
@@ -395,9 +472,10 @@
     return [];
   }
 
-  function scanJsonObject(node, apiUrl, depth, visited) {
+  function scanJsonObject(node, apiUrl, depth, visited, inheritedCtx) {
     if (!node || typeof node !== 'object' || depth > 14 || visited.has(node)) return;
     visited.add(node);
+    var ctx = inheritedCtx || { viewNum: 0, label: '' };
 
     if (Array.isArray(node)) {
       if (
@@ -414,9 +492,13 @@
         });
       }
       for (var i = 0; i < node.length; i++) {
-        scanJsonObject(node[i], apiUrl, depth + 1, visited);
+        scanJsonObject(node[i], apiUrl, depth + 1, visited, ctx);
       }
       return;
+    }
+
+    if (Array.isArray(node.courseVodViewList)) {
+      emitVodViewList(node.courseVodViewList, node.teclId);
     }
 
     var metaPatch = {};
@@ -429,17 +511,27 @@
       emit('META_UPDATE', metaPatch);
     }
 
-    var label =
+    var nodeViewNum =
+      Number(node.deviViewNum || node.viewNum || node.cdViewNum || node.cmraType || node.videoViewNum || 0) ||
+      ctx.viewNum ||
+      0;
+
+    var rawLabel =
       node.viewName ||
       node.deviViewName ||
+      node.cmraTypeName ||
       node.chanName ||
+      node.cdName ||
       node.cameraName ||
       node.screenName ||
       node.videoTypeName ||
       node.ivsName ||
       node.channelName ||
       node.viewLabel ||
-      (node.deviViewNum ? (CAMERA_NAMES[node.deviViewNum] || ('机位 ' + node.deviViewNum)) : '');
+      '';
+
+    var label = resolveCameraLabel(nodeViewNum, rawLabel) || ctx.label || '';
+    var nextCtx = { viewNum: nodeViewNum, label: label };
 
     var keys = Object.keys(node);
     for (var j = 0; j < keys.length; j++) {
@@ -452,7 +544,7 @@
         ) {
           try {
             var nested = JSON.parse(trimmed);
-            scanJsonObject(nested, apiUrl, depth + 1, visited);
+            scanJsonObject(nested, apiUrl, depth + 1, visited, nextCtx);
           } catch (_) {}
         }
         var foundUrls = extractCandidateUrlsFromString(trimmed);
@@ -462,8 +554,8 @@
           if (kind === 'mp4' || kind === 'hls' || kind === 'flv' || kind === 'vtt' || kind === 'srt' || kind === 'audio') {
             emitStream({
               id: 'json-' + kind + '-' + foundUrl.slice(0, 48),
-              viewNum: Number(node.deviViewNum || 0),
-              viewName: inferStreamLabel(foundUrl, label, kind),
+              viewNum: nodeViewNum,
+              viewName: inferStreamLabel(foundUrl, label, kind, nodeViewNum),
               fullUrl: foundUrl,
               kind: kind,
               source: 'api-scan',
@@ -471,7 +563,7 @@
           }
         }
       } else if (val && typeof val === 'object') {
-        scanJsonObject(val, apiUrl, depth + 1, visited);
+        scanJsonObject(val, apiUrl, depth + 1, visited, nextCtx);
       }
     }
   }

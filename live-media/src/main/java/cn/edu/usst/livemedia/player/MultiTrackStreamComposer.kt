@@ -16,7 +16,19 @@ sealed class PlayableTrackOption {
         val audioStream: MediaStream
     ) : PlayableTrackOption() {
         override val id: String = "merged:${videoStream.normalizedKey}+${audioStream.normalizedKey}"
-        override val label: String = "✨ PPT画面 + 教师声音 (合流)"
+        override val label: String = run {
+            val videoLabel = if (videoStream.viewNum == 5 || videoStream.viewName.contains("PPT", ignoreCase = true)) {
+                "PPT画面"
+            } else {
+                videoStream.viewName.substringBefore(" (").trim()
+            }
+            val audioLabel = if (audioStream.viewNum == 1 || audioStream.viewNum == 2 || audioStream.viewName.contains("教师")) {
+                "教师声音"
+            } else {
+                "${audioStream.viewName.substringBefore(" (").trim()}声音"
+            }
+            "$videoLabel + $audioLabel (合流)"
+        }
         override val primaryAudioStream: MediaStream = audioStream
         override val primaryVideoStream: MediaStream = videoStream
     }

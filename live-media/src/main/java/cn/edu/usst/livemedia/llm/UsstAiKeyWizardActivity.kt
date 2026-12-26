@@ -177,7 +177,7 @@ class UsstAiKeyWizardActivity : AppCompatActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(12))
         }
         btnSyncKey = MaterialButton(this).apply {
-            text = "✨ 登录完成后点此一键同步我的 API Key"
+            text = "登录完成后点此一键同步我的 API Key"
             textSize = 14f
             setTextColor(onPrimaryColor)
             setBackgroundColor(primaryColor)
@@ -384,7 +384,7 @@ class UsstAiKeyWizardActivity : AppCompatActivity() {
         val hiddenCount = if (!includeAll) LlmChatClient.countHiddenUsstModels(fetchedModels, baseSettings.endpoint) else 0
 
         val masked = LlmChatClient.maskApiKey(apiKey)
-        tvStepHint.text = "✔ 已读取个人 Key ($masked)，请选择默认模型后保存"
+        tvStepHint.text = "已读取个人 Key ($masked)，请选择默认模型后保存"
 
         val builder = AlertDialog.Builder(this)
             .setTitle("同步成功 ($masked)")

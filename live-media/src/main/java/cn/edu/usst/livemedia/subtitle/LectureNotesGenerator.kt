@@ -255,7 +255,7 @@ object LectureNotesGenerator {
             hotwords = hotwords,
             extraPrompt = settings.extraPrompt
         )
-        onProgress(OfflineAlignedTranscriber.ProgressUpdate(null, "📝 正在调用 $model 提炼课堂讲义..."))
+        onProgress(OfflineAlignedTranscriber.ProgressUpdate(null, "正在调用 $model 提炼课堂讲义..."))
 
         var lastProgressEmitAt = 0L
         val rawContent = executeStreamOrJson(settings, messages) { accumulated ->
@@ -267,7 +267,7 @@ object LectureNotesGenerator {
                 onProgress(
                     OfflineAlignedTranscriber.ProgressUpdate(
                         null,
-                        "📝 正在流式生成课堂讲义 ($chars 字)..."
+                        "正在流式生成课堂讲义 ($chars 字)..."
                     )
                 )
             }

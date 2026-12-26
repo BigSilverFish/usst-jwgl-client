@@ -44,7 +44,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -491,7 +493,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         binding.btnPlayerSaveAsr.setOnClickListener {
             val built = buildAsrSettingsFromForm() ?: return@setOnClickListener
             settingsStore.saveAsrSettings(built)
-            binding.tvPlayerSettingsStatus.text = "✔ 已保存：${built.mode.displayName}"
+            binding.tvPlayerSettingsStatus.text = "已保存：${built.mode.displayName}"
             Toast.makeText(this, "ASR 配置已保存", Toast.LENGTH_SHORT).show()
         }
 
@@ -504,8 +506,8 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                 val res = createAsrEngine(built).testConnection()
                 binding.btnPlayerTestAsr.isEnabled = true
                 binding.tvPlayerSettingsStatus.text = res.fold(
-                    onSuccess = { "✔ $it" },
-                    onFailure = { "✘ ${it.message ?: "连接失败"}" }
+                    onSuccess = { it },
+                    onFailure = { it.message ?: "连接失败" }
                 )
             }
         }
@@ -532,7 +534,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         binding.btnPlayerSaveLlm.setOnClickListener {
             val built = buildLlmSettingsFromForm() ?: return@setOnClickListener
             settingsStore.saveLlmSettings(built)
-            binding.tvPlayerLlmStatus.text = "✔ LLM 配置已保存 (${built.model})"
+            binding.tvPlayerLlmStatus.text = "LLM 配置已保存 (${built.model})"
             Toast.makeText(this, "LLM 配置已保存", Toast.LENGTH_SHORT).show()
         }
 
@@ -545,8 +547,8 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                 val res = TranscriptPolisher.testConnection(built)
                 binding.btnPlayerTestLlm.isEnabled = true
                 binding.tvPlayerLlmStatus.text = res.fold(
-                    onSuccess = { "✔ $it" },
-                    onFailure = { "✘ ${it.message ?: "LLM 连接失败"}" }
+                    onSuccess = { it },
+                    onFailure = { it.message ?: "LLM 连接失败" }
                 )
             }
         }
@@ -563,7 +565,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         binding.etPlayerLlmApiKey.setText(curLlm.apiKey)
         binding.etPlayerLlmExtraPrompt.setText(curLlm.extraPrompt)
         binding.tvPlayerLlmStatus.text = if (settingsStore.hasUsableLlmConfig()) {
-            "✔ 已就绪：${curLlm.model} (${curLlm.endpoint})"
+            "已就绪：${curLlm.model} (${curLlm.endpoint})"
         } else {
             "当前 LLM 地址：${curLlm.endpoint}（待配置 Key）"
         }
@@ -574,7 +576,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("需要配置大模型服务")
             .setMessage("推荐一键登录上海理工大学免费大模型平台 (ai.usst.edu.cn) 自动同步个人 API Key，配好后立即继续。")
-            .setPositiveButton("🎓 登录上理 AI 自动获取") { _, _ ->
+            .setPositiveButton("登录上理 AI 自动获取") { _, _ ->
                 pendingLlmAction = onConfigured
                 aiWizardLauncher.launch(UsstAiKeyWizardActivity.createIntent(this))
             }
@@ -641,7 +643,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
     private fun observeSessionHubFlows(p: LivePlayerLaunchPayload) {
         lifecycleScope.launch {
             LivePlaybackSessionHub.globalOverlayRunning.collect { running ->
-                binding.btnPlayerGlobalBottom.text = if (running) "🌐 关浮窗" else "🌐 浮窗"
+                binding.btnPlayerGlobalBottom.text = if (running) "关浮窗" else "浮窗"
             }
         }
 
@@ -704,7 +706,12 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                     Toast.makeText(this@LiveNativePlayerActivity, "已自动切换至 PPT 画面 + 教师声音合流", Toast.LENGTH_SHORT).show()
                 } else {
                     val preserved = newOptions.indexOfFirst { it.id == oldActiveId }
-                    if (preserved >= 0) activeOptionIndex = preserved
+                    if (preserved >= 0) {
+                        activeOptionIndex = preserved
+                        updateActiveTrackLabels(newOptions[preserved])
+                    } else {
+                        trackOptions.getOrNull(activeOptionIndex)?.let(::updateActiveTrackLabels)
+                    }
                 }
             }
         }
@@ -753,7 +760,15 @@ class LiveNativePlayerActivity : AppCompatActivity() {
             .build()
         okHttpClient = client
 
-        val player = ExoPlayer.Builder(this).build().also { exoPlayer = it }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+        val player = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .also { exoPlayer = it }
         binding.playerView.player = player
         setControlsVisible(true, autoHide = true)
 
@@ -819,6 +834,26 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateActiveTrackLabels(opt: PlayableTrackOption) {
+        val chipText = if (opt is PlayableTrackOption.Merged) {
+            val vPart = if (opt.videoStream.viewNum == 5 || opt.videoStream.viewName.contains("PPT", ignoreCase = true)) {
+                "PPT"
+            } else {
+                opt.videoStream.viewName.substringBefore(" (").trim()
+            }
+            val aPart = if (opt.audioStream.viewNum == 1 || opt.audioStream.viewNum == 2 || opt.audioStream.viewName.contains("教师")) {
+                "教师"
+            } else {
+                opt.audioStream.viewName.substringBefore(" (").trim()
+            }
+            "$vPart+$aPart"
+        } else {
+            opt.label
+        }
+        binding.btnPlayerTrack.text = chipText
+        binding.tvPlayerCurrentTrackLabel.text = "当前：${opt.label}"
+    }
+
     private fun loadOptionIntoPlayer(
         optionIdx: Int,
         headers: Map<String, String>,
@@ -828,8 +863,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         val player = exoPlayer ?: return
         val opt = trackOptions.getOrNull(optionIdx) ?: return
         activeOptionIndex = optionIdx
-        binding.btnPlayerTrack.text = if (opt is PlayableTrackOption.Merged) "✨ PPT+教师" else opt.label
-        binding.tvPlayerCurrentTrackLabel.text = "当前：${opt.label}"
+        updateActiveTrackLabels(opt)
 
         val source: MediaSource = when (opt) {
             is PlayableTrackOption.Single -> buildMediaSourceForStream(opt.stream, headers)
@@ -879,11 +913,11 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                 if (p.isPlaying) {
                     p.pause()
                     binding.btnPlayerPlayPause.text = "▶"
-                    showGestureHint("⏸ 已暂停")
+                    showGestureHint("已暂停")
                 } else {
                     p.play()
                     binding.btnPlayerPlayPause.text = "⏸"
-                    showGestureHint("▶ 继续播放")
+                    showGestureHint("继续播放")
                 }
                 return true
             }
@@ -894,7 +928,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                 speedBeforeLongPress = currentSpeed
                 isLongPressSpeedActive = true
                 p.playbackParameters = PlaybackParameters(2.0f)
-                showGestureHint("⏩ 2.0x 倍速播放中", autoHide = false)
+                showGestureHint("2.0x 倍速播放中", autoHide = false)
             }
         })
 
@@ -934,7 +968,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                             val lp = window.attributes
                             lp.screenBrightness = next
                             window.attributes = lp
-                            showGestureHint("☀ 亮度 ${(next * 100).toInt()}%", autoHide = false)
+                            showGestureHint("亮度 ${(next * 100).toInt()}%", autoHide = false)
                         }
 
                         2 -> {
@@ -942,7 +976,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                             val nextVol = (startVolume + deltaVol).coerceIn(0, maxVol)
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
                             val pct = (nextVol * 100) / maxVol
-                            showGestureHint("🔊 音量 $pct%", autoHide = false)
+                            showGestureHint("音量 $pct%", autoHide = false)
                         }
 
                         3 -> {
@@ -953,7 +987,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                                 val deltaSec = deltaMs / 1000L
                                 val sign = if (deltaSec >= 0) "+" else ""
                                 showGestureHint(
-                                    "⏩ ${SubtitleExporter.formatClockTime(targetSeekMs)} (${sign}${deltaSec}s)",
+                                    "${SubtitleExporter.formatClockTime(targetSeekMs)} (${sign}${deltaSec}s)",
                                     autoHide = false
                                 )
                             }
@@ -1346,7 +1380,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         binding.btnPlayerSubPolish.text = when (activeJobMode) {
             SubtitleJobMode.LLM_POLISHING -> "停止润色"
             SubtitleJobMode.NOTES_GENERATING -> "停止讲义"
-            else -> "✨ 润色"
+            else -> "润色"
         }
     }
 
@@ -1436,14 +1470,14 @@ class LiveNativePlayerActivity : AppCompatActivity() {
             0,
             8,
             4,
-            if (activeJobMode == SubtitleJobMode.NOTES_GENERATING) "⏹ 停止生成讲义" else "📝 生成 AI 课堂讲义 (.md)"
+            if (activeJobMode == SubtitleJobMode.NOTES_GENERATING) "停止生成讲义" else "生成 AI 课堂讲义 (.md)"
         )
         if (cachedNotes != null) {
-            popup.menu.add(0, 9, 5, "📖 查看已缓存讲义")
+            popup.menu.add(0, 9, 5, "查看已缓存讲义")
         }
-        popup.menu.add(0, 6, 6, "✨ AI 润色纠错")
+        popup.menu.add(0, 6, 6, "AI 润色纠错")
         if (prePolishCues != null) {
-            popup.menu.add(0, 7, 7, "↩ 还原润色前原文")
+            popup.menu.add(0, 7, 7, "还原润色前原文")
         }
         popup.menu.add(0, 5, 8, "清空当前课程字幕")
         popup.setOnMenuItemClickListener { item ->
@@ -1730,9 +1764,23 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun pausePlaybackForStop() {
+        exoPlayer?.let { player ->
+            player.playWhenReady = false
+            player.pause()
+        }
+        if (::binding.isInitialized) {
+            binding.btnPlayerPlayPause.text = "▶"
+        }
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val wasInPip = isInPip
         isInPip = isInPictureInPictureMode
+        if (wasInPip && !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            pausePlaybackForStop()
+        }
         binding.statusBarSpacer.visibility = if (isInPip || isLandscape) View.GONE else View.VISIBLE
         binding.panelPortraitTranscript.visibility = if (isInPip || isLandscape) View.GONE else View.VISIBLE
         setControlsVisible(!isInPip, autoHide = true)
@@ -1783,9 +1831,13 @@ class LiveNativePlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        val keepBackgroundAudio = isInPip || LivePlaybackSessionHub.globalOverlayRunning.value
+        // While PiP is visible on screen, Android stays in STARTED (onPause only, not onStop).
+        // Reaching onStop() while isInPip==true means PiP was dismissed/closed or hidden,
+        // so playback must pause immediately. Only keep background audio when GlobalSubtitleOverlayService
+        // is explicitly running outside PiP.
+        val keepBackgroundAudio = !isInPip && LivePlaybackSessionHub.globalOverlayRunning.value
         if (!keepBackgroundAudio && !isChangingConfigurations) {
-            exoPlayer?.pause()
+            pausePlaybackForStop()
         }
     }
 

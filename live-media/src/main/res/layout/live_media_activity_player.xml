@@ -348,7 +348,7 @@
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
                     android:paddingHorizontal="10dp"
-                    android:text="✨ 润色"
+                    android:text="润色"
                     android:textColor="@color/live_media_primary"
                     android:textSize="12sp"
                     app:strokeColor="@color/live_media_divider" />
@@ -363,7 +363,7 @@
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
                     android:paddingHorizontal="10dp"
-                    android:text="🌐 浮窗"
+                    android:text="浮窗"
                     android:textColor="@color/live_media_primary"
                     android:textSize="12sp"
                     app:strokeColor="@color/live_media_divider" />

@@ -226,17 +226,42 @@ fun normalizeMediaKeyJvmSafe(rawUrl: String): String {
 
 fun isLikelySilentView(viewNum: Int, viewName: String): Boolean {
     if (viewNum == 5 || viewNum == 6) return true
+    if (viewNum in 1..4 || viewNum == 7) return false
     val lower = viewName.lowercase(Locale.ROOT)
     return lower.contains("采集卡") || lower.contains("ppt") || lower.contains("白板") || lower.contains("大屏")
 }
 
-fun inferCameraLabel(url: String, explicitLabel: String?, kind: MediaKind, viewNum: Int = 0): String {
-    val clean = explicitLabel?.trim().orEmpty()
-    if (clean.isNotEmpty() && !clean.startsWith("资源记录") && !clean.startsWith("媒体流")) {
-        return clean
+private val GENERIC_CAMERA_LABEL_RE = Regex("""^(机位\s*\d+|网络嗅探|资源记录|媒体流|页面播放器)""")
+private val TRAILING_KIND_SUFFIX_RE = Regex("""\s*\((?:MP4|FLV|HLS|M3U8|AUDIO|VTT|SRT|MEDIA|UNKNOWN)\)\s*$""", RegexOption.IGNORE_CASE)
+private val IVS_CHANNEL_ID_RE = Regex("""/ivs/\d+/(\d+)""", RegexOption.IGNORE_CASE)
+
+fun isGenericCameraLabel(label: String?): Boolean {
+    val clean = label?.trim().orEmpty()
+    if (clean.isEmpty()) return true
+    return GENERIC_CAMERA_LABEL_RE.containsMatchIn(clean)
+}
+
+fun normalizeExplicitCameraName(raw: String?): String {
+    val stripped = raw?.trim().orEmpty().replace(TRAILING_KIND_SUFFIX_RE, "").trim()
+    return when (stripped.uppercase(Locale.ROOT)) {
+        "教师1", "教师全景" -> "教师全景"
+        "教师2", "教师特写" -> "教师特写"
+        "学生1", "学生全景" -> "学生全景"
+        "学生2", "学生特写" -> "学生特写"
+        "PPT", "PPT大屏", "PPT大屏采集卡", "大屏采集卡", "课件", "电脑屏幕" -> "PPT大屏"
+        "电子白板", "电子白板/黑板", "白板" -> "电子白板/黑板"
+        "合成通道", "合成画面" -> "合成画面"
+        else -> stripped
     }
+}
+
+fun inferCameraLabel(url: String, explicitLabel: String?, kind: MediaKind, viewNum: Int = 0): String {
     if (viewNum > 0) {
         cameraNameForViewNum(viewNum)?.let { return "$it (${kind.name})" }
+    }
+    val clean = explicitLabel?.trim().orEmpty()
+    if (!isGenericCameraLabel(clean)) {
+        return "${normalizeExplicitCameraName(clean)} (${kind.name})"
     }
     val ipcMatch = Regex("""CloudIPC-\d+-\d+-(\d+)""", RegexOption.IGNORE_CASE).find(url)
     if (ipcMatch != null) {
@@ -244,7 +269,7 @@ fun inferCameraLabel(url: String, explicitLabel: String?, kind: MediaKind, viewN
         val cam = cameraNameForViewNum(sub)
         return if (cam != null) "$cam (${kind.name})" else "机位 ${ipcMatch.groupValues[1]} (${kind.name})"
     }
-    val ivsMatch = Regex("""/ivs/\d+/(\d+)""", RegexOption.IGNORE_CASE).find(url)
+    val ivsMatch = IVS_CHANNEL_ID_RE.find(url)
     if (ivsMatch != null) {
         return "机位 ${ivsMatch.groupValues[1]} (${kind.name})"
     }
@@ -256,10 +281,42 @@ fun cameraNameForViewNum(viewNum: Int): String? = when (viewNum) {
     2 -> "教师特写"
     3 -> "学生全景"
     4 -> "学生特写"
-    5 -> "PPT大屏采集卡"
-    6 -> "电子白板"
-    7 -> "合成通道"
+    5 -> "PPT大屏"
+    6 -> "电子白板/黑板"
+    7 -> "合成画面"
     else -> null
+}
+
+fun cameraDescriptionForStream(stream: MediaStream): String {
+    val ivsId = IVS_CHANNEL_ID_RE.find(stream.fullUrl)?.groupValues?.getOrNull(1)
+    val base = when (stream.viewNum) {
+        1 -> "教师全景 · 讲台/黑板视角（含课堂音频）"
+        2 -> "教师特写 · 讲台近景视角（含课堂音频）"
+        3 -> "学生全景 · 教室后排视角"
+        4 -> "学生特写 · 课堂互动视角"
+        5 -> "PPT/电脑大屏采集卡 · 通常无音频，做字幕或抽音频建议选教师机位"
+        6 -> "电子白板/黑板机位 · 通常无音频，做字幕或抽音频建议选教师机位"
+        7 -> "多机位导播合成画面"
+        else -> {
+            val lower = stream.viewName.lowercase(Locale.ROOT)
+            when {
+                lower.contains("ppt") || lower.contains("采集卡") || lower.contains("大屏") ->
+                    "PPT/电脑大屏采集卡 · 通常无音频，做字幕或抽音频建议选教师机位"
+                lower.contains("白板") || lower.contains("黑板") || lower.contains("板书") ->
+                    "电子白板/黑板机位 · 通常无音频，做字幕或抽音频建议选教师机位"
+                lower.contains("教师") || lower.contains("老师") ->
+                    "教师机位 · 讲台视角（含课堂音频）"
+                lower.contains("学生") ->
+                    "学生机位 · 教室学生视角"
+                else -> null
+            }
+        }
+    }
+    return if (base != null) {
+        if (ivsId != null) "$base · 通道 #$ivsId" else base
+    } else {
+        "来源: ${stream.source} · ${stream.fullUrl.substringBefore('?')}"
+    }
 }
 
 fun sanitizeFilename(raw: String, maxLen: Int = 80): String {
