@@ -204,7 +204,7 @@ class LoginActivity : AppCompatActivity() {
 
             result.onSuccess { profile ->
                 cacheManager.saveProfile(profile)
-                if (!authPrefs.hasInitialSyncCompleted()) {
+                if (!authPrefs.hasInitialSyncCompleted(studentId)) {
                     InitialSyncHelper.performInitialSync(this@LoginActivity, studentId) { statusMsg ->
                         binding.tvLoadingStatus.text = statusMsg
                     }

@@ -124,54 +124,77 @@ object DemoModeManager {
 
     private fun seedDemoDatabase(context: Context) {
         val demoDb = AppDatabase.resetDemoDatabase(context)
-        val defaultTable = demoDb.tableDao.getDefaultTable()
-        val demoTable = defaultTable.copy(
-            tableName = DemoDataFactory.DEMO_SEMESTER_TITLE,
-            nodes = 13,
-            startDate = DemoDataFactory.DEMO_START_DATE,
-            maxWeek = 20,
-            showSat = false,
-            showSun = false,
-            type = 1
-        )
-        demoDb.tableDao.updateTable(demoTable)
-        val tableId = demoTable.id
-        demoDb.tableDao.setDefaultTable(tableId)
+        val initialDefault = demoDb.tableDao.getDefaultTable()
+        var currentActiveTableId = initialDefault.id
 
-        var nextCourseId = 1
-        val courseIdByName = mutableMapOf<String, Int>()
-        for (seed in DemoDataFactory.createTimetableSeeds()) {
-            val baseId = courseIdByName.getOrPut(seed.name) {
-                val id = nextCourseId++
-                demoDb.courseBaseDao.insertCourseBase(
-                    CourseBaseBean(
-                        id = id,
-                        courseName = seed.name,
-                        color = seed.color,
-                        tableId = tableId,
-                        isLocked = false,
-                        classCode = seed.classCode,
-                        examType = seed.examType
+        for (semTable in DemoDataFactory.createAllDemoSemesterTables()) {
+            val tableId = if (semTable.isDefault) {
+                val updated = initialDefault.copy(
+                    tableName = semTable.tableName,
+                    nodes = semTable.nodes,
+                    timeTable = semTable.timeTable,
+                    startDate = semTable.startDate,
+                    maxWeek = semTable.maxWeek,
+                    showSat = false,
+                    showSun = false,
+                    type = 1
+                )
+                demoDb.tableDao.updateTable(updated)
+                currentActiveTableId = updated.id
+                updated.id
+            } else {
+                demoDb.tableDao.insertTable(
+                    TableBean(
+                        tableName = semTable.tableName,
+                        nodes = semTable.nodes,
+                        timeTable = semTable.timeTable,
+                        startDate = semTable.startDate,
+                        maxWeek = semTable.maxWeek,
+                        showSat = false,
+                        showSun = false,
+                        type = 0
+                    )
+                ).toInt()
+            }
+
+            var nextCourseId = 1
+            val courseIdByName = mutableMapOf<String, Int>()
+            for (seed in semTable.seeds) {
+                val baseId = courseIdByName.getOrPut(seed.name) {
+                    val id = nextCourseId++
+                    demoDb.courseBaseDao.insertCourseBase(
+                        CourseBaseBean(
+                            id = id,
+                            courseName = seed.name,
+                            color = seed.color,
+                            tableId = tableId,
+                            isLocked = false,
+                            classCode = seed.classCode,
+                            examType = seed.examType
+                        )
+                    )
+                    id
+                }
+                demoDb.courseDetailDao.insertDetail(
+                    CourseDetailBean(
+                        id = baseId,
+                        day = seed.day,
+                        room = seed.classroom,
+                        teacher = seed.teacher,
+                        startNode = seed.startNode,
+                        step = seed.step,
+                        startWeek = seed.startWeek,
+                        endWeek = seed.endWeek,
+                        type = seed.type,
+                        tableId = tableId
                     )
                 )
-                id
             }
-            demoDb.courseDetailDao.insertDetail(
-                CourseDetailBean(
-                    id = baseId,
-                    day = seed.day,
-                    room = seed.classroom,
-                    teacher = seed.teacher,
-                    startNode = seed.startNode,
-                    step = seed.step,
-                    startWeek = seed.startWeek,
-                    endWeek = seed.endWeek,
-                    type = seed.type,
-                    tableId = tableId
-                )
-            )
+            if (semTable.isDefault) {
+                demoDb.replaceAllLabReservations(tableId, DemoDataFactory.createLabReservations())
+            }
         }
-        demoDb.replaceAllLabReservations(tableId, DemoDataFactory.createLabReservations())
+        demoDb.tableDao.setDefaultTable(currentActiveTableId)
     }
 
     fun demoProfile(): StudentProfile = ensureSession().profile
@@ -184,7 +207,7 @@ object DemoModeManager {
         ensureSession().exams.map { it.copy(yearName = xnm, semesterName = xqm) }
     fun demoTimetable(xnm: String = DemoDataFactory.DEMO_CURRENT_YEAR, xqm: String = DemoDataFactory.DEMO_CURRENT_TERM): TimetableData =
         when {
-            xqm == "12" || xqm == "2" -> DemoDataFactory.createTargetPresetTimetable(xnm, xqm)
+            xnm == DemoDataFactory.DEMO_TARGET_YEAR && (xqm == "12" || xqm == "2") -> DemoDataFactory.createTargetPresetTimetable(xnm, xqm)
             xnm == DemoDataFactory.DEMO_CURRENT_YEAR && (xqm == DemoDataFactory.DEMO_CURRENT_TERM || xqm == "3") -> ensureSession().timetable
             else -> DemoDataFactory.createTimetableData(xnm, xqm)
         }

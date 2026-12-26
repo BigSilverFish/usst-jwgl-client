@@ -155,10 +155,16 @@ class AuthPreferences(private val context: Context) {
         prefs.edit().putBoolean(KEY_DISCLAIMER_AGREED, agreed).apply()
     }
 
-    fun hasInitialSyncCompleted(): Boolean = prefs.getBoolean(KEY_INITIAL_SYNC_COMPLETED, false)
+    private fun initialSyncPrefKey(studentId: String? = null): String {
+        val sid = studentId?.trim()?.takeIf { it.isNotEmpty() } ?: getStudentId().trim()
+        return if (sid.isNotEmpty()) "${KEY_INITIAL_SYNC_COMPLETED}_$sid" else KEY_INITIAL_SYNC_COMPLETED
+    }
 
-    fun setInitialSyncCompleted(completed: Boolean) {
-        prefs.edit().putBoolean(KEY_INITIAL_SYNC_COMPLETED, completed).apply()
+    fun hasInitialSyncCompleted(studentId: String? = null): Boolean =
+        prefs.getBoolean(initialSyncPrefKey(studentId), false)
+
+    fun setInitialSyncCompleted(completed: Boolean, studentId: String? = null) {
+        prefs.edit().putBoolean(initialSyncPrefKey(studentId), completed).apply()
     }
 
     /**
@@ -176,6 +182,8 @@ class AuthPreferences(private val context: Context) {
             } catch (e: Exception) {
                 Log.w(TAG, "[AccountIsolation] Error purging old cache on account change", e)
             }
+            setInitialSyncCompleted(false, studentId)
+            setInitialSyncCompleted(false, lastStudentId)
         }
         setLastLoginStudentId(studentId)
 

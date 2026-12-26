@@ -63,9 +63,43 @@ class DemoModeIsolationTest {
 
         val tt = DemoModeManager.demoTimetable()
         assertTrue(tt.courses.size >= 10)
-        // Includes overlapping pair on Thu nodes 6-7 to demonstrate side-by-side rendering
-        val thu67 = tt.courses.filter { it.dayOfWeek == 4 && it.startSection == 6 }
-        assertTrue(thu67.size >= 2)
+        // Ensure ALL 4 demo semester tables are conflict-free and follow USST week rules
+        val allTables = DemoDataFactory.createAllDemoSemesterTables()
+        assertEquals(4, allTables.size)
+        for (table in allTables) {
+            val isTerm1 = table.xqm == "3"
+            for (s in table.seeds) {
+                assertTrue("${table.tableName} ${s.name} endNode exceeds ${table.nodes}", s.startNode + s.step - 1 <= table.nodes)
+                if (isTerm1) {
+                    // 第1学期：1-2周短学期，3-18周长学期，19-20周考试周（无课）
+                    assertTrue("${table.tableName} ${s.name} (${s.startWeek}-${s.endWeek}) violates term 1 rule", s.endWeek <= 18 && !(s.startWeek <= 2 && s.endWeek >= 3))
+                } else {
+                    // 第2学期：1-16周长学期，17-18周考试周（无课），19-20周短学期
+                    val inLong = s.startWeek >= 1 && s.endWeek <= 16
+                    val inShort = s.startWeek >= 19 && s.endWeek <= 20
+                    assertTrue("${table.tableName} ${s.name} (${s.startWeek}-${s.endWeek}) violates term 2 rule", inLong || inShort)
+                }
+            }
+            for (i in table.seeds.indices) {
+                for (j in i + 1 until table.seeds.size) {
+                    val a = table.seeds[i]
+                    val b = table.seeds[j]
+                    if (a.day != b.day) continue
+                    val nodeOverlap = a.startNode <= b.startNode + b.step - 1 && b.startNode <= a.startNode + a.step - 1
+                    if (!nodeOverlap) continue
+                    val weeksA = (a.startWeek..a.endWeek).filter { w ->
+                        when (a.type) { 1 -> w % 2 != 0; 2 -> w % 2 == 0; else -> true }
+                    }.toSet()
+                    val weeksB = (b.startWeek..b.endWeek).filter { w ->
+                        when (b.type) { 1 -> w % 2 != 0; 2 -> w % 2 == 0; else -> true }
+                    }.toSet()
+                    assertTrue(
+                        "Conflict in ${table.tableName}: ${a.name} vs ${b.name} on day ${a.day} nodes ${a.startNode}/${b.startNode}",
+                        weeksA.intersect(weeksB).isEmpty()
+                    )
+                }
+            }
+        }
 
         assertTrue(DemoModeManager.demoTronClassCourses().isNotEmpty())
         assertTrue(DemoModeManager.demoTronClassTodos().isNotEmpty())

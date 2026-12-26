@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         var topBarHeightPx: Int = 0
         var bottomBarHeightPx: Int = 0
         private var hasCheckedUpdateOnColdStart: Boolean = false
+        private var autoSyncAttemptedStudentId: String? = null
     }
 
     internal lateinit var binding: ActivityMainBinding
@@ -466,16 +467,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         val authPrefs = AuthPreferences(this)
+        val activeStudentId = authPrefs.getStudentId().trim()
         if (!cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive &&
-            !authPrefs.hasInitialSyncCompleted() && authPrefs.getStudentId().isNotEmpty() && !isGuestMode
+            activeStudentId.isNotEmpty() &&
+            !isGuestMode &&
+            !authPrefs.hasInitialSyncCompleted(activeStudentId) &&
+            autoSyncAttemptedStudentId != activeStudentId
         ) {
+            autoSyncAttemptedStudentId = activeStudentId
             lifecycleScope.launch {
                 binding.timetableProgressBar.visibility = View.VISIBLE
-                val res = InitialSyncHelper.performInitialSync(this@MainActivity, authPrefs.getStudentId())
+                val res = InitialSyncHelper.performInitialSync(this@MainActivity, activeStudentId)
                 binding.timetableProgressBar.visibility = View.GONE
                 res.onSuccess { count ->
-                    reloadTimetableFromDb()
-                    Toast.makeText(this@MainActivity, "已自动同步过往全部学期课表 ($count 个学期)", Toast.LENGTH_SHORT).show()
+                    if (count > 0) {
+                        reloadTimetableFromDb()
+                        Toast.makeText(this@MainActivity, "已自动同步全部学期课表 ($count 个学期)", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }

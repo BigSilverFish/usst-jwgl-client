@@ -370,7 +370,7 @@ class SsoLoginActivity : AppCompatActivity() {
                 cacheManager.saveProfile(profile)
 
                 // 4. 若为初次登录，执行全校与个人课表初始化
-                if (!authPrefs.hasInitialSyncCompleted()) {
+                if (!authPrefs.hasInitialSyncCompleted(finalStudentId)) {
                     withContext(Dispatchers.Main) {
                         binding.tvLoadingMsg.text = "正在初始化课表与成绩信息..."
                     }

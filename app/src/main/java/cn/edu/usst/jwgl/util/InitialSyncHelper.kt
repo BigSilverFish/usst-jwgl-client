@@ -59,6 +59,8 @@ object InitialSyncHelper {
             Log.d(TAG, "Semesters to sync (count=${semestersToSync.size}): ${semestersToSync.map { it.title }}")
 
             var successfulSyncCount = 0
+            var currentSemesterSynced = false
+            var pastOrCurrentFailedCount = 0
             val remoteSemesters = RemoteConfigManager.getSemesters()
 
             // 3. 循环拉取过往各学期与当前学期课表
@@ -92,11 +94,14 @@ object InitialSyncHelper {
                         // 缓存各学期数据
                         cacheManager.saveTimetable(sem.xnm, sem.xqm, timetableData)
                         successfulSyncCount++
+                        if (sem.isCurrent) currentSemesterSynced = true
                         Log.d(TAG, "Successfully synced ${sem.title}, courses=${timetableData.courses.size}, tableId=${importedTable.id}")
                     }.onFailure { err ->
+                        if (!sem.isNext) pastOrCurrentFailedCount++
                         Log.w(TAG, "Failed to sync ${sem.title}: ${err.message}")
                     }
                 } catch (e: Exception) {
+                    if (!sem.isNext) pastOrCurrentFailedCount++
                     Log.w(TAG, "Exception syncing ${sem.title}", e)
                 }
             }
@@ -116,8 +121,10 @@ object InitialSyncHelper {
                 Log.w(TAG, "Failed to sync initial exams", e)
             }
 
-            // 5. 标记全量初始化同步已完成
-            authPrefs.setInitialSyncCompleted(true)
+            // 5. 仅在当前与过往学期均成功同步时才标记完成，避免偶发失败导致永久跳过历史课表
+            val syncComplete = currentSemesterSynced && pastOrCurrentFailedCount == 0 && successfulSyncCount > 0
+            authPrefs.setInitialSyncCompleted(syncComplete, actualStudentId)
+            Log.i(TAG, "Initial sync finished: success=$successfulSyncCount, currentSynced=$currentSemesterSynced, pastOrCurrentFailed=$pastOrCurrentFailedCount, markedComplete=$syncComplete")
 
             withContext(Dispatchers.Main) {
                 onProgress?.invoke("全部学期同步完成！")

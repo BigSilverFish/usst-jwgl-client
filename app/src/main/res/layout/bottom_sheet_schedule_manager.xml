@@ -50,11 +50,24 @@
         android:nestedScrollingEnabled="false" />
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnSyncAllSemesters"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="16dp"
+        android:text="同步全部学期课表"
+        android:textSize="13sp"
+        app:cornerRadius="10dp"
+        app:icon="@drawable/ic_refresh"
+        app:iconGravity="textStart"
+        app:iconSize="18dp" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnOpenWidgetConfig"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="44dp"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="8dp"
         android:text="桌面小组件外观与个性化设置"
         android:textColor="@color/primary"
         android:textSize="13sp"

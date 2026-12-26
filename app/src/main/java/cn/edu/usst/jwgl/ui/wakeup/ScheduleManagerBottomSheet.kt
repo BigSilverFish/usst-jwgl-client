@@ -46,6 +46,7 @@ class ScheduleManagerBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         val rvScheduleList = view.findViewById<RecyclerView>(R.id.rvScheduleList)
         val btnCreateBlankTable = view.findViewById<MaterialButton>(R.id.btnCreateBlankTable)
+        val btnSyncAllSemesters = view.findViewById<MaterialButton>(R.id.btnSyncAllSemesters)
         val btnOpenWidgetConfig = view.findViewById<MaterialButton>(R.id.btnOpenWidgetConfig)
 
         btnOpenWidgetConfig?.setOnClickListener {
@@ -159,6 +160,36 @@ class ScheduleManagerBottomSheet : BottomSheetDialogFragment() {
 
         // 首次打开课表管理时确保包含下学期条目（不改变当前默认课表）
         cn.edu.usst.jwgl.util.SemesterHelper.ensureNextSemesterTable(AppDatabase.getDatabase(requireContext()))
+
+        btnSyncAllSemesters?.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+                Toast.makeText(ctx, "演示模式已加载全部 4 个学期模拟课表", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val studentId = cn.edu.usst.jwgl.data.local.AuthPreferences(ctx).getStudentId().trim()
+            if (studentId.isEmpty()) {
+                Toast.makeText(ctx, "请先登录教务账号后再同步全部学期课表", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            btnSyncAllSemesters.isEnabled = false
+            btnSyncAllSemesters.text = "正在同步全部学期..."
+            viewLifecycleOwner.lifecycleScope.launch {
+                val res = cn.edu.usst.jwgl.util.InitialSyncHelper.performInitialSync(ctx, studentId) { msg ->
+                    if (isAdded) btnSyncAllSemesters.text = msg.take(18)
+                }
+                if (!isAdded) return@launch
+                btnSyncAllSemesters.isEnabled = true
+                btnSyncAllSemesters.text = "同步全部学期课表"
+                res.onSuccess { count ->
+                    reloadList()
+                    onScheduleChangedListener?.invoke()
+                    Toast.makeText(ctx, "已同步 $count 个学期课表", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(ctx, "同步失败：${err.message ?: "请检查网络"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
 
         reloadList()
     }

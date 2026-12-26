@@ -73,6 +73,18 @@ object DemoDataFactory {
     const val DEMO_START_DATE = "2026-09-07"
     const val DEMO_CURRENT_WEEK = 8
 
+    data class DemoSemesterTableSeed(
+        val tableName: String,
+        val xnm: String,
+        val xqm: String, // "3"=第1学期, "12"=第2学期
+        val startDate: String,
+        val nodes: Int,
+        val timeTable: Int, // 1=新13节, 2=老12节
+        val maxWeek: Int = 20,
+        val isDefault: Boolean = false,
+        val seeds: List<DemoCourseSeed>
+    )
+
     data class DemoCourseSeed(
         val name: String,
         val teacher: String,
@@ -107,12 +119,100 @@ object DemoDataFactory {
         phone = ""
     )
 
+    /**
+     * 2025-2026学年 第1学期（老12节）：1-2周短学期，3-18周长学期，19-20周考试周（无排课）。
+     */
+    fun create2025Term1Seeds(): List<DemoCourseSeed> = listOf(
+        // 短学期 (1-2周)
+        DemoCourseSeed("军训与国防教育", "王教官", "操场/一教报告厅", 1, 1, 4, 1, 2, color = "#64748B", courseCode = "MIL101", classCode = "(2025-2026-1)-MIL101-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("军训与国防教育", "王教官", "操场/一教报告厅", 2, 1, 4, 1, 2, color = "#64748B", courseCode = "MIL101", classCode = "(2025-2026-1)-MIL101-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("军训与国防教育", "王教官", "操场/一教报告厅", 3, 1, 4, 1, 2, color = "#64748B", courseCode = "MIL101", classCode = "(2025-2026-1)-MIL101-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("军训与国防教育", "王教官", "操场/一教报告厅", 4, 1, 4, 1, 2, color = "#64748B", courseCode = "MIL101", classCode = "(2025-2026-1)-MIL101-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("专业认知与安全教育", "林教授", "二教102", 5, 1, 2, 1, 2, color = "#0EA5E9", courseCode = "PHARM100", classCode = "(2025-2026-1)-PHARM100-01", credit = 0.5, examType = "考查", courseType = "实践教学环节"),
+        // 长学期 (3-18周) — 与成绩单 2025-2026-1 完全对应，零冲突
+        DemoCourseSeed("高等数学A(1)", "孙教授", "一教101", 1, 1, 2, 3, 18, color = "#3B82F6", courseCode = "MATH101", classCode = "(2025-2026-1)-MATH101-01", credit = 5.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("高等数学A(1)", "孙教授", "一教101", 3, 3, 2, 3, 18, color = "#3B82F6", courseCode = "MATH101", classCode = "(2025-2026-1)-MATH101-01", credit = 5.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("无机化学", "林教授", "二教201", 2, 1, 2, 3, 18, color = "#10B981", courseCode = "CHEM101", classCode = "(2025-2026-1)-CHEM101-01", credit = 4.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("无机化学", "林教授", "二教201", 4, 3, 2, 3, 18, color = "#10B981", courseCode = "CHEM101", classCode = "(2025-2026-1)-CHEM101-01", credit = 4.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("大学英语(1)", "李老师", "一教302", 1, 6, 2, 3, 18, color = "#8B5CF6", courseCode = "ENG101", classCode = "(2025-2026-1)-ENG101-01", credit = 3.0, examType = "考试", courseType = "通识教育课程"),
+        DemoCourseSeed("程序设计基础", "张教授", "卓越楼105", 2, 6, 2, 3, 18, color = "#F59E0B", courseCode = "CS101", classCode = "(2025-2026-1)-CS101-01", credit = 3.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("思想道德与法治", "刘老师", "一教105", 3, 6, 2, 3, 18, color = "#EF4444", courseCode = "POLS101", classCode = "(2025-2026-1)-POLS101-01", credit = 3.0, examType = "考查", courseType = "通识教育课程"),
+        DemoCourseSeed("体育(1)", "张教练", "体育馆A区", 5, 6, 2, 3, 18, color = "#06B6D4", courseCode = "PE101", classCode = "(2025-2026-1)-PE101-01", credit = 1.0, examType = "考查", courseType = "通识教育课程")
+    )
+
+    /**
+     * 2025-2026学年 第2学期（老12节）：1-16周长学期，17-18周期末考试周（无排课），19-20周短学期。
+     */
+    fun create2025Term2Seeds(): List<DemoCourseSeed> = listOf(
+        // 长学期 (1-16周) — 与成绩单 2025-2026-2 完全对应，零冲突
+        DemoCourseSeed("高等数学A(2)", "孙教授", "一教101", 1, 1, 2, 1, 16, color = "#3B82F6", courseCode = "MATH102", classCode = "(2025-2026-2)-MATH102-01", credit = 5.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("高等数学A(2)", "孙教授", "一教101", 3, 3, 2, 1, 16, color = "#3B82F6", courseCode = "MATH102", classCode = "(2025-2026-2)-MATH102-01", credit = 5.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("分析化学", "郑老师", "二教205", 2, 1, 2, 1, 16, color = "#10B981", courseCode = "CHEM102", classCode = "(2025-2026-2)-CHEM102-01", credit = 3.5, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("分析化学", "郑老师", "二教205", 4, 3, 2, 1, 16, color = "#10B981", courseCode = "CHEM102", classCode = "(2025-2026-2)-CHEM102-01", credit = 3.5, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("线性代数", "赵副教授", "一教208", 4, 1, 2, 1, 16, color = "#F59E0B", courseCode = "MATH103", classCode = "(2025-2026-2)-MATH103-01", credit = 3.0, examType = "考试", courseType = "学科基础课程"),
+        DemoCourseSeed("大学英语(2)", "李老师", "一教302", 1, 6, 2, 1, 16, color = "#8B5CF6", courseCode = "ENG102", classCode = "(2025-2026-2)-ENG102-01", credit = 3.0, examType = "考试", courseType = "通识教育课程"),
+        DemoCourseSeed("中国近现代史纲要", "黄老师", "一教105", 2, 6, 2, 1, 16, color = "#EF4444", courseCode = "HIST101", classCode = "(2025-2026-2)-HIST101-01", credit = 3.0, examType = "考查", courseType = "通识教育课程"),
+        DemoCourseSeed("制药安全与环保", "陈教授", "卓越楼206", 3, 6, 2, 1, 16, color = "#14B8A6", courseCode = "PHARM102", classCode = "(2025-2026-2)-PHARM102-01", credit = 2.0, examType = "考查", courseType = "专业核心课程"),
+        DemoCourseSeed("体育(2)", "杨教练", "体育馆B区", 5, 6, 2, 1, 16, color = "#06B6D4", courseCode = "PE102", classCode = "(2025-2026-2)-PE102-01", credit = 1.0, examType = "考查", courseType = "通识教育课程"),
+        // 短学期 (19-20周)
+        DemoCourseSeed("化学实验技能实训", "林教授", "实验楼301", 1, 1, 4, 19, 20, color = "#0EA5E9", courseCode = "PRAC102", classCode = "(2025-2026-2)-PRAC102-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("化学实验技能实训", "林教授", "实验楼301", 2, 1, 4, 19, 20, color = "#0EA5E9", courseCode = "PRAC102", classCode = "(2025-2026-2)-PRAC102-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("化学实验技能实训", "林教授", "实验楼301", 3, 1, 4, 19, 20, color = "#0EA5E9", courseCode = "PRAC102", classCode = "(2025-2026-2)-PRAC102-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("化学实验技能实训", "林教授", "实验楼301", 4, 1, 4, 19, 20, color = "#0EA5E9", courseCode = "PRAC102", classCode = "(2025-2026-2)-PRAC102-01", credit = 2.0, examType = "考查", courseType = "实践教学环节"),
+        DemoCourseSeed("工程制图实训", "吴老师", "综合楼B108", 5, 1, 4, 19, 20, color = "#EC4899", courseCode = "PRAC103", classCode = "(2025-2026-2)-PRAC103-01", credit = 1.0, examType = "考查", courseType = "实践教学环节")
+    )
+
+    /**
+     * 2026-2027学年 第1学期（新13节，当前默认）：1-2周短学期，3-18周长学期，19-20周考试周（无排课）。全部零冲突。
+     */
     fun createTimetableSeeds(): List<DemoCourseSeed> = listOf(
+        // 短学期 (1-2周)
+        DemoCourseSeed(
+            name = "制药工程认识实习",
+            teacher = "孙教授",
+            classroom = "实验楼201",
+            day = 1, startNode = 1, step = 4, startWeek = 1, endWeek = 2,
+            color = "#0EA5E9", courseCode = "PRAC201", classCode = "(2026-2027-1)-PRAC201-01",
+            credit = 2.0, examType = "考查", courseType = "实践教学环节"
+        ),
+        DemoCourseSeed(
+            name = "制药工程认识实习",
+            teacher = "孙教授",
+            classroom = "实验楼201",
+            day = 2, startNode = 1, step = 4, startWeek = 1, endWeek = 2,
+            color = "#0EA5E9", courseCode = "PRAC201", classCode = "(2026-2027-1)-PRAC201-01",
+            credit = 2.0, examType = "考查", courseType = "实践教学环节"
+        ),
+        DemoCourseSeed(
+            name = "制药工程认识实习",
+            teacher = "孙教授",
+            classroom = "实验楼201",
+            day = 3, startNode = 1, step = 4, startWeek = 1, endWeek = 2,
+            color = "#0EA5E9", courseCode = "PRAC201", classCode = "(2026-2027-1)-PRAC201-01",
+            credit = 2.0, examType = "考查", courseType = "实践教学环节"
+        ),
+        DemoCourseSeed(
+            name = "制药工程认识实习",
+            teacher = "孙教授",
+            classroom = "实验楼201",
+            day = 4, startNode = 1, step = 4, startWeek = 1, endWeek = 2,
+            color = "#0EA5E9", courseCode = "PRAC201", classCode = "(2026-2027-1)-PRAC201-01",
+            credit = 2.0, examType = "考查", courseType = "实践教学环节"
+        ),
+        DemoCourseSeed(
+            name = "实验室安全与GMP导学",
+            teacher = "吴老师",
+            classroom = "卓越楼202",
+            day = 5, startNode = 1, step = 4, startWeek = 1, endWeek = 2,
+            color = "#64748B", courseCode = "PRAC202", classCode = "(2026-2027-1)-PRAC202-01",
+            credit = 1.0, examType = "考查", courseType = "实践教学环节"
+        ),
+        // 长学期 (3-18周) — 无时间冲突
         DemoCourseSeed(
             name = "有机化学",
             teacher = "林教授",
             classroom = "一教201",
-            day = 1, startNode = 1, step = 2, startWeek = 1, endWeek = 16,
+            day = 1, startNode = 1, step = 2, startWeek = 3, endWeek = 18,
             color = "#3B82F6", courseCode = "PHARM201", classCode = "(2026-2027-1)-PHARM201-01",
             credit = 4.0, examType = "考试", courseType = "专业核心课程"
         ),
@@ -120,7 +220,7 @@ object DemoDataFactory {
             name = "有机化学",
             teacher = "林教授",
             classroom = "一教201",
-            day = 3, startNode = 3, step = 2, startWeek = 1, endWeek = 16,
+            day = 3, startNode = 3, step = 2, startWeek = 3, endWeek = 18,
             color = "#3B82F6", courseCode = "PHARM201", classCode = "(2026-2027-1)-PHARM201-01",
             credit = 4.0, examType = "考试", courseType = "专业核心课程"
         ),
@@ -128,7 +228,7 @@ object DemoDataFactory {
             name = "物理化学",
             teacher = "周副教授",
             classroom = "二教305",
-            day = 1, startNode = 6, step = 2, startWeek = 1, endWeek = 16,
+            day = 1, startNode = 6, step = 2, startWeek = 3, endWeek = 18,
             color = "#10B981", courseCode = "PHARM203", classCode = "(2026-2027-1)-PHARM203-01",
             credit = 3.5, examType = "考试", courseType = "专业核心课程"
         ),
@@ -136,7 +236,7 @@ object DemoDataFactory {
             name = "化工原理",
             teacher = "陈教授",
             classroom = "卓越楼315",
-            day = 2, startNode = 1, step = 2, startWeek = 1, endWeek = 16,
+            day = 2, startNode = 1, step = 2, startWeek = 3, endWeek = 18,
             color = "#F59E0B", courseCode = "PHARM205", classCode = "(2026-2027-1)-PHARM205-01",
             credit = 4.0, examType = "考试", courseType = "专业核心课程"
         ),
@@ -144,7 +244,7 @@ object DemoDataFactory {
             name = "化工原理",
             teacher = "陈教授",
             classroom = "卓越楼315",
-            day = 4, startNode = 3, step = 2, startWeek = 1, endWeek = 16,
+            day = 4, startNode = 3, step = 2, startWeek = 3, endWeek = 18,
             color = "#F59E0B", courseCode = "PHARM205", classCode = "(2026-2027-1)-PHARM205-01",
             credit = 4.0, examType = "考试", courseType = "专业核心课程"
         ),
@@ -152,15 +252,23 @@ object DemoDataFactory {
             name = "大学物理B(1)",
             teacher = "王老师",
             classroom = "综合楼B204",
-            day = 2, startNode = 6, step = 2, startWeek = 1, endWeek = 16,
+            day = 2, startNode = 6, step = 2, startWeek = 3, endWeek = 18,
             color = "#8B5CF6", courseCode = "PHYS102", classCode = "(2026-2027-1)-PHYS102-02",
             credit = 3.0, examType = "考试", courseType = "学科基础课程"
+        ),
+        DemoCourseSeed(
+            name = "药物分析选讲",
+            teacher = "郑老师",
+            classroom = "综合楼A106",
+            day = 3, startNode = 1, step = 2, startWeek = 3, endWeek = 14,
+            color = "#F97316", courseCode = "PHARM214", classCode = "(2026-2027-1)-PHARM214-01",
+            credit = 1.5, examType = "考查", courseType = "专业选修课程"
         ),
         DemoCourseSeed(
             name = "概率论与数理统计",
             teacher = "赵副教授",
             classroom = "一教308",
-            day = 3, startNode = 6, step = 2, startWeek = 1, endWeek = 16,
+            day = 3, startNode = 6, step = 2, startWeek = 3, endWeek = 18,
             color = "#EC4899", courseCode = "MATH204", classCode = "(2026-2027-1)-MATH204-03",
             credit = 3.0, examType = "考试", courseType = "学科基础课程"
         ),
@@ -168,33 +276,24 @@ object DemoDataFactory {
             name = "制药工程导论",
             teacher = "孙教授",
             classroom = "二教102",
-            day = 4, startNode = 1, step = 2, startWeek = 1, endWeek = 12,
+            day = 4, startNode = 1, step = 2, startWeek = 3, endWeek = 14,
             color = "#0EA5E9", courseCode = "PHARM208", classCode = "(2026-2027-1)-PHARM208-01",
             credit = 2.0, examType = "考查", courseType = "专业核心课程"
         ),
-        // 故意保留一组时间冲突课程，用于演示课表并排双卡渲染
         DemoCourseSeed(
             name = "创新药研发导论",
             teacher = "吴老师",
             classroom = "卓越楼208",
-            day = 4, startNode = 6, step = 2, startWeek = 1, endWeek = 12,
+            day = 4, startNode = 6, step = 2, startWeek = 3, endWeek = 14,
             color = "#14B8A6", courseCode = "PHARM212", classCode = "(2026-2027-1)-PHARM212-01",
             credit = 1.5, examType = "考查", courseType = "专业选修课程"
         ),
-        DemoCourseSeed(
-            name = "药物分析选讲",
-            teacher = "郑老师",
-            classroom = "综合楼A106",
-            day = 4, startNode = 6, step = 2, startWeek = 1, endWeek = 12,
-            color = "#F97316", courseCode = "PHARM214", classCode = "(2026-2027-1)-PHARM214-01",
-            credit = 1.5, examType = "考查", courseType = "专业选修课程"
-        ),
-        // 单周课程示例
+        // 单周课程示例（3-17单周，均位于长学期3-18周内）
         DemoCourseSeed(
             name = "形势与政策(3)",
             teacher = "刘老师",
             classroom = "一教105",
-            day = 5, startNode = 1, step = 2, startWeek = 1, endWeek = 15, type = 1,
+            day = 5, startNode = 1, step = 2, startWeek = 3, endWeek = 17, type = 1,
             color = "#EF4444", courseCode = "POLS201", classCode = "(2026-2027-1)-POLS201-04",
             credit = 1.0, examType = "考查", courseType = "通识教育课程"
         ),
@@ -202,9 +301,48 @@ object DemoDataFactory {
             name = "体育(3) 羽毛球",
             teacher = "张教练",
             classroom = "体育馆A区",
-            day = 5, startNode = 6, step = 2, startWeek = 1, endWeek = 16,
+            day = 5, startNode = 6, step = 2, startWeek = 3, endWeek = 18,
             color = "#06B6D4", courseCode = "PE203", classCode = "(2026-2027-1)-PE203-07",
             credit = 1.0, examType = "考查", courseType = "通识教育课程"
+        )
+    )
+
+    /**
+     * 2026-2027学年 第2学期（新13节，学校预排 4 门）：1-16周长学期，17-18周考试周（无排课），19-20周短学期。
+     */
+    fun create2026Term2PresetSeeds(): List<DemoCourseSeed> = listOf(
+        DemoCourseSeed("药物化学", "林教授", "一教201", 1, 1, 2, 1, 16, color = "#3B82F6", courseCode = "PHARM301", classCode = "(2026-2027-2)-PHARM301-01", credit = 3.5, examType = "考试", courseType = "专业核心课程"),
+        DemoCourseSeed("药物化学", "林教授", "一教201", 3, 3, 2, 1, 16, color = "#3B82F6", courseCode = "PHARM301", classCode = "(2026-2027-2)-PHARM301-01", credit = 3.5, examType = "考试", courseType = "专业核心课程"),
+        DemoCourseSeed("药剂学", "孙教授", "二教305", 2, 1, 2, 1, 16, color = "#10B981", courseCode = "PHARM302", classCode = "(2026-2027-2)-PHARM302-01", credit = 3.5, examType = "考试", courseType = "专业核心课程"),
+        DemoCourseSeed("药剂学", "孙教授", "二教305", 4, 3, 2, 1, 16, color = "#10B981", courseCode = "PHARM302", classCode = "(2026-2027-2)-PHARM302-01", credit = 3.5, examType = "考试", courseType = "专业核心课程"),
+        DemoCourseSeed("马克思主义基本原理", "刘老师", "一教105", 1, 6, 2, 1, 16, color = "#EF4444", courseCode = "POLS202", classCode = "(2026-2027-2)-POLS202-01", credit = 3.0, examType = "考试", courseType = "思想政治理论课"),
+        DemoCourseSeed("制药专业英语", "李老师", "二教102", 5, 1, 2, 1, 16, color = "#8B5CF6", courseCode = "ENG203", classCode = "(2026-2027-2)-ENG203-01", credit = 2.0, examType = "考查", courseType = "大学外语")
+    )
+
+    fun createAllDemoSemesterTables(): List<DemoSemesterTableSeed> = listOf(
+        DemoSemesterTableSeed(
+            tableName = "2025-2026学年 第1学期",
+            xnm = "2025", xqm = "3",
+            startDate = "2025-09-08", nodes = 12, timeTable = 2,
+            isDefault = false, seeds = create2025Term1Seeds()
+        ),
+        DemoSemesterTableSeed(
+            tableName = "2025-2026学年 第2学期",
+            xnm = "2025", xqm = "12",
+            startDate = "2026-03-02", nodes = 12, timeTable = 2,
+            isDefault = false, seeds = create2025Term2Seeds()
+        ),
+        DemoSemesterTableSeed(
+            tableName = DEMO_SEMESTER_TITLE,
+            xnm = DEMO_CURRENT_YEAR, xqm = "3",
+            startDate = DEMO_START_DATE, nodes = 13, timeTable = 1,
+            isDefault = true, seeds = createTimetableSeeds()
+        ),
+        DemoSemesterTableSeed(
+            tableName = "2026-2027学年 第2学期",
+            xnm = DEMO_TARGET_YEAR, xqm = DEMO_TARGET_XQM,
+            startDate = "2027-02-22", nodes = 13, timeTable = 1,
+            isDefault = false, seeds = create2026Term2PresetSeeds()
         )
     )
 
@@ -228,7 +366,14 @@ object DemoDataFactory {
     )
 
     fun createTimetableData(xnm: String = DEMO_CURRENT_YEAR, xqm: String = DEMO_CURRENT_TERM): TimetableData {
-        val items = createTimetableSeeds().mapIndexed { idx, s ->
+        val normTerm = when (xqm) {
+            "1", "3" -> "3"
+            "2", "12" -> "12"
+            else -> "3"
+        }
+        val matched = createAllDemoSemesterTables().firstOrNull { it.xnm == xnm && it.xqm == normTerm }
+        val seeds = matched?.seeds ?: createTimetableSeeds()
+        val items = seeds.mapIndexed { idx, s ->
             val weeks = (s.startWeek..s.endWeek).filter { w ->
                 when (s.type) {
                     1 -> w % 2 != 0
