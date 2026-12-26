@@ -246,6 +246,7 @@ class TronClassDataCacheManager(private val context: Context) {
     fun getTodosCacheTime(): Long = tcPrefs.getTodosCacheTime()
 
     fun warmUpHomeCache(studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         try {
             getCachedCourses(studentId)
             getCachedTodos(studentId)
@@ -669,6 +670,7 @@ class TronClassDataCacheManager(private val context: Context) {
     }
 
     fun clearAccountDataCache(studentId: String) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (studentId.isBlank()) return
         val prefix = "${studentId.trim()}_"
         listOf(

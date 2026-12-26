@@ -383,6 +383,7 @@ class ChaoXingPreferences(private val context: Context) {
     }
 
     fun warmUp(studentId: String? = null) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         try {
             isLoggedIn(studentId)
             getCachedCourses(studentId)

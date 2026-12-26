@@ -1199,10 +1199,17 @@ class TronClassFragment : Fragment() {
         )
     }
 
+    private fun activePortalAccountId(appCtx: Context): String =
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+        } else {
+            AuthPreferences.currentStudentId(appCtx).trim()
+        }
+
     private fun startInitialCacheAndSync() {
         val ctx = context ?: return
         val appCtx = ctx.applicationContext
-        val requestAccount = AuthPreferences.currentStudentId(appCtx).trim()
+        val requestAccount = activePortalAccountId(appCtx)
         initialLoadJob?.cancel()
         initialLoadJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -1210,7 +1217,9 @@ class TronClassFragment : Fragment() {
                 val tcMetaBefore = tcPrefs.warmUp(requestAccount)
                 val tcUserNo = tcMetaBefore.userNo?.trim()
                 var accountReset = false
-                if (requestAccount.isNotEmpty() && !tcUserNo.isNullOrEmpty() && !tcUserNo.equals(requestAccount, ignoreCase = true)) {
+                if (!cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive &&
+                    requestAccount.isNotEmpty() && !tcUserNo.isNullOrEmpty() && !tcUserNo.equals(requestAccount, ignoreCase = true)
+                ) {
                     Log.w(TAG, "TronClass account ($tcUserNo) does not match JWGL student ($requestAccount). Resetting session.")
                     tcPrefs.clearSession(requestAccount)
                     TronClassDataCacheManager.getInstance(appCtx).clearAccountDataCache(requestAccount)
@@ -1229,7 +1238,7 @@ class TronClassFragment : Fragment() {
                     accountReset = accountReset
                 )
             }
-            if (_binding == null || AuthPreferences.currentStudentId(appCtx).trim() != requestAccount) return@launch
+            if (_binding == null || activePortalAccountId(appCtx) != requestAccount) return@launch
 
             isTronClassLoggedInCached = result.tcLoggedIn
             isChaoXingLoggedInCached = result.cxLoggedIn
@@ -1272,7 +1281,7 @@ class TronClassFragment : Fragment() {
 
         val ctx = context ?: return
         val appCtx = ctx.applicationContext
-        val requestAccount = AuthPreferences.currentStudentId(appCtx)
+        val requestAccount = activePortalAccountId(appCtx)
         localCacheJob?.cancel()
         localCacheJob = viewLifecycleOwner.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -1285,7 +1294,7 @@ class TronClassFragment : Fragment() {
                     accountReset = false
                 )
             }
-            if (_binding == null || AuthPreferences.currentStudentId(appCtx) != requestAccount) return@launch
+            if (_binding == null || activePortalAccountId(appCtx) != requestAccount) return@launch
 
             isTronClassLoggedInCached = result.tcLoggedIn
             isChaoXingLoggedInCached = result.cxLoggedIn
@@ -1303,6 +1312,7 @@ class TronClassFragment : Fragment() {
     }
 
     private fun autoPerformTronClassSsoLogin() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (isAutoAuthenticatingTronClass) return
         isAutoAuthenticatingTronClass = true
         binding.tvTronClassUserName.text = "正在同步认证..."
@@ -1373,11 +1383,13 @@ class TronClassFragment : Fragment() {
     }
 
     fun promptTronClassLogin() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val intent = Intent(requireContext(), TronClassLoginActivity::class.java)
         tronClassLoginLauncher.launch(intent)
     }
 
     fun promptChaoXingLogin() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         val ctx = context ?: return
         val progress = ProgressDialog(ctx).apply {
             setMessage("正在通过学校统一身份认证 (SSO) 登录学习通...")

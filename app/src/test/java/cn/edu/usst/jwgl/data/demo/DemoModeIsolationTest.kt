@@ -35,6 +35,10 @@ class DemoModeIsolationTest {
         assertEquals(2, grades.semesters.size)
         assertTrue(grades.totalCredits > 30.0)
         assertTrue(grades.cumulativeGpa in 3.5..4.5)
+        grades.semesters.flatMap { it.courses }.forEach { course ->
+            assertFalse("regularRatio should not include %: ${course.regularRatio}", course.regularRatio.contains("%"))
+            assertFalse("finalRatio should not include %: ${course.finalRatio}", course.finalRatio.contains("%"))
+        }
 
         val progress = DemoModeManager.demoAcademicProgress()
         assertEquals("制药工程（演示）", progress.majorName)

@@ -234,6 +234,13 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun getSessionMetaFast(studentId: String? = null): SessionMeta? {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return SessionMeta(
+                isLoggedIn = true,
+                userName = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile().name,
+                userNo = cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+            )
+        }
         val secure = cachedSecurePrefs ?: return null
         val prefix = getAccountPrefix(studentId)
         return sessionMetaBuckets[secure]?.get(prefix)
@@ -262,6 +269,13 @@ class TronClassPreferences(private val context: Context) {
     }
 
     fun warmUp(studentId: String? = null): SessionMeta {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
+            return SessionMeta(
+                isLoggedIn = true,
+                userName = cn.edu.usst.jwgl.data.demo.DemoModeManager.demoProfile().name,
+                userNo = cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+            )
+        }
         return try {
             val meta = readAndCacheSessionMeta(studentId)
             getCachedCourses(studentId)

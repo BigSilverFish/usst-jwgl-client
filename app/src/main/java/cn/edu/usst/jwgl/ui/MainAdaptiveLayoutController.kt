@@ -127,7 +127,7 @@ internal class MainAdaptiveLayoutController(
         if (isBottomMode) {
             closeNavDrawer()
             binding.drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-            binding.blurViewBottomNav.visibility = View.VISIBLE
+            binding.blurViewBottomNav.visibility = if (currentTab == MainTab.SANDBOX) View.GONE else View.VISIBLE
             binding.tabBottomGrades.visibility = if (isGradesFoldedIntoMore()) View.GONE else View.VISIBLE
             activity.ensureBottomNavBlur()
 
@@ -161,7 +161,7 @@ internal class MainAdaptiveLayoutController(
             MotionHelper.resetAndHide(binding.blurViewBottomNav)
             return
         }
-        val shouldShow = true
+        val shouldShow = (tab != MainTab.SANDBOX)
         MotionHelper.animateBottomBarVisibility(
             view = binding.blurViewBottomNav,
             show = shouldShow,
@@ -418,7 +418,7 @@ internal class MainAdaptiveLayoutController(
         val foldGrades = isGradesFoldedIntoMore()
         val isMoreSection = tab == MainTab.MORE_FEATURES ||
                 tab == MainTab.COURSE_SEARCH ||
-
+                tab == MainTab.SANDBOX ||
                 tab == MainTab.FREE_CLASSROOM ||
                 tab == MainTab.EXAM_QUERY ||
                 tab == MainTab.GRADE_REPORTS ||
