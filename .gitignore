@@ -60,7 +60,9 @@ usst-jwgl-client-improved/
 /menu_list.json
 /usst_buildings.csv
 /walkthrough.md
-/docs/
+/docs/*
+!/docs/SHOWCASE.md
+!/docs/images/
 /PRD-*.md
 /dev-addon/
 node_modules/

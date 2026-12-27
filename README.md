@@ -36,6 +36,28 @@
 
 ---
 
+## 🖼️ 界面预览
+
+> 以下教务与课程门户截图均来自内置**免登录演示模式**（纯内存模拟数据），课程直录播为合流播放实机画面。
+
+<p align="center">
+  <img src="docs/images/live_player_landscape_blurred.webp" width="84%" alt="课程直录播教室全景与悬浮字幕" />
+</p>
+
+<p align="center">
+  <img src="docs/images/phone_timetable.webp" width="26%" alt="手机端智能周课表" />
+  &nbsp;&nbsp;
+  <img src="docs/images/phone_tronclass.webp" width="26%" alt="手机端双平台课程门户" />
+  &nbsp;&nbsp;
+  <img src="docs/images/phone_ranking.webp" width="26%" alt="手机端学业排名与趋势" />
+</p>
+
+<p align="center">
+  <a href="docs/SHOWCASE.md"><strong>👉 查看完整实机展示（手机深色 · 平板横屏双栏 · 课程直录播与字幕）</strong></a>
+</p>
+
+---
+
 ## ✨ 核心功能
 
 ### 1. 课程门户（一网畅学 + 超星学习通）
