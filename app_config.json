@@ -7,8 +7,8 @@
     "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.4",
     "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.4/app-release.apk",
     "sha256": "d2ffe7dedc0528e222fffeb0e7ce7c25308abf2197ce5d638e8eb1909e15a6b7",
-    "min_version_code": 20,
-    "force_update": true
+    "min_version_code": 19,
+    "force_update": false
   },
   "semester_config": {
     "current_semester": "2026-2027-1",
