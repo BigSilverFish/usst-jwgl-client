@@ -224,9 +224,8 @@ class LiveNativePlayerActivity : AppCompatActivity() {
     }
 
     private fun setupWindowInsetsAndBack() {
-        @Suppress("DEPRECATION")
-        window.statusBarColor = Color.BLACK
-        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        applySystemBarAppearance(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val top = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top
@@ -252,6 +251,40 @@ class LiveNativePlayerActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBarAppearance(landscape: Boolean) {
+        val isDarkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        window.statusBarColor = Color.BLACK
+        controller.isAppearanceLightStatusBars = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (landscape) {
+            binding.root.setBackgroundColor(Color.BLACK)
+            window.navigationBarColor = Color.BLACK
+            controller.isAppearanceLightNavigationBars = false
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            binding.root.setBackgroundColor(ContextCompat.getColor(this, R.color.live_media_surface))
+            window.navigationBarColor = if (!isDarkMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                Color.parseColor("#55000000")
+            } else {
+                Color.TRANSPARENT
+            }
+            controller.isAppearanceLightNavigationBars = !isDarkMode
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isLandscape && !isInPip) {
+            applySystemBarAppearance(landscape = true)
+        }
     }
 
     private fun resolveInitialOptionIndex(
@@ -1793,10 +1826,6 @@ class LiveNativePlayerActivity : AppCompatActivity() {
             binding.statusBarSpacer.visibility = View.GONE
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT
             binding.panelPortraitTranscript.visibility = View.GONE
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                hide(WindowInsetsCompat.Type.systemBars())
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
         } else {
             binding.statusBarSpacer.visibility = if (isInPip) View.GONE else View.VISIBLE
             if (statusBarTopInsetPx > 0) {
@@ -1808,8 +1837,8 @@ class LiveNativePlayerActivity : AppCompatActivity() {
             lp.height = (screenWidth * 9) / 16
             binding.panelPortraitTranscript.visibility = if (isInPip) View.GONE else View.VISIBLE
             binding.fullscreenSubtitleFloat.visibility = View.GONE
-            WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         }
+        applySystemBarAppearance(landscape)
         binding.playerContainer.layoutParams = lp
     }
 
