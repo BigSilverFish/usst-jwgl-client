@@ -6,12 +6,16 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -74,6 +78,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URI
 
 class JwglWebActivity : AppCompatActivity() {
 
@@ -106,6 +111,31 @@ class JwglWebActivity : AppCompatActivity() {
         private const val MENU_TOGGLE_CHASE_FRAME = Menu.FIRST + 103
         private const val MENU_SYNC_LIVE_NOW = Menu.FIRST + 104
         private const val MENU_LIVE_MEDIA_PANEL = Menu.FIRST + 110
+
+        internal fun sanitizeExternalBrowserUrl(rawUrl: String): String {
+            val host = runCatching { URI(rawUrl).host?.lowercase() }.getOrNull()
+                ?: return rawUrl
+            if (host != "live.usst.edu.cn") return rawUrl
+            val lower = rawUrl.lowercase()
+            if (!lower.contains("type=cas")) return rawUrl
+            return when {
+                lower.contains("jy-application-resourcemanage-ui") ->
+                    "https://live.usst.edu.cn/jy-application-resourcemanage-ui/"
+                lower.contains("jy-mobile-resourcemanage-ui") ->
+                    "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/"
+                else -> rawUrl
+            }
+        }
+
+        internal fun resolveDesktopToggleTargetUrl(
+            currentUrl: String?,
+            fallbackTargetUrl: String,
+            isDesktopMode: Boolean
+        ): String? {
+            val effective = (currentUrl ?: fallbackTargetUrl).lowercase()
+            if (!effective.contains("live.usst.edu.cn")) return null
+            return if (isDesktopMode) LIVE_DESKTOP_TARGET_URL else LIVE_TARGET_URL
+        }
 
         fun createChaoXingSignIntent(
             context: Context,
@@ -507,13 +537,19 @@ class JwglWebActivity : AppCompatActivity() {
                     isDesktopMode = !isDesktopMode
                     applyUserAgent(binding.webView.url ?: targetUrl)
                     updateDesktopMenuItemTitle()
-                    binding.webView.reload()
+                    val nextLiveUrl = resolveDesktopToggleTargetUrl(binding.webView.url, targetUrl, isDesktopMode)
+                    if (nextLiveUrl != null) {
+                        CookieSyncHelper.clearStaleLiveRootSessionCookies()
+                        binding.webView.loadUrl(nextLiveUrl)
+                    } else {
+                        binding.webView.reload()
+                    }
                     val toastText = if (isDesktopMode) "已切换至电脑版视图" else "已切换至手机版视图"
                     Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
                     true
                 }
                 R.id.action_open_external -> {
-                    val currentUrl = binding.webView.url ?: targetUrl
+                    val currentUrl = sanitizeExternalBrowserUrl(binding.webView.url ?: targetUrl)
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)))
                     } catch (e: Exception) {
@@ -1260,6 +1296,42 @@ class JwglWebActivity : AppCompatActivity() {
 
             }
 
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                Log.w(
+                    TAG,
+                    "onReceivedError: mainFrame=${request?.isForMainFrame}, code=${error?.errorCode}, desc=${error?.description}, url=${request?.url}"
+                )
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                Log.w(
+                    TAG,
+                    "onReceivedHttpError: mainFrame=${request?.isForMainFrame}, status=${errorResponse?.statusCode}, url=${request?.url}"
+                )
+            }
+
+            override fun onReceivedSslError(
+                view: WebView?,
+                handler: SslErrorHandler?,
+                error: SslError?
+            ) {
+                Log.w(
+                    TAG,
+                    "onReceivedSslError: primaryError=${error?.primaryError}, url=${error?.url}"
+                )
+                super.onReceivedSslError(view, handler, error)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val scheme = uri.scheme?.lowercase() ?: return true
@@ -1413,23 +1485,27 @@ class JwglWebActivity : AppCompatActivity() {
             }
 
             if (isLiveUrl) {
-                // 直录播平台：后台通过 CAS SSO 静默换取 live 会话 Cookie，注入后直达课程列表
-                binding.layoutLoading.visibility = View.VISIBLE
-                binding.tvLoadingMessage.text = "正在为课程直录播平台认证登录会话..."
+                // 直录播平台：仅预热并同步 CAS 全局会话 (CASTGC)，让 WebView 自身走 OAuth2 授权回调，
+                // 避免后台代走 /oauth2/callback 后把带 ?type=cas 的回调页直接喂给 WebView 造成 /authority/me 500 白屏死锁。
+                val trimmedId = studentId.trim()
+                val hasFreshCasTgc = JwglClient.getSessionOwnerStudentId() == trimmedId &&
+                    JwglClient.getCookies().any { it.name.equals("CASTGC", ignoreCase = true) }
 
-                lifecycleScope.launch {
-                    val preAuthResult = withContext(Dispatchers.IO) {
-                        JwglClient.preAuthCasService(effectiveTargetUrl, studentId, password)
-                    }
-
+                if (hasFreshCasTgc) {
                     binding.layoutLoading.visibility = View.GONE
                     CookieSyncHelper.syncJwglCookiesToWebView()
+                    binding.webView.loadUrl(effectiveTargetUrl)
+                } else {
+                    binding.layoutLoading.visibility = View.VISIBLE
+                    binding.tvLoadingMessage.text = "正在为课程直录播平台认证登录会话..."
 
-                    preAuthResult.onSuccess { finalUrl ->
-                        Log.d(TAG, "Live pre-auth succeeded, loading $finalUrl")
-                        binding.webView.loadUrl(finalUrl)
-                    }.onFailure { e ->
-                        Log.w(TAG, "Live pre-auth failed, fallback to direct load", e)
+                    lifecycleScope.launch {
+                        val ensured = withContext(Dispatchers.IO) {
+                            JwglClient.ensureSession(this@JwglWebActivity)
+                        }
+                        Log.d(TAG, "Live CAS session warm-up ensured=$ensured, loading $effectiveTargetUrl")
+                        binding.layoutLoading.visibility = View.GONE
+                        CookieSyncHelper.syncJwglCookiesToWebView()
                         binding.webView.loadUrl(effectiveTargetUrl)
                     }
                 }
@@ -1545,6 +1621,7 @@ class JwglWebActivity : AppCompatActivity() {
             binding.webView.webChromeClient?.onHideCustomView()
         }
         binding.webView.stopLoading()
+        (binding.webView.parent as? ViewGroup)?.removeView(binding.webView)
         binding.webView.destroy()
         super.onDestroy()
     }

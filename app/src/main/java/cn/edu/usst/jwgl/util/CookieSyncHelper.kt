@@ -37,6 +37,42 @@ object CookieSyncHelper {
         }
     }
 
+    internal fun shouldMirrorCookieToRootPath(
+        cleanDomain: String,
+        cookiePath: String,
+        cookieName: String
+    ): Boolean {
+        if (cookiePath == "/") return false
+        val lowerDomain = cleanDomain.trimStart('.').lowercase()
+        if (lowerDomain == "live.usst.edu.cn") return false
+        val isCasHost = lowerDomain == "ids6.usst.edu.cn" ||
+            lowerDomain == "ids.usst.edu.cn" ||
+            lowerDomain == "cas.usst.edu.cn" ||
+            lowerDomain.endsWith("webvpn.usst.edu.cn")
+        val isGlobalSso = cookieName.equals("CASTGC", ignoreCase = true) ||
+            cookieName.equals("iPlanetDirectoryPro", ignoreCase = true) ||
+            cookieName.contains("SSO", ignoreCase = true)
+        return isCasHost || isGlobalSso
+    }
+
+    /**
+     * 清理旧版本误写入 live.usst.edu.cn 根路径的 jy-application-resourcemanage 会话 Cookie，
+     * 防止 WebView 同时携带两份同名 Cookie 导致 /authority/me 返回 500。
+     */
+    fun clearStaleLiveRootSessionCookies() {
+        try {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            cookieManager.setCookie(
+                "https://live.usst.edu.cn/",
+                "jy-application-resourcemanage=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+            )
+            cookieManager.flush()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to clear stale live root session cookie", e)
+        }
+    }
+
     /**
      * 将 JwglClient (OkHttp) 中的 CAS SSO 与教务会话 Cookie 同步至 Android 系统的 WebView CookieManager
      */
@@ -44,6 +80,7 @@ object CookieSyncHelper {
         try {
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(true)
+            clearStaleLiveRootSessionCookies()
 
             val cookies = JwglClient.getCookies()
             if (cookies.isEmpty()) {
@@ -61,9 +98,11 @@ object CookieSyncHelper {
                 val exactCookieStr = "${cookie.name}=${cookie.value}; Path=${cookie.path}$secureAttr$httpOnlyAttr"
                 cookieManager.setCookie(originUrl, exactCookieStr)
 
-                // 2. 针对根路径注入，使子路径如 /authserver/login 继承
-                val rootCookieStr = "${cookie.name}=${cookie.value}; Path=/$secureAttr$httpOnlyAttr"
-                cookieManager.setCookie("https://$cleanDomain/", rootCookieStr)
+                // 2. 仅对 CAS/SSO 认证域或全局 SSO 凭证镜像至根路径，避免污染 live 等子系统的子路径会话 Cookie
+                if (shouldMirrorCookieToRootPath(cleanDomain, cookie.path, cookie.name)) {
+                    val rootCookieStr = "${cookie.name}=${cookie.value}; Path=/$secureAttr$httpOnlyAttr"
+                    cookieManager.setCookie("https://$cleanDomain/", rootCookieStr)
+                }
 
                 // 3. 只有全局 SSO 凭证（如 CASTGC、iPlanetDirectoryPro）或原域本就是根域通配的 Cookie 才允许跨子域广播
                 // 严禁将 ids6/jwgl/live 专用的 JSESSIONID 等局部 Session 覆盖到其他子域，否则会破坏各子系统的登录态
@@ -124,23 +163,24 @@ object CookieSyncHelper {
             cookieManager.flush()
 
             val targets = listOf(
-                "https://jwgl.usst.edu.cn/jwglxt/" to "jwgl.usst.edu.cn",
-                "https://jwgl.usst.edu.cn/" to "jwgl.usst.edu.cn",
-                "https://ids6.usst.edu.cn/authserver/" to "ids6.usst.edu.cn",
-                "https://ids6.usst.edu.cn/" to "ids6.usst.edu.cn",
-                "https://cas.usst.edu.cn/authserver/" to "cas.usst.edu.cn",
-                "https://cas.usst.edu.cn/" to "cas.usst.edu.cn",
-                "https://live.usst.edu.cn/" to "live.usst.edu.cn",
-                "https://new2017.usst.edu.cn/" to "new2017.usst.edu.cn",
-                "https://new2017.webvpn.usst.edu.cn/" to "new2017.webvpn.usst.edu.cn",
-                "https://ids6-443.webvpn.usst.edu.cn/" to "ids6-443.webvpn.usst.edu.cn",
-                "https://webvpn.usst.edu.cn/" to "webvpn.usst.edu.cn",
-                "https://ehall.usst.edu.cn/" to "ehall.usst.edu.cn",
-                "https://usst.edu.cn/" to "usst.edu.cn"
+                Triple("https://jwgl.usst.edu.cn/jwglxt/", "jwgl.usst.edu.cn", "/"),
+                Triple("https://jwgl.usst.edu.cn/", "jwgl.usst.edu.cn", "/"),
+                Triple("https://ids6.usst.edu.cn/authserver/", "ids6.usst.edu.cn", "/"),
+                Triple("https://ids6.usst.edu.cn/", "ids6.usst.edu.cn", "/"),
+                Triple("https://cas.usst.edu.cn/authserver/", "cas.usst.edu.cn", "/"),
+                Triple("https://cas.usst.edu.cn/", "cas.usst.edu.cn", "/"),
+                Triple("https://live.usst.edu.cn/jy-application-resourcemanage/", "live.usst.edu.cn", "/jy-application-resourcemanage/"),
+                Triple("https://live.usst.edu.cn/", "live.usst.edu.cn", "/"),
+                Triple("https://new2017.usst.edu.cn/", "new2017.usst.edu.cn", "/"),
+                Triple("https://new2017.webvpn.usst.edu.cn/", "new2017.webvpn.usst.edu.cn", "/"),
+                Triple("https://ids6-443.webvpn.usst.edu.cn/", "ids6-443.webvpn.usst.edu.cn", "/"),
+                Triple("https://webvpn.usst.edu.cn/", "webvpn.usst.edu.cn", "/"),
+                Triple("https://ehall.usst.edu.cn/", "ehall.usst.edu.cn", "/"),
+                Triple("https://usst.edu.cn/", "usst.edu.cn", "/")
             )
 
             val cookiesToAdd = mutableListOf<Cookie>()
-            for ((url, domain) in targets) {
+            for ((url, domain, cookiePath) in targets) {
                 val cookieHeader = cookieManager.getCookie(url) ?: continue
                 val parts = cookieHeader.split(";")
                 for (part in parts) {
@@ -150,12 +190,19 @@ object CookieSyncHelper {
                     if (eqIdx > 0) {
                         val name = trimmed.substring(0, eqIdx).trim()
                         val value = trimmed.substring(eqIdx + 1).trim()
+                        // 防止 live.usst.edu.cn 根路径残留的同名会话 Cookie 重新回流到 MemoryCookieJar
+                        if (cookiePath == "/" &&
+                            domain == "live.usst.edu.cn" &&
+                            name.equals("jy-application-resourcemanage", ignoreCase = true)
+                        ) {
+                            continue
+                        }
                         try {
                             val cookie = Cookie.Builder()
                                 .name(name)
                                 .value(value)
                                 .domain(domain)
-                                .path("/")
+                                .path(cookiePath)
                                 .build()
                             cookiesToAdd.add(cookie)
                         } catch (e: Exception) {

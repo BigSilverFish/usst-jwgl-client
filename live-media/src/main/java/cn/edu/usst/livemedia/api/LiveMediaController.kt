@@ -3,6 +3,7 @@ package cn.edu.usst.livemedia.api
 import android.content.Context
 import android.util.Log
 import android.webkit.WebResourceRequest
+import android.webkit.WebView
 import android.widget.Toast
 import androidx.fragment.app.FragmentManager
 import cn.edu.usst.livemedia.asr.AsrEngine
@@ -115,6 +116,8 @@ class LiveMediaController(
         private const val TAG = "LiveMediaCtrl"
     }
 
+    @Volatile
+    private var isReleased = false
     private var currentIsLiveDomain = false
     private var webViewClockPollJob: Job? = null
     private var delayedResniffJob: Job? = null
@@ -137,8 +140,7 @@ class LiveMediaController(
             suppressedRouteKey = curUrl
             Log.d(TAG, "NativePlayer closed (stayOnWeb=$stayOnWebPage, suppressed=$curUrl)")
             if (!stayOnWebPage && isPlaybackRoute(curUrl)) {
-                val webView = hostBridge.getWebView()
-                webView.post {
+                runOnActiveWebView { webView ->
                     if (webView.canGoBack()) {
                         webView.goBack()
                     }
@@ -271,8 +273,8 @@ class LiveMediaController(
         stateStore.setWatermarkRemovalEnabled(enabled)
         settingsStore.setWatermarkRemovalEnabled(enabled)
         val js = "window.UsstWatermarkRemover && window.UsstWatermarkRemover.setEnabled(${enabled});"
-        hostBridge.getWebView().post {
-            hostBridge.getWebView().evaluateJavascript(js, null)
+        runOnActiveWebView { webView ->
+            webView.evaluateJavascript(js, null)
         }
     }
 
@@ -313,8 +315,8 @@ class LiveMediaController(
             return
         }
         // Pause in-page WebView video before native playback takeover
-        hostBridge.getWebView().post {
-            hostBridge.getWebView().evaluateJavascript(
+        runOnActiveWebView { webView ->
+            webView.evaluateJavascript(
                 "Array.from(document.querySelectorAll('video')).forEach(function(v){try{v.pause();}catch(e){}});",
                 null
             )
@@ -632,10 +634,18 @@ class LiveMediaController(
         }
     }
 
-    private fun injectCoreScripts() {
+    private inline fun runOnActiveWebView(crossinline block: (WebView) -> Unit) {
+        if (isReleased) return
         val webView = hostBridge.getWebView()
-        val wmEnabled = stateStore.snapshot.value.watermarkRemovalEnabled
         webView.post {
+            if (isReleased) return@post
+            block(webView)
+        }
+    }
+
+    private fun injectCoreScripts() {
+        val wmEnabled = stateStore.snapshot.value.watermarkRemovalEnabled
+        runOnActiveWebView { webView ->
             if (snifferJs.isNotBlank()) {
                 webView.evaluateJavascript(snifferJs, null)
             }
@@ -651,8 +661,8 @@ class LiveMediaController(
     private fun postCommandToWebView(type: String, payloadJson: String) {
         val quotedType = JSONObject.quote(type)
         val js = "window.postMessage({source:'USST_LIVE_COMMAND',type:$quotedType,payload:$payloadJson},'*');"
-        hostBridge.getWebView().post {
-            hostBridge.getWebView().evaluateJavascript(js, null)
+        runOnActiveWebView { webView ->
+            webView.evaluateJavascript(js, null)
         }
     }
 
@@ -677,12 +687,12 @@ class LiveMediaController(
         webViewClockPollJob = null
         if (!enabled) return
         webViewClockPollJob = scope.launch(Dispatchers.Main) {
-            while (isActive) {
+            while (isActive && !isReleased) {
                 val webView = hostBridge.getWebView()
                 webView.evaluateJavascript(
                     "window.__usst_read_player_clock ? window.__usst_read_player_clock() : '__MISSING__'"
                 ) { raw ->
-                    if (raw == null || raw == "null") return@evaluateJavascript
+                    if (isReleased || raw == null || raw == "null") return@evaluateJavascript
                     val unwrapped = runCatching {
                         if (raw.startsWith("\"") && raw.endsWith("\"")) {
                             JSONTokener(raw).nextValue().toString()
@@ -710,6 +720,7 @@ class LiveMediaController(
     }
 
     fun release() {
+        isReleased = true
         webViewClockPollJob?.cancel()
         webViewClockPollJob = null
         delayedResniffJob?.cancel()
