@@ -69,7 +69,7 @@
             android:layout_marginTop="3dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="学号: 2400000001 · 计算机2401班 · 光电学院"
+            android:text="学号: --"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 

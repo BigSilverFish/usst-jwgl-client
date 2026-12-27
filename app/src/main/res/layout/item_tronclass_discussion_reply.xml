@@ -59,7 +59,7 @@
                         android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold"
-                        tools:text="测试同学" />
+                        tools:text="同学" />
 
                     <TextView
                         android:id="@+id/tvReplyRoleBadge"

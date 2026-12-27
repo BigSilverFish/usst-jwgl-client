@@ -83,7 +83,7 @@
                                     android:id="@+id/tvTronClassUserName"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="测试同学"
+                                    android:text="同学"
                                     android:textColor="#FFFFFF"
                                     android:textSize="20sp"
                                     android:textStyle="bold" />
@@ -93,7 +93,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="3dp"
-                                    android:text="学号: 2400000001"
+                                    android:text="学号: --"
                                     android:textColor="#E0FFFFFF"
                                     android:textSize="13sp" />
 
