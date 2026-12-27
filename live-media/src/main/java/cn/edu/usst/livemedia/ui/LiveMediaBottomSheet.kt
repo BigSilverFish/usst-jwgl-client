@@ -137,9 +137,6 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun setupTopActions(ctrl: LiveMediaController) {
-        binding.switchWatermark.setOnCheckedChangeListener { _, isChecked ->
-            ctrl.setWatermarkRemovalEnabled(isChecked)
-        }
         binding.switchOverlay.setOnCheckedChangeListener { _, isChecked ->
             ctrl.setOverlayVisible(isChecked)
         }
@@ -397,9 +394,6 @@ class LiveMediaBottomSheet : BottomSheetDialogFragment() {
                             "live" -> "直播"
                             "vod" -> "点播"
                             else -> "浏览中"
-                        }
-                        if (binding.switchWatermark.isChecked != snap.watermarkRemovalEnabled) {
-                            binding.switchWatermark.isChecked = snap.watermarkRemovalEnabled
                         }
                         streamAdapter.submitList(snap.streams)
                         binding.layoutNativePlayerEntry.visibility = if (snap.streams.isEmpty()) View.GONE else View.VISIBLE

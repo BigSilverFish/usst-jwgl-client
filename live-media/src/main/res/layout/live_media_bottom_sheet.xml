@@ -56,21 +56,9 @@
             android:orientation="horizontal">
 
             <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchWatermark"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:checked="true"
-                android:singleLine="true"
-                android:text="去水印"
-                android:textColor="@color/live_media_text_primary"
-                android:textSize="13sp" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchOverlay"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:singleLine="true"
                 android:text="悬浮字幕"

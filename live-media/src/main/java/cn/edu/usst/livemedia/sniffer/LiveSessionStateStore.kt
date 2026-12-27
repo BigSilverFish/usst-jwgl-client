@@ -28,8 +28,7 @@ data class LiveSessionSnapshot(
     val streams: List<MediaStream> = emptyList(),
     val episodes: List<CourseEpisode> = emptyList(),
     val platformCaptions: List<PlatformCaptionItem> = emptyList(),
-    val playbackClock: PlaybackClock? = null,
-    val watermarkRemovalEnabled: Boolean = true
+    val playbackClock: PlaybackClock? = null
 )
 
 class LiveSessionStateStore {
@@ -37,11 +36,8 @@ class LiveSessionStateStore {
     val snapshot: StateFlow<LiveSessionSnapshot> = _snapshot.asStateFlow()
 
     fun resetForNewNavigation(pageUrl: String) {
-        _snapshot.update { prev ->
-            LiveSessionSnapshot(
-                pageUrl = pageUrl,
-                watermarkRemovalEnabled = prev.watermarkRemovalEnabled
-            )
+        _snapshot.update {
+            LiveSessionSnapshot(pageUrl = pageUrl)
         }
     }
 
@@ -62,10 +58,7 @@ class LiveSessionStateStore {
                     playbackClock = null
                 )
             } else {
-                LiveSessionSnapshot(
-                    pageUrl = cleanNew,
-                    watermarkRemovalEnabled = prev.watermarkRemovalEnabled
-                )
+                LiveSessionSnapshot(pageUrl = cleanNew)
             }
         }
     }
@@ -76,10 +69,6 @@ class LiveSessionStateStore {
 
     fun clearStreamsForEpisodeSwitch() {
         _snapshot.update { it.copy(streams = emptyList(), playbackClock = null) }
-    }
-
-    fun setWatermarkRemovalEnabled(enabled: Boolean) {
-        _snapshot.update { it.copy(watermarkRemovalEnabled = enabled) }
     }
 
     fun updateMeta(

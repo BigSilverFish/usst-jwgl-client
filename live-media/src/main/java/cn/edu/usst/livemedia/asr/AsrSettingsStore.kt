@@ -42,7 +42,6 @@ class AsrSettingsStore(context: Context) {
         private const val KEY_OVERLAY_VISIBLE = "overlay_visible"
         private const val KEY_OVERLAY_FONT_SP = "overlay_font_sp"
         private const val KEY_OVERLAY_BG_ALPHA = "overlay_bg_alpha"
-        private const val KEY_WATERMARK_REMOVAL = "watermark_removal"
         private const val KEY_AUTO_NATIVE_PLAYER = "auto_native_player"
         private const val KEY_HOTWORDS = "asr_hotwords"
         private const val KEY_LLM_PRESET = "llm_preset"
@@ -307,12 +306,6 @@ class AsrSettingsStore(context: Context) {
             .putFloat(KEY_OVERLAY_FONT_SP, style.fontSizeSp.coerceIn(12f, 28f))
             .putFloat(KEY_OVERLAY_BG_ALPHA, style.bgAlpha.coerceIn(0.2f, 0.95f))
             .apply()
-    }
-
-    fun isWatermarkRemovalEnabled(): Boolean = prefs.getBoolean(KEY_WATERMARK_REMOVAL, true)
-
-    fun setWatermarkRemovalEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WATERMARK_REMOVAL, enabled).commit()
     }
 
     fun isAutoNativePlayerEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_NATIVE_PLAYER, true)

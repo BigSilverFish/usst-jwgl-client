@@ -108,8 +108,6 @@ class JwglWebActivity : AppCompatActivity() {
         const val RESULT_EXTRA_CHAOXING_SIGN_COURSE_ID = "result_cx_sign_course_id"
         const val RESULT_EXTRA_CHAOXING_SIGN_CLASS_ID = "result_cx_sign_class_id"
 
-        private const val MENU_TOGGLE_CHASE_FRAME = Menu.FIRST + 103
-        private const val MENU_SYNC_LIVE_NOW = Menu.FIRST + 104
         private const val MENU_LIVE_MEDIA_PANEL = Menu.FIRST + 110
 
         internal fun sanitizeExternalBrowserUrl(rawUrl: String): String {
@@ -224,9 +222,6 @@ class JwglWebActivity : AppCompatActivity() {
     private var pendingCameraPhotoUri: Uri? = null
     private var pendingCameraPhotoFile: File? = null
 
-    private var liveChaseController: LiveStreamChaseController? = null
-    private var liveMenuItems: List<MenuItem> = emptyList()
-    private var itemToggleChaseFrame: MenuItem? = null
     private var liveMediaController: LiveMediaController? = null
     private var itemLiveMediaPanel: MenuItem? = null
 
@@ -501,21 +496,6 @@ class JwglWebActivity : AppCompatActivity() {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 isVisible = false
             }
-
-            val chaseCtrl = LiveStreamChaseController(this, binding.webView)
-            liveChaseController = chaseCtrl
-
-            val toolbarMenu = binding.toolbar.menu
-            val toggleChase = toolbarMenu.add(Menu.NONE, MENU_TOGGLE_CHASE_FRAME, 102, "直播低延迟追帧 (已开启)")
-            val syncNow = toolbarMenu.add(Menu.NONE, MENU_SYNC_LIVE_NOW, 103, "立即追赶至最新画面")
-
-            val allItems = listOf(toggleChase, syncNow)
-            allItems.forEach {
-                it.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-                it.isVisible = false
-            }
-            itemToggleChaseFrame = toggleChase
-            liveMenuItems = allItems
         }
 
         if (!isChaoXingSignMode) {
@@ -559,14 +539,6 @@ class JwglWebActivity : AppCompatActivity() {
                     }
                     true
                 }
-                MENU_TOGGLE_CHASE_FRAME -> {
-                    liveChaseController?.toggleLiveChaseFrame(item) ?: return@setOnMenuItemClickListener false
-                    true
-                }
-                MENU_SYNC_LIVE_NOW -> {
-                    liveChaseController?.triggerManualSyncLiveNow() ?: return@setOnMenuItemClickListener false
-                    true
-                }
                 MENU_LIVE_MEDIA_PANEL -> {
                     liveMediaController?.openPanel(supportFragmentManager) ?: return@setOnMenuItemClickListener false
                     true
@@ -578,16 +550,6 @@ class JwglWebActivity : AppCompatActivity() {
 
     private fun updateLiveSessionForPage(isLiveUrl: Boolean) {
         itemLiveMediaPanel?.isVisible = isLiveUrl
-        val chaseCtrl = liveChaseController ?: return
-        liveMenuItems.forEach { it.isVisible = isLiveUrl }
-        itemToggleChaseFrame?.title = if (chaseCtrl.isLiveChaseFrameEnabled) {
-            "直播低延迟追帧 (已开启)"
-        } else {
-            "直播低延迟追帧 (已暂停)"
-        }
-        if (isLiveUrl) {
-            chaseCtrl.startLiveChaseFrameGuard()
-        }
     }
 
 
@@ -1616,7 +1578,6 @@ class JwglWebActivity : AppCompatActivity() {
     override fun onDestroy() {
         chaoXingSignProbeJob?.cancel()
         chaoXingSignProbeJob = null
-        liveChaseController = null
         liveMediaController?.release()
         liveMediaController = null
         if (customVideoView != null) {

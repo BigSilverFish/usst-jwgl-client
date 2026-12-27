@@ -41,9 +41,6 @@
   }
 
   var state = {
-    chaseEnabled: true,
-    chaseInitialized: false,
-    chaseTimer: null,
     clockWatchEnabled: false,
     clockWatchTimer: null,
     clockDomListenersBound: false,
@@ -842,79 +839,6 @@
     } catch (_) {}
   }
 
-  // Live low-latency chase-frame controller (ported from LiveStreamChaseController.kt)
-  function isLiveStreamVideo(v) {
-    if (!v) return false;
-    var hash = window.location.hash || '';
-    var pathname = window.location.pathname || '';
-    if (
-      state.detectedVod && !state.detectedLive ||
-      hash.indexOf('play-video') !== -1 ||
-      hash.indexOf('videoList') !== -1 ||
-      hash.indexOf('vod') !== -1 ||
-      pathname.indexOf('vod') !== -1
-    ) {
-      return false;
-    }
-    var hasSlidingWindow = Boolean(v.seekable && v.seekable.length > 0 && v.seekable.start(0) > 10);
-    if (Number.isFinite(v.duration) && v.duration > 0 && !hasSlidingWindow) {
-      return false;
-    }
-    return v.duration === Infinity || Number.isNaN(v.duration) || hasSlidingWindow;
-  }
-
-  function checkAndChase(v) {
-    if (!state.chaseEnabled) {
-      if (v.playbackRate !== 1.0) v.playbackRate = 1.0;
-      return;
-    }
-    if (v.paused || v.ended || v.seeking || (v.readyState || 0) < 2) return;
-    if (!isLiveStreamVideo(v)) return;
-    if (!v.seekable || v.seekable.length === 0) return;
-    var liveEnd = v.seekable.end(v.seekable.length - 1);
-    var lag = liveEnd - v.currentTime;
-    if (lag <= 1.8) {
-      if (v.playbackRate !== 1.0) v.playbackRate = 1.0;
-      return;
-    }
-    if (lag >= 4.5) {
-      v.currentTime = Math.max(0, liveEnd - 0.8);
-      v.playbackRate = 1.0;
-      return;
-    }
-    if (lag > 1.8 && v.playbackRate !== 1.25) {
-      v.playbackRate = 1.25;
-    }
-  }
-
-  function startChaseGuard() {
-    if (state.chaseTimer) clearInterval(state.chaseTimer);
-    state.chaseTimer = setInterval(function () {
-      var videos = getAllVideos();
-      for (var i = 0; i < videos.length; i++) checkAndChase(videos[i]);
-    }, 1500);
-  }
-
-  function syncLiveNow() {
-    var videos = getAllVideos();
-    var list = [];
-    for (var i = 0; i < videos.length; i++) {
-      var v = videos[i];
-      if (!isLiveStreamVideo(v)) continue;
-      if (v.seekable && v.seekable.length > 0) {
-        var liveEnd = v.seekable.end(v.seekable.length - 1);
-        var beforeLag = liveEnd - v.currentTime;
-        var target = Math.max(0, liveEnd - 0.7);
-        v.currentTime = target;
-        v.playbackRate = 1.0;
-        list.push({ index: i + 1, beforeLag: beforeLag, afterLag: liveEnd - target });
-      }
-    }
-    emit('SYNC_LIVE_RESULT', { synced: list });
-  }
-
-  startChaseGuard();
-
   // Continuous resource & media element monitoring for multi-camera switch & delayed players
   if (typeof PerformanceObserver === 'function') {
     try {
@@ -995,14 +919,6 @@
           primary.play().catch(function () {});
         }
       }
-    } else if (msg.type === 'SET_CHASE_ENABLED') {
-      state.chaseEnabled = Boolean(payload.enabled);
-      if (!state.chaseEnabled) {
-        getAllVideos().forEach(function (v) { v.playbackRate = 1.0; });
-      }
-      emit('STATE_SNAPSHOT', readPageMeta());
-    } else if (msg.type === 'SYNC_LIVE_NOW') {
-      syncLiveNow();
     } else if (msg.type === 'SET_TIMED_CLOCK_WATCH') {
       setTimedClockWatch(Boolean(payload.enabled));
     } else if (msg.type === 'SELECT_EPISODE') {

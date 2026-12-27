@@ -84,7 +84,6 @@ class LiveMediaController(
     }
 
     private val snifferJs: String by lazy { loadAsset("live_core/main-world-sniffer.js") }
-    private val watermarkJs: String by lazy { loadAsset("live_core/watermark-remover.js") }
 
     private val subtitleRunner = LiveSubtitleRunner(
         context = appContext,
@@ -127,9 +126,6 @@ class LiveMediaController(
     private var suppressedRouteKey: String? = null
 
     init {
-        val wmDefault = settingsStore.isWatermarkRemovalEnabled()
-        stateStore.setWatermarkRemovalEnabled(wmDefault)
-
         LivePlaybackSessionHub.onSelectEpisodeRequested = { episodeIdx ->
             stateStore.clearStreamsForEpisodeSwitch()
             LivePlaybackSessionHub.bumpEpisodeSwitchGeneration()
@@ -221,14 +217,14 @@ class LiveMediaController(
     fun createJsBridge(): LiveSnifferBridge = LiveSnifferBridge(stateStore)
 
     fun onPageStarted(url: String?) {
-        onUrlChanged(url, isPageFinished = false, injectWatermark = false)
+        onUrlChanged(url, isPageFinished = false)
     }
 
     fun onPageFinished(url: String?) {
-        onUrlChanged(url, isPageFinished = true, injectWatermark = true)
+        onUrlChanged(url, isPageFinished = true)
     }
 
-    fun onUrlChanged(url: String?, isPageFinished: Boolean = false, injectWatermark: Boolean = true) {
+    fun onUrlChanged(url: String?, isPageFinished: Boolean = false) {
         val isLive = isLiveUrl(url)
         currentIsLiveDomain = isLive
         if (!isLive || url.isNullOrBlank()) {
@@ -241,7 +237,7 @@ class LiveMediaController(
             Log.d(TAG, "onUrlChanged(finished=$isPageFinished): $prevKey -> $cleanUrl")
             stateStore.onRouteChanged(cleanUrl)
         }
-        injectCoreScripts(includeWatermark = injectWatermark)
+        injectCoreScripts()
         requestPageResniff()
         if (isPlaybackRoute(cleanUrl) && stateStore.snapshot.value.streams.isEmpty()) {
             delayedResniffJob?.cancel()
@@ -267,15 +263,6 @@ class LiveMediaController(
         if (fragmentManager.findFragmentByTag(LiveMediaBottomSheet.TAG) != null) return
         requestPageResniff()
         LiveMediaBottomSheet.newInstance(this).show(fragmentManager, LiveMediaBottomSheet.TAG)
-    }
-
-    fun setWatermarkRemovalEnabled(enabled: Boolean) {
-        stateStore.setWatermarkRemovalEnabled(enabled)
-        settingsStore.setWatermarkRemovalEnabled(enabled)
-        val js = "window.UsstWatermarkRemover && window.UsstWatermarkRemover.setEnabled(${enabled});"
-        runOnActiveWebView { webView ->
-            webView.evaluateJavascript(js, null)
-        }
     }
 
     fun setOverlayVisible(visible: Boolean) {
@@ -643,17 +630,10 @@ class LiveMediaController(
         }
     }
 
-    private fun injectCoreScripts(includeWatermark: Boolean = true) {
-        val wmEnabled = stateStore.snapshot.value.watermarkRemovalEnabled
+    private fun injectCoreScripts() {
         runOnActiveWebView { webView ->
             if (snifferJs.isNotBlank()) {
                 webView.evaluateJavascript(snifferJs, null)
-            }
-            if (includeWatermark && watermarkJs.isNotBlank()) {
-                webView.evaluateJavascript(
-                    "$watermarkJs\nwindow.UsstWatermarkRemover && window.UsstWatermarkRemover.setEnabled($wmEnabled);",
-                    null
-                )
             }
         }
     }
