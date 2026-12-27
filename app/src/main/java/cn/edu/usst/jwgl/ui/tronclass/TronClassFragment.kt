@@ -2235,10 +2235,18 @@ class TronClassFragment : Fragment() {
             b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
             b.btnTronClassSmartSign.setTextColor(btnTextColor)
             b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(btnTextColor)
-            b.tvTronClassHeroRollcallAction.text = when (cardState) {
-                RollcallHeroCardState.ACTIVE_SIGNED -> "已签到 ✓"
-                RollcallHeroCardState.ACTIVE_UNVERIFIED -> "核实状态 ›"
-                else -> "立即签到 ›"
+            when (cardState) {
+                RollcallHeroCardState.ACTIVE_SIGNED -> {
+                    b.tvTronClassHeroRollcallAction.visibility = View.VISIBLE
+                    b.tvTronClassHeroRollcallAction.text = "已签到 ✓"
+                }
+                RollcallHeroCardState.ACTIVE_UNVERIFIED -> {
+                    b.tvTronClassHeroRollcallAction.visibility = View.VISIBLE
+                    b.tvTronClassHeroRollcallAction.text = "核实状态 ›"
+                }
+                else -> {
+                    b.tvTronClassHeroRollcallAction.visibility = View.GONE
+                }
             }
 
             val statusPrefix = when (cardState) {
@@ -2283,7 +2291,7 @@ class TronClassFragment : Fragment() {
                         }
                     }
                 }
-                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【学习通】${active.courseName} · $typeName"
+                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【学习通】${active.courseName}"
             } else {
                 val tc = active.rawTronClassRollcall
                 if (isSigned) {
@@ -2312,8 +2320,7 @@ class TronClassFragment : Fragment() {
                         }
                     }
                 }
-                val typeDesc = tc?.getTypeDisplayName() ?: active.typeDisplayName
-                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName} · $typeDesc"
+                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName}"
                 val activeRollcallId = active.effectiveId
                 if (activeRollcallId > 0 && isUnverified && currentStudentId.isNotBlank()) {
                     scheduleAutoRecheckForUnverified(active, currentStudentId)

@@ -154,7 +154,7 @@
                                 android:layout_weight="1"
                                 android:ellipsize="end"
                                 android:maxLines="1"
-                                android:text="当前签到：数字图像处理A · 数字口令签到"
+                                android:text="当前签到：【畅课】课程名称"
                                 android:textColor="#FFFFFF"
                                 android:textSize="12.5sp"
                                 android:textStyle="bold" />
@@ -164,10 +164,11 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="6dp"
-                                android:text="立即签到 ›"
+                                android:text="已签到 ✓"
                                 android:textColor="#E0FFFFFF"
                                 android:textSize="12sp"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
                         </LinearLayout>
 
