@@ -10,6 +10,7 @@ object PdfViewerUtils {
 
     private val GENERIC_TITLES = setOf(
         "上理教务",
+        "掌上理工",
         "文档查看",
         "pdf 阅览",
         "pdf阅览",

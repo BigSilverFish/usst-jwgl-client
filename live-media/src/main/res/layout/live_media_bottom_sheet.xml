@@ -74,7 +74,8 @@
                 android:paddingHorizontal="8dp"
                 android:text="刷新嗅探"
                 android:textColor="@color/live_media_primary"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                app:cornerRadius="8dp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -154,7 +155,8 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="停止/取消"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
 
                 <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -186,7 +188,8 @@
                 android:text="原生播放器 (PPT合流/PiP)"
                 android:textColor="@color/live_media_on_primary"
                 android:textSize="12sp"
-                app:backgroundTint="@color/live_media_primary" />
+                app:backgroundTint="@color/live_media_primary"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleGlobalOverlay"
@@ -199,6 +202,7 @@
                 android:text="全局浮窗"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
+                app:cornerRadius="8dp"
                 app:strokeColor="@color/live_media_divider" />
         </LinearLayout>
 
@@ -245,7 +249,8 @@
                 android:text="开启实时 / 复用字幕"
                 android:textColor="@color/live_media_on_primary"
                 android:textSize="12sp"
-                app:backgroundTint="@color/live_media_primary" />
+                app:backgroundTint="@color/live_media_primary"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPolishSub"
@@ -260,6 +265,7 @@
                 android:text="润色"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
+                app:cornerRadius="8dp"
                 app:strokeColor="@color/live_media_divider" />
 
             <com.google.android.material.button.MaterialButton
@@ -274,6 +280,7 @@
                 android:text="清空"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
+                app:cornerRadius="8dp"
                 app:strokeColor="@color/live_media_divider" />
         </LinearLayout>
 
@@ -287,7 +294,8 @@
             android:insetBottom="0dp"
             android:text="导入平台原生字幕并同步显示"
             android:textSize="12sp"
-            android:visibility="gone" />
+            android:visibility="gone"
+            app:cornerRadius="8dp" />
 
         <TextView
             android:id="@+id/tvSubJobStatus"
@@ -367,7 +375,8 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="4dp"
                 android:text=".SRT"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnExportVtt"
@@ -380,7 +389,8 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="4dp"
                 android:text=".VTT"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnExportTxt"
@@ -393,7 +403,8 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="4dp"
                 android:text=".TXT"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnExportMd"
@@ -405,7 +416,8 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="4dp"
                 android:text=".MD"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                app:cornerRadius="8dp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -525,6 +537,7 @@
                     android:layout_weight="1"
                     android:text="测试连接"
                     android:textColor="@color/live_media_primary"
+                    app:cornerRadius="8dp"
                     app:strokeColor="@color/live_media_divider" />
 
                 <com.google.android.material.button.MaterialButton
@@ -535,7 +548,8 @@
                     android:layout_weight="1"
                     android:text="保存设置"
                     android:textColor="@color/live_media_on_primary"
-                    app:backgroundTint="@color/live_media_primary" />
+                    app:backgroundTint="@color/live_media_primary"
+                    app:cornerRadius="8dp" />
             </LinearLayout>
 
             <TextView
@@ -656,6 +670,7 @@
                     android:layout_weight="1"
                     android:text="测试 LLM"
                     android:textColor="@color/live_media_primary"
+                    app:cornerRadius="8dp"
                     app:strokeColor="@color/live_media_divider" />
 
                 <com.google.android.material.button.MaterialButton
@@ -666,7 +681,8 @@
                     android:layout_weight="1"
                     android:text="保存 LLM"
                     android:textColor="@color/live_media_on_primary"
-                    app:backgroundTint="@color/live_media_primary" />
+                    app:backgroundTint="@color/live_media_primary"
+                    app:cornerRadius="8dp" />
             </LinearLayout>
 
             <TextView

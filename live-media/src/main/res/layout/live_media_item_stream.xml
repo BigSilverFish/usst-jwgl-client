@@ -73,7 +73,8 @@
                 android:insetBottom="0dp"
                 android:paddingHorizontal="8dp"
                 android:text="导出 MP4"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnActionAudio"
@@ -88,6 +89,7 @@
                 android:text="仅导音频"
                 android:textColor="@color/live_media_primary"
                 android:textSize="12sp"
+                app:cornerRadius="8dp"
                 app:strokeColor="@color/live_media_divider" />
 
             <com.google.android.material.button.MaterialButton
@@ -102,7 +104,8 @@
                 android:text="对齐字幕"
                 android:textColor="@color/live_media_on_primary"
                 android:textSize="12sp"
-                app:backgroundTint="@color/live_media_primary" />
+                app:backgroundTint="@color/live_media_primary"
+                app:cornerRadius="8dp" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

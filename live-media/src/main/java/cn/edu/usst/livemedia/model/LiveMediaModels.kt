@@ -335,4 +335,37 @@ fun isPlaybackRoute(rawUrl: String?): Boolean {
     return u.contains("/play-video") || u.contains("/play-live") || u.contains("/play-center")
 }
 
+fun isLiveAuthOrBootstrapUrl(rawUrl: String?): Boolean {
+    val u = rawUrl?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    if (u.isEmpty() || u == "about:blank") return true
+    return u.contains("/authserver/") ||
+        u.contains("login") ||
+        u.contains("ticket=") ||
+        (u.contains("cas") && u.contains("service=")) ||
+        u.contains("/oauth2/authorize") ||
+        u.contains("type=cas")
+}
+
+fun resolveLiveResourceHomeUrl(rawUrl: String?): String {
+    val u = rawUrl?.lowercase(Locale.ROOT).orEmpty()
+    return if (u.contains("jy-mobile-resourcemanage-ui")) {
+        "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/liveList"
+    } else {
+        "https://live.usst.edu.cn/jy-application-resourcemanage-ui/"
+    }
+}
+
+fun computeStepsBackToLiveResourceHome(historyUrls: List<String>, currentIndex: Int): Int {
+    if (currentIndex !in 1 until historyUrls.size) return 0
+    for (i in currentIndex - 1 downTo 0) {
+        val url = historyUrls[i]
+        val lower = url.lowercase(Locale.ROOT)
+        if (!lower.contains("live.usst.edu.cn")) continue
+        if (isLiveAuthOrBootstrapUrl(url)) continue
+        if (isPlaybackRoute(url)) continue
+        return i - currentIndex
+    }
+    return 0
+}
+
 fun normalizeRouteKey(rawUrl: String?): String = rawUrl?.trim().orEmpty()

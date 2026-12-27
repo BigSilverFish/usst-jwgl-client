@@ -4,8 +4,10 @@ import cn.edu.usst.livemedia.model.MediaKind
 import cn.edu.usst.livemedia.model.MediaStream
 import cn.edu.usst.livemedia.model.TranscriptCue
 import cn.edu.usst.livemedia.model.cameraDescriptionForStream
+import cn.edu.usst.livemedia.model.computeStepsBackToLiveResourceHome
 import cn.edu.usst.livemedia.model.inferCameraLabel
 import cn.edu.usst.livemedia.model.isPlaybackRoute
+import cn.edu.usst.livemedia.model.resolveLiveResourceHomeUrl
 import cn.edu.usst.livemedia.player.MultiTrackStreamComposer
 import cn.edu.usst.livemedia.player.PlayableTrackOption
 import cn.edu.usst.livemedia.sniffer.LiveSessionStateStore
@@ -285,5 +287,39 @@ class MultiTrackStreamComposerTest {
 
         assertEquals(1, MultiTrackStreamComposer.findMergedFallbackIndex(listOf(merged, PlayableTrackOption.Single(ppt)), merged))
         assertEquals(-1, MultiTrackStreamComposer.findMergedFallbackIndex(listOf(merged), merged))
+    }
+
+    @Test
+    fun computeStepsBackToLiveResourceHomeSkipsPlaybackAndAuthEntries() {
+        val history = listOf(
+            "https://ids6.usst.edu.cn/authserver/login",
+            "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=1",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=2"
+        )
+        assertEquals(-2, computeStepsBackToLiveResourceHome(history, currentIndex = 4))
+        assertEquals(
+            0,
+            computeStepsBackToLiveResourceHome(
+                listOf(
+                    "https://ids6.usst.edu.cn/authserver/login",
+                    "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=1"
+                ),
+                currentIndex = 1
+            )
+        )
+    }
+
+    @Test
+    fun resolveLiveResourceHomeUrlMatchesDesktopOrMobileUi() {
+        assertEquals(
+            "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/liveList",
+            resolveLiveResourceHomeUrl("https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/play-video?teclId=1")
+        )
+        assertEquals(
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/",
+            resolveLiveResourceHomeUrl("https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=1")
+        )
     }
 }

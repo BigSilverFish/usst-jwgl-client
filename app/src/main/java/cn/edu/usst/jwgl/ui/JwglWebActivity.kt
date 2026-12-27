@@ -135,6 +135,46 @@ class JwglWebActivity : AppCompatActivity() {
             return if (isDesktopMode) LIVE_DESKTOP_TARGET_URL else LIVE_TARGET_URL
         }
 
+        internal fun isAuthOrBootstrapHistoryUrl(rawUrl: String?): Boolean {
+            val u = rawUrl?.trim()?.lowercase().orEmpty()
+            if (u.isEmpty() || u == "about:blank") return true
+            return u.contains("/authserver/") ||
+                u.contains("login") ||
+                u.contains("ticket=") ||
+                (u.contains("cas") && u.contains("service=")) ||
+                u.contains("/oauth2/authorize") ||
+                u.contains("type=cas")
+        }
+
+        internal fun isLivePlaybackHistoryUrl(rawUrl: String?): Boolean {
+            val u = rawUrl?.lowercase().orEmpty()
+            if (!u.contains("live.usst.edu.cn")) return false
+            return u.contains("/play-video") || u.contains("/play-live") || u.contains("/play-center")
+        }
+
+        internal fun isLiveResourceManagementUrl(rawUrl: String?): Boolean {
+            val u = rawUrl?.lowercase().orEmpty()
+            if (!u.contains("live.usst.edu.cn")) return false
+            if (isLivePlaybackHistoryUrl(u) || isAuthOrBootstrapHistoryUrl(u)) return false
+            return u.contains("jy-application-resourcemanage-ui") || u.contains("jy-mobile-resourcemanage-ui")
+        }
+
+        internal fun computeSafeBackSteps(historyUrls: List<String>, currentIndex: Int): Int {
+            if (currentIndex !in 1 until historyUrls.size) return 0
+            val currentUrl = historyUrls[currentIndex]
+            val onLiveResourceHome = isLiveResourceManagementUrl(currentUrl)
+            val onLivePlayback = isLivePlaybackHistoryUrl(currentUrl)
+            for (i in currentIndex - 1 downTo 0) {
+                val itemUrl = historyUrls[i]
+                if (isAuthOrBootstrapHistoryUrl(itemUrl)) continue
+                if (onLiveResourceHome && itemUrl.lowercase().contains("live.usst.edu.cn")) continue
+                if (onLivePlayback && isLivePlaybackHistoryUrl(itemUrl)) continue
+                if (itemUrl.equals(currentUrl, ignoreCase = true)) continue
+                return i - currentIndex
+            }
+            return 0
+        }
+
         fun createChaoXingSignIntent(
             context: Context,
             url: String,
@@ -577,18 +617,8 @@ class JwglWebActivity : AppCompatActivity() {
             return
         }
         val list = binding.webView.copyBackForwardList()
-        var targetSteps = 0
-        for (i in list.currentIndex - 1 downTo 0) {
-            val itemUrl = list.getItemAtIndex(i)?.url?.lowercase() ?: ""
-            val isAuthOrSplash = itemUrl.contains("/authserver/") ||
-                                 itemUrl.contains("login") ||
-                                 itemUrl.contains("ticket=") ||
-                                 (itemUrl.contains("cas") && itemUrl.contains("service="))
-            if (!isAuthOrSplash) {
-                targetSteps = i - list.currentIndex
-                break
-            }
-        }
+        val urls = List(list.size) { list.getItemAtIndex(it)?.url.orEmpty() }
+        val targetSteps = computeSafeBackSteps(urls, list.currentIndex)
         if (targetSteps < 0) {
             binding.webView.goBackOrForward(targetSteps)
         } else {

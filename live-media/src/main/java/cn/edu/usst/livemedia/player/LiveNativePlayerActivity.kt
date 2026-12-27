@@ -145,6 +145,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
     private var isInPip = false
     private var fullscreenOverlayEnabled = true
     private var stayOnWebOnClose = false
+    private var closeNotified = false
     private var awaitingEpisodeSwitch = false
     private var mergedFallbackAttemptedForOptionId: String? = null
     private var selectedPresetIdx = 0
@@ -1835,11 +1836,20 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() {
+    private fun notifyCloseOnce() {
+        if (closeNotified || isChangingConfigurations) return
+        closeNotified = true
         LivePlaybackSessionHub.setNativePlayerActive(false)
-        if (!isChangingConfigurations) {
-            LivePlaybackSessionHub.notifyNativePlayerClosed(stayOnWebOnClose)
-        }
+        LivePlaybackSessionHub.notifyNativePlayerClosed(stayOnWebOnClose)
+    }
+
+    override fun finish() {
+        notifyCloseOnce()
+        super.finish()
+    }
+
+    override fun onDestroy() {
+        notifyCloseOnce()
         clockSyncJob?.cancel()
         activeSubtitleJob?.cancel()
         activePolishJob?.cancel()

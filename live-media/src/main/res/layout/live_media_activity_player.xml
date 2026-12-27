@@ -336,7 +336,8 @@
                     android:text="一键对齐"
                     android:textColor="@color/live_media_on_primary"
                     android:textSize="12sp"
-                    app:backgroundTint="@color/live_media_primary" />
+                    app:backgroundTint="@color/live_media_primary"
+                    app:cornerRadius="8dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPlayerSubPolish"
@@ -351,6 +352,7 @@
                     android:text="润色"
                     android:textColor="@color/live_media_primary"
                     android:textSize="12sp"
+                    app:cornerRadius="8dp"
                     app:strokeColor="@color/live_media_divider" />
 
                 <com.google.android.material.button.MaterialButton
@@ -366,6 +368,7 @@
                     android:text="浮窗"
                     android:textColor="@color/live_media_primary"
                     android:textSize="12sp"
+                    app:cornerRadius="8dp"
                     app:strokeColor="@color/live_media_divider" />
 
                 <com.google.android.material.button.MaterialButton
@@ -381,6 +384,7 @@
                     android:text="导出 ▾"
                     android:textColor="@color/live_media_primary"
                     android:textSize="12sp"
+                    app:cornerRadius="8dp"
                     app:strokeColor="@color/live_media_divider" />
             </LinearLayout>
 
@@ -498,7 +502,8 @@
                         android:insetBottom="0dp"
                         android:paddingHorizontal="10dp"
                         android:text="切换机位/合流"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -578,7 +583,8 @@
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="停止/取消"
-                            android:textSize="12sp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="8dp" />
                     </LinearLayout>
 
                     <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -735,6 +741,7 @@
                         android:layout_weight="1"
                         android:text="测试连接"
                         android:textColor="@color/live_media_primary"
+                        app:cornerRadius="8dp"
                         app:strokeColor="@color/live_media_divider" />
 
                     <com.google.android.material.button.MaterialButton
@@ -745,7 +752,8 @@
                         android:layout_weight="1"
                         android:text="保存设置"
                         android:textColor="@color/live_media_on_primary"
-                        app:backgroundTint="@color/live_media_primary" />
+                        app:backgroundTint="@color/live_media_primary"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
 
                 <TextView
@@ -874,6 +882,7 @@
                         android:layout_weight="1"
                         android:text="测试 LLM"
                         android:textColor="@color/live_media_primary"
+                        app:cornerRadius="8dp"
                         app:strokeColor="@color/live_media_divider" />
 
                     <com.google.android.material.button.MaterialButton
@@ -884,7 +893,8 @@
                         android:layout_weight="1"
                         android:text="保存 LLM"
                         android:textColor="@color/live_media_on_primary"
-                        app:backgroundTint="@color/live_media_primary" />
+                        app:backgroundTint="@color/live_media_primary"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
 
                 <TextView

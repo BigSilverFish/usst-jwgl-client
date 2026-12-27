@@ -13,6 +13,7 @@ class PdfViewerUtilsTest {
         assertTrue(PdfViewerUtils.isGenericTitle(""))
         assertTrue(PdfViewerUtils.isGenericTitle("   "))
         assertTrue(PdfViewerUtils.isGenericTitle("上理教务"))
+        assertTrue(PdfViewerUtils.isGenericTitle("掌上理工"))
         assertTrue(PdfViewerUtils.isGenericTitle("文档查看"))
         assertTrue(PdfViewerUtils.isGenericTitle("PDF 阅览"))
         assertTrue(PdfViewerUtils.isGenericTitle("PDF阅览"))

@@ -115,7 +115,7 @@ object DemoDataFactory {
         status = "在读",
         durationYears = DEMO_DURATION_YEARS,
         educationLevel = "本科",
-        studentCategory = "全日制本科生",
+        studentCategory = "英语普通班",
         phone = ""
     )
 

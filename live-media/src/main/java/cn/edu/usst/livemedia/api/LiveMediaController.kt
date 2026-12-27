@@ -26,8 +26,10 @@ import cn.edu.usst.livemedia.model.OverlayStyle
 import cn.edu.usst.livemedia.model.SubtitleJobMode
 import cn.edu.usst.livemedia.model.SubtitleJobState
 import cn.edu.usst.livemedia.model.TranscriptCue
+import cn.edu.usst.livemedia.model.computeStepsBackToLiveResourceHome
 import cn.edu.usst.livemedia.model.isPlaybackRoute
 import cn.edu.usst.livemedia.model.normalizeRouteKey
+import cn.edu.usst.livemedia.model.resolveLiveResourceHomeUrl
 import cn.edu.usst.livemedia.model.sanitizeFilename
 import cn.edu.usst.livemedia.player.GlobalSubtitleOverlayService
 import cn.edu.usst.livemedia.player.LiveNativePlayerActivity
@@ -135,11 +137,23 @@ class LiveMediaController(
             val curUrl = normalizeRouteKey(stateStore.snapshot.value.pageUrl)
             suppressedRouteKey = curUrl
             Log.d(TAG, "NativePlayer closed (stayOnWeb=$stayOnWebPage, suppressed=$curUrl)")
-            setWebViewVideoSuppressed(false)
-            if (!stayOnWebPage && isPlaybackRoute(curUrl)) {
+            if (stayOnWebPage) {
+                setWebViewVideoSuppressed(false)
+            } else {
+                setWebViewVideoSuppressed(true)
                 runOnActiveWebView { webView ->
-                    if (webView.canGoBack()) {
-                        webView.goBack()
+                    val activeUrl = webView.url?.takeIf { it.isNotBlank() } ?: curUrl
+                    if (isPlaybackRoute(activeUrl) || isPlaybackRoute(curUrl)) {
+                        val bf = webView.copyBackForwardList()
+                        val urls = List(bf.size) { bf.getItemAtIndex(it)?.url.orEmpty() }
+                        val steps = computeStepsBackToLiveResourceHome(urls, bf.currentIndex)
+                        if (steps < 0) {
+                            webView.goBackOrForward(steps)
+                        } else {
+                            webView.loadUrl(resolveLiveResourceHomeUrl(activeUrl))
+                        }
+                    } else {
+                        setWebViewVideoSuppressed(false)
                     }
                 }
             }
@@ -239,6 +253,9 @@ class LiveMediaController(
             stateStore.onRouteChanged(cleanUrl)
         }
         injectCoreScripts()
+        if (!LivePlaybackSessionHub.nativePlayerActive.value && !isPlaybackRoute(cleanUrl)) {
+            setWebViewVideoSuppressed(false)
+        }
         requestPageResniff()
         if (isPlaybackRoute(cleanUrl) && stateStore.snapshot.value.streams.isEmpty()) {
             delayedResniffJob?.cancel()

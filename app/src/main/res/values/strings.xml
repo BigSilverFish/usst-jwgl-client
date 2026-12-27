@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">上理教务</string>
+    <string name="app_name">掌上理工</string>
     <string name="login_title">上海理工大学教务系统</string>
     <string name="login_subtitle">统一身份认证原生客户端</string>
     <string name="student_id_hint">学号 / 工号</string>

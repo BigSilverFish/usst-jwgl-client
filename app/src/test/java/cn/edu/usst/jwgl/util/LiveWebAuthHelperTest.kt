@@ -109,4 +109,46 @@ class LiveWebAuthHelperTest {
             )
         )
     }
+
+    @Test
+    fun computeSafeBackSteps_exitsLiveResourceManagementInOnePress() {
+        val desktopHistory = listOf(
+            "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0",
+            "https://ids6.usst.edu.cn/authserver/login",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/?type=cas",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=1",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/"
+        )
+        assertEquals(0, JwglWebActivity.computeSafeBackSteps(desktopHistory, currentIndex = 5))
+
+        val mobileHistory = listOf(
+            "https://live.usst.edu.cn/jy-application-resourcemanage/oauth2/authorize?json=0",
+            "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/liveList?type=cas",
+            "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/videoList",
+            "https://live.usst.edu.cn/jy-mobile-resourcemanage-ui/#/liveList"
+        )
+        assertEquals(0, JwglWebActivity.computeSafeBackSteps(mobileHistory, currentIndex = 3))
+    }
+
+    @Test
+    fun computeSafeBackSteps_fromPlaybackSkipsDuplicatePlaybackEntries() {
+        val history = listOf(
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=1",
+            "https://live.usst.edu.cn/jy-application-resourcemanage-ui/#/play-center?id=2"
+        )
+        assertEquals(-2, JwglWebActivity.computeSafeBackSteps(history, currentIndex = 2))
+    }
+
+    @Test
+    fun computeSafeBackSteps_nonLiveSkipsAuthAndOAuthEntries() {
+        val history = listOf(
+            "https://jwgl.usst.edu.cn/jwglxt/index",
+            "https://ids6.usst.edu.cn/authserver/login",
+            "https://jwgl.usst.edu.cn/oauth2/authorize?client_id=1",
+            "https://jwgl.usst.edu.cn/jwglxt/score"
+        )
+        assertEquals(-3, JwglWebActivity.computeSafeBackSteps(history, currentIndex = 3))
+    }
 }
