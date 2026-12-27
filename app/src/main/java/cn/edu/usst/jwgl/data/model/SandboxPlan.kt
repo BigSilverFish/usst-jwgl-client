@@ -483,13 +483,6 @@ data class CategorizedPlanCourses(
     val catalogRoundName: String = ""
 ) : Serializable
 
-data class SubmitSectionPreview(
-    val safeAddTasks: List<SandboxEntry> = emptyList(),
-    val riskSwitchTasks: List<SandboxEntry> = emptyList(),
-    val presetKeepCount: Int = 0,
-    val conditionalDependencyNotes: List<String> = emptyList()
-) : Serializable
-
 /**
  * 选课沙盘全校开课四大正式选课对照分类
  */

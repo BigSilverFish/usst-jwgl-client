@@ -2,6 +2,7 @@ package cn.edu.usst.jwgl.data.sandbox
 
 import cn.edu.usst.jwgl.data.model.EntryActionType
 import cn.edu.usst.jwgl.data.model.EntryStatus
+import cn.edu.usst.jwgl.data.model.MergedSchoolCourse
 import cn.edu.usst.jwgl.data.model.SandboxEntry
 import cn.edu.usst.jwgl.data.model.SelectedCourseItem
 import cn.edu.usst.jwgl.data.model.SelectionChannelState
@@ -101,8 +102,8 @@ object LiveSelectionStatusResolver {
         // 跨源兜底：如沙盘条目来自全校课表(jxbId为空)，且选课接口教学班缺失 jxbmc(className为空)
         val hasCourseIdentity = (course != null && matchesCourse(entry, course)) || entry.kcdm.isNotBlank()
         if (!hasCourseIdentity) return false
-        if (!SandboxRuleEngine.matchesTeacherName(entry.lsmc, tc.teacherInfo)) return false
-        if (!SandboxRuleEngine.matchesScheduleSlots(entry, tc.scheduleTime)) return false
+        if (!matchesTeacherName(entry.lsmc, tc.teacherInfo)) return false
+        if (!matchesScheduleSlots(entry, tc.scheduleTime)) return false
 
         val eLoc = entry.location.trim()
         val tLoc = tc.location.trim()
@@ -126,8 +127,8 @@ object LiveSelectionStatusResolver {
                 (entry.bjdm.isNotBlank() && sel.className.trim().equals(entry.bjdm.trim(), ignoreCase = true)) ||
                 (entry.kcdm.isNotBlank() &&
                     sel.courseId.equals(entry.kcdm, ignoreCase = true) &&
-                    SandboxRuleEngine.matchesTeacherName(entry.lsmc, sel.teacherInfo) &&
-                    SandboxRuleEngine.matchesScheduleSlots(entry, sel.scheduleTime))
+                    matchesTeacherName(entry.lsmc, sel.teacherInfo) &&
+                    matchesScheduleSlots(entry, sel.scheduleTime))
         }
     }
 
@@ -285,6 +286,86 @@ object LiveSelectionStatusResolver {
             projectedTotalCredits = projectedTotal,
             maxCredits = maxCredits,
             isOverCreditLimit = overLimit
+        )
+    }
+
+    fun matchesTeacherName(entryTeacher: String, serverTeacherInfo: String): Boolean {
+        val raw = entryTeacher.trim()
+        if (raw.isEmpty() || serverTeacherInfo.isBlank()) return false
+        if (serverTeacherInfo.contains(raw, ignoreCase = true)) return true
+        val tokens = raw.split(Regex("[,，、/\\s]+"))
+            .map { it.replace(Regex("[（(].*?[)）]"), "").trim() }
+            .filter { it.length >= 2 }
+        return tokens.isNotEmpty() && tokens.any { serverTeacherInfo.contains(it, ignoreCase = true) }
+    }
+
+    fun matchesScheduleSlots(entry: SandboxEntry, scheduleTime: String): Boolean {
+        if (scheduleTime.isBlank() || entry.slots.isEmpty()) return false
+        return entry.slots.all { slot ->
+            val dayMatch = scheduleTime.contains(slot.formattedDayOfWeek) ||
+                scheduleTime.contains(slot.formattedDayOfWeek.replace("周", "星期"))
+            val secPattern = if (slot.jccd > 1) "${slot.jc}-${slot.endSection}" else "${slot.jc}"
+            dayMatch && scheduleTime.contains(secPattern)
+        }
+    }
+
+    /**
+     * 离线快照兜底：当快照尚未采集某门课程的教学班详情时，按课程代码/名称从全校课表合成只读教学班列表
+     */
+    fun synthesizeClassesFromSchoolCourses(
+        course: SelectionCourse,
+        schoolCourses: List<MergedSchoolCourse>
+    ): List<TeachingClass> {
+        if (schoolCourses.isEmpty()) return emptyList()
+        val code = course.courseId.trim()
+        val name = course.courseName.trim()
+        val matched = schoolCourses.filter { sc ->
+            (code.isNotEmpty() && sc.kcdm.trim() == code) ||
+                (code.isEmpty() && name.isNotEmpty() && sc.kcmc.trim() == name)
+        }
+        return matched.map { sc ->
+            val clsName = sc.bjmc.ifBlank { sc.bjdm }
+            val jxbbh = clsName.substringAfterLast("-", "")
+                .takeIf { it.length in 1..3 && it.all(Char::isDigit) }
+                .orEmpty()
+            val teacherInfo = "${sc.lsgh.trim()}/${sc.lsmc.ifBlank { "待定" }}/${sc.lszc.trim()}"
+            val scheduleTime = sc.slots.joinToString("; ") { slot ->
+                val dayText = when (slot.zj) {
+                    1 -> "周一"
+                    2 -> "周二"
+                    3 -> "周三"
+                    4 -> "周四"
+                    5 -> "周五"
+                    6 -> "周六"
+                    7 -> "周日"
+                    else -> "周${slot.zj}"
+                }
+                val secText = if (slot.jccd > 1) "${slot.jc}-${slot.jc + slot.jccd - 1}节" else "${slot.jc}节"
+                val weekText = slot.formattedWeeks
+                    .ifBlank { slot.zc.trim().trimEnd(',') }
+                    .ifBlank { "${slot.qsz}-${slot.jsz}周" }
+                "$dayText$secText{$weekText}"
+            }
+            val locations = sc.slots.map { it.jsdd.trim() }.filter { it.isNotEmpty() }.distinct()
+            TeachingClass(
+                jxbId = clsName.ifBlank { "${code}_${sc.lsmc}" },
+                doJxbId = "",
+                className = clsName,
+                jxbbh = jxbbh,
+                teacherInfo = teacherInfo,
+                scheduleTime = scheduleTime,
+                location = locations.joinToString(" / ").ifBlank { "地点待定" },
+                campus = SandboxProfileResolver.inferCourseCampus(sc),
+                capacity = 0,
+                selectedCount = 0,
+                remainingCapacity = 0,
+                credit = course.credit,
+                collegeName = sc.xy.ifBlank { course.collegeName },
+                teachingMode = "全校课表补充"
+            )
+        }.sortedWith(
+            compareBy<TeachingClass> { it.jxbbh.toIntOrNull() ?: Int.MAX_VALUE }
+                .thenBy { it.className }
         )
     }
 }

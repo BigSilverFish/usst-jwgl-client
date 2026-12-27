@@ -264,11 +264,6 @@ class SandboxRuleEngineTest {
         assertTrue(conflicts[0].isConditionalRelease)
 
         plan.entries.add(addInReleasedSlot)
-        val preview = SandboxRuleEngine.buildSubmitPreview(plan)
-        assertEquals(1, preview.safeAddTasks.size)
-        assertEquals(1, preview.riskSwitchTasks.size)
-        assertEquals(0, preview.presetKeepCount)
-        assertTrue(preview.conditionalDependencyNotes.any { it.contains("电影鉴赏") && it.contains("软件协同设计A") })
 
         // 撤销换班应恢复原预置班为 PENDING 并移除 SWITCH 条目
         SandboxRuleEngine.revertPresetSwitch(plan, switchEntry)
@@ -277,28 +272,7 @@ class SandboxRuleEngineTest {
     }
 
     @Test
-    fun testTeachingClassMatchScoreAndPeFuzzyIntent() {
-        val entry = SandboxEntry(
-            kcmc = "大学英语(2)",
-            kcdm = "15004960",
-            bjdm = "(2026-2027-2)-15004960-15",
-            lsmc = "黄苏敏",
-            location = "一教201",
-            slots = listOf(SandboxSlot(zj = 4, jc = 3, jccd = 3, jsdd = "一教201"))
-        )
-        val exact = TeachingClass(
-            jxbId = "J1", doJxbId = "DO_J1",
-            className = "(2026-2027-2)-15004960-15",
-            jxbbh = "15",
-            teacherInfo = "05081/黄苏敏/讲师",
-            scheduleTime = "周四3-5节{1-16周}",
-            location = "一教201",
-            campus = "军工路校区",
-            capacity = 60, selectedCount = 40, remainingCapacity = 20,
-            credit = 3.0, collegeName = "外语学院", teachingMode = "讲授"
-        )
-        assertEquals(100, SandboxRuleEngine.calculateTeachingClassMatchScore(entry, exact))
-
+    fun testPeFuzzyIntent() {
         val peCourse = makeMergedCourse(
             kcdm = "31100020",
             kcmc = "大学体育(4)",

@@ -23,6 +23,7 @@ import cn.edu.usst.jwgl.data.model.SandboxPlan
 import cn.edu.usst.jwgl.data.model.SandboxRulesConfig
 import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.WarningLevel
+import cn.edu.usst.jwgl.data.sandbox.AcademicPlanClassificationIndex
 import cn.edu.usst.jwgl.data.sandbox.SandboxRuleEngine
 import com.google.android.material.button.MaterialButton
 
@@ -46,7 +47,7 @@ class SandboxSchoolCourseAdapter(
     private var rules: SandboxRulesConfig = SandboxRulesConfig.empty()
     private var academicCourses: List<AcademicCourse> = emptyList()
     private var authoritativeCatalog: AuthoritativeSelectionCatalog? = null
-    private var planClassificationIndex: SandboxRuleEngine.AcademicPlanClassificationIndex =
+    private var planClassificationIndex: AcademicPlanClassificationIndex =
         SandboxRuleEngine.buildPlanClassificationIndex(emptyList())
     private var switchingPresetEntry: SandboxEntry? = null
 

@@ -7,9 +7,11 @@ import cn.edu.usst.jwgl.data.local.DataCacheManager
 import cn.edu.usst.jwgl.data.model.AcademicCourse
 import cn.edu.usst.jwgl.data.model.AcademicProgress
 import cn.edu.usst.jwgl.data.model.CreditCategory
+import cn.edu.usst.jwgl.data.model.SpecialInProgressCourseMapping
 import cn.edu.usst.jwgl.data.model.TimetableData
 import cn.edu.usst.jwgl.data.network.CourseCatalogService
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.sandbox.CreditGapRuleMatcher
 import cn.edu.usst.jwgl.util.SemesterHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,55 +32,6 @@ object AcademicInProgressSupplementer {
 
     private const val TAG = "AcademicSupplementer"
     private const val CATALOG_TIMEOUT_MS = 4_000L
-
-    private data class MergedGeneralAlias(
-        val targetLeafKeyword: String,
-        val parentKeywords: List<String>,
-        val sourceModules: List<String>,
-        val minGrade: Int
-    )
-
-    data class SpecialInProgressCourseMapping(
-        val courseCodes: List<String> = emptyList(),
-        val nameKeywords: List<String> = emptyList(),
-        val targetAffiliation: String = "",
-        val defaultCredits: Double = 0.0
-    )
-
-    private val DEFAULT_MERGED_GENERAL_ALIASES = listOf(
-        MergedGeneralAlias(
-            targetLeafKeyword = "其他",
-            parentKeywords = listOf("通识", "综合素养"),
-            sourceModules = listOf("人文经典与文化传承", "全球视野与文明对话", "科学探索与持续发展"),
-            minGrade = 2025
-        )
-    )
-
-    private val DEFAULT_SPECIAL_IN_PROGRESS_MAPPINGS = listOf(
-        SpecialInProgressCourseMapping(
-            courseCodes = listOf("39850000"),
-            nameKeywords = listOf("科学与工程伦理", "工程伦理"),
-            targetAffiliation = "科学与工程伦理",
-            defaultCredits = 1.0
-        )
-    )
-
-    private val GENERAL_SHORT_LABELS = mapOf(
-        "人文经典与文化传承" to "人文经典",
-        "艺术修养与审美体验" to "艺术修养",
-        "创新思维与创业基础" to "创新创业",
-        "全球视野与文明对话" to "全球视野",
-        "科学探索与持续发展" to "科学探索",
-        "科学与工程伦理" to "工程伦理"
-    )
-
-    private val TRAILING_MODULE_NUM_REGEX = Regex("""(?:[-_\s（(]*)0*(\d+)[)）\s]*$""")
-    private val PE_SPORT_ITEM_KEYWORDS = listOf(
-        "羽毛球", "篮球", "足球", "排球", "乒乓", "网球", "游泳", "击剑", "太极", "武术",
-        "健美操", "瑜伽", "攀岩", "定向越野", "飞盘", "棒垒球", "跆拳道", "散打", "射箭",
-        "龙舟", "轮滑", "匹克球", "气排球", "高尔夫", "体能", "健身", "操舞"
-    )
-    private val MILITARY_COURSE_KEYWORDS = listOf("军事", "军训", "国防", "国家安全", "人民防空")
 
     data class TimetableCourseCandidate(
         val code: String,
@@ -166,21 +119,8 @@ object AcademicInProgressSupplementer {
         return map.values.toList()
     }
 
-    fun matchSpecialMapping(code: String, name: String): SpecialInProgressCourseMapping? {
-        val cleanCode = code.trim()
-        val cleanName = name.trim()
-        for (m in DEFAULT_SPECIAL_IN_PROGRESS_MAPPINGS) {
-            if (cleanCode.isNotEmpty() && m.courseCodes.any { it.trim().equals(cleanCode, ignoreCase = true) }) {
-                return m
-            }
-        }
-        for (m in DEFAULT_SPECIAL_IN_PROGRESS_MAPPINGS) {
-            if (cleanName.isNotEmpty() && m.nameKeywords.any { kw -> kw.isNotBlank() && cleanName.contains(kw, ignoreCase = true) }) {
-                return m
-            }
-        }
-        return null
-    }
+    fun matchSpecialMapping(code: String, name: String): SpecialInProgressCourseMapping? =
+        CreditGapRuleMatcher.matchSpecialInProgressMapping(code, name)
 
     fun isGeneralOrEthicsAffiliation(affiliation: String): Boolean {
         val aff = affiliation.trim()
@@ -195,7 +135,7 @@ object AcademicInProgressSupplementer {
         ) {
             return true
         }
-        return DEFAULT_MERGED_GENERAL_ALIASES
+        return CreditGapRuleMatcher.DEFAULT_MERGED_GENERAL_ALIASES
             .flatMap { it.sourceModules }
             .any { src -> aff.contains(src, ignoreCase = true) || src.contains(aff, ignoreCase = true) }
     }
@@ -239,14 +179,14 @@ object AcademicInProgressSupplementer {
     ): SupplementOutcome {
         val cleanProgress = stripPreviousSupplements(progress)
         val cleanFlat = stripPreviousSupplements(flatCourses)
-        val allLeaves = collectLeafCreditCategories(cleanProgress.categories)
+        val allLeaves = CreditGapRuleMatcher.collectLeafCreditCategories(cleanProgress.categories)
         if (allLeaves.isEmpty() || resolved.isEmpty()) {
             val changed = cleanProgress.coursesByCategory != progress.coursesByCategory ||
                 cleanFlat.size != flatCourses.size
             return SupplementOutcome(cleanProgress, cleanFlat, emptyList(), changed)
         }
 
-        val parentNames = buildLeafParentNameMap(cleanProgress.categories)
+        val parentNames = CreditGapRuleMatcher.buildLeafParentNameMap(cleanProgress.categories)
         val (knownCodes, knownNames) = collectKnownCourseKeys(cleanProgress, cleanFlat)
         val updatedMap = LinkedHashMap<String, MutableList<AcademicCourse>>()
         cleanProgress.coursesByCategory.forEach { (k, v) -> updatedMap[k] = v.toMutableList() }
@@ -266,7 +206,7 @@ object AcademicInProgressSupplementer {
                 continue
             }
 
-            val leaf = matchLeafForCourse(
+            val leaf = CreditGapRuleMatcher.matchGapModuleForCourse(
                 kcdm = code,
                 kcmc = name,
                 subModule = item.affiliation,
@@ -428,10 +368,10 @@ object AcademicInProgressSupplementer {
 
         var workingProgress = cleanProgress
         if (verifyUnloadedLeafOnline && resolved.isNotEmpty()) {
-            val allLeaves = collectLeafCreditCategories(workingProgress.categories)
-            val parentNames = buildLeafParentNameMap(workingProgress.categories)
+            val allLeaves = CreditGapRuleMatcher.collectLeafCreditCategories(workingProgress.categories)
+            val parentNames = CreditGapRuleMatcher.buildLeafParentNameMap(workingProgress.categories)
             val unloadedLeafIds = resolved.mapNotNull { item ->
-                matchLeafForCourse(
+                CreditGapRuleMatcher.matchGapModuleForCourse(
                     kcdm = item.candidate.code,
                     kcmc = item.candidate.name,
                     subModule = item.affiliation,
@@ -529,222 +469,5 @@ object AcademicInProgressSupplementer {
             affiliation = affiliation,
             resolvedCredit = credit.coerceAtLeast(0.0)
         )
-    }
-
-    private fun collectLeafCreditCategories(categories: List<CreditCategory>): List<CreditCategory> {
-        val result = mutableListOf<CreditCategory>()
-        fun walk(list: List<CreditCategory>) {
-            for (c in list) {
-                if (c.children.isEmpty()) result.add(c) else walk(c.children)
-            }
-        }
-        walk(categories)
-        return result
-    }
-
-    private fun buildLeafParentNameMap(categories: List<CreditCategory>): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        fun walk(list: List<CreditCategory>, ancestors: List<String>) {
-            for (c in list) {
-                if (c.children.isEmpty()) {
-                    if (c.id.isNotBlank()) out[c.id] = ancestors.joinToString(" ")
-                } else {
-                    walk(c.children, ancestors + c.name.trim())
-                }
-            }
-        }
-        walk(categories, emptyList())
-        return out
-    }
-
-    private fun parseGradeYear(studentGrade: String): Int? =
-        Regex("""(20\d{2})""").find(studentGrade.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    private fun extractTrailingModuleNumber(name: String): Int? =
-        TRAILING_MODULE_NUM_REGEX.find(name.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    private fun shortenGeneralModuleLabel(label: String): String {
-        val trimmed = label.trim().removePrefix("通识-").trim()
-        if (trimmed.isBlank()) return ""
-        GENERAL_SHORT_LABELS.entries.firstOrNull { (full, short) ->
-            trimmed.equals(full, ignoreCase = true) || trimmed.equals(short, ignoreCase = true)
-        }?.let { return it.value }
-        return trimmed
-    }
-
-    private fun matchesModuleLabel(label: String, leafName: String): Boolean {
-        val a = label.trim()
-        val b = leafName.trim()
-        if (a.isBlank() || b.isBlank()) return false
-        if (a.equals(b, ignoreCase = true)) return true
-        val cleanA = a.removePrefix("通识-").trim()
-        val cleanB = b.removePrefix("通识-").trim()
-        if (cleanA.isNotBlank() && cleanB.isNotBlank() &&
-            (cleanA.contains(cleanB, ignoreCase = true) || cleanB.contains(cleanA, ignoreCase = true))
-        ) {
-            return true
-        }
-        val shortA = shortenGeneralModuleLabel(a)
-        val shortB = shortenGeneralModuleLabel(b)
-        return shortA.isNotBlank() && shortA == shortB
-    }
-
-    private fun isMilitaryCourse(kcmc: String, subModule: String): Boolean {
-        if (kcmc.contains("体育") || subModule.contains("体育")) return false
-        val text = "$kcmc $subModule"
-        return MILITARY_COURSE_KEYWORDS.any { text.contains(it, ignoreCase = true) }
-    }
-
-    private fun isPeCourse(kcdm: String, kcmc: String, subModule: String): Boolean {
-        if (isMilitaryCourse(kcmc, subModule)) return false
-        if (subModule.contains("体育")) return true
-        if (kcdm.trim().startsWith("3110")) return true
-        val explicitNonPeGeneralModule = subModule.isNotBlank() &&
-            !subModule.contains("军体") &&
-            !subModule.contains("体育") &&
-            CourseCatalogService.KNOWN_GENERAL_MODULES.any { mod ->
-                subModule.contains(mod, ignoreCase = true) || mod.contains(subModule, ignoreCase = true)
-            }
-        if (kcmc.contains("体育") && !explicitNonPeGeneralModule) return true
-        val canUseSportFallback = subModule.isBlank() || subModule.contains("军体") || subModule.contains("体育")
-        return canUseSportFallback && PE_SPORT_ITEM_KEYWORDS.any { kcmc.contains(it, ignoreCase = true) }
-    }
-
-    private fun collectLeafCourses(
-        cat: CreditCategory,
-        academicCourses: List<AcademicCourse>,
-        coursesByCategory: Map<String, List<AcademicCourse>>
-    ): List<AcademicCourse> {
-        val fromTree = coursesByCategory[cat.id].orEmpty()
-        val fromFlat = academicCourses.filter {
-            it.categoryId == cat.id ||
-                (it.categoryId.isBlank() && it.categoryName.equals(cat.name, ignoreCase = true))
-        }
-        return if (fromTree.isEmpty()) fromFlat else if (fromFlat.isEmpty()) fromTree else fromTree + fromFlat
-    }
-
-    private fun pickBestLeafCandidate(
-        label: String,
-        kcdm: String,
-        isPe: Boolean,
-        isMilitary: Boolean,
-        candidates: List<CreditCategory>,
-        academicCourses: List<AcademicCourse>,
-        coursesByCategory: Map<String, List<AcademicCourse>>
-    ): CreditCategory? {
-        if (candidates.isEmpty()) return null
-        val code = kcdm.trim()
-        val annotated = candidates.mapNotNull { cat ->
-            val leafCourses = collectLeafCourses(cat, academicCourses, coursesByCategory)
-            val leafHasPe = leafCourses.any { isPeCourse(it.code, it.name, "") }
-            val leafHasMilitary = leafCourses.any { isMilitaryCourse(it.name, "") }
-            val leafNum = extractTrailingModuleNumber(cat.name)
-            val excludeForPe = isPe && (
-                (leafCourses.isNotEmpty() && leafHasMilitary && !leafHasPe) ||
-                    (leafCourses.isEmpty() && cat.name.contains("军体") && leafNum == 1)
-                )
-            val excludeForMilitary = isMilitary && (
-                (leafCourses.isNotEmpty() && leafHasPe && !leafHasMilitary) ||
-                    (leafCourses.isEmpty() && cat.name.contains("军体") && leafNum == 2)
-                )
-            if (excludeForPe || excludeForMilitary) {
-                null
-            } else {
-                var score = 0
-                if (label.trim().equals(cat.name.trim(), ignoreCase = true)) score += 100
-                if (code.length >= 4 && leafCourses.any { it.code.trim().startsWith(code.take(4)) }) score += 90
-                if ((isPe && leafHasPe) || (isMilitary && leafHasMilitary)) score += 80
-                if (cat.name.contains("军体")) {
-                    if (isPe && leafNum == 2) score += 50
-                    if (isMilitary && leafNum == 1) score += 50
-                }
-                if (!cat.passed && cat.missing > 0.01) score += 10
-                Triple(cat, score, cat.missing)
-            }
-        }
-        if (annotated.isEmpty()) return null
-        if (annotated.size == 1) return annotated.first().first
-        return annotated.maxWithOrNull(
-            compareBy<Triple<CreditCategory, Int, Double>> { it.second }.thenBy { it.third }
-        )?.first
-    }
-
-    private fun matchLeafForCourse(
-        kcdm: String,
-        kcmc: String,
-        subModule: String,
-        academicCourses: List<AcademicCourse>,
-        leafCategories: List<CreditCategory>,
-        coursesByCategory: Map<String, List<AcademicCourse>>,
-        parentNamesByLeafId: Map<String, String>,
-        studentGrade: String
-    ): CreditCategory? {
-        if (leafCategories.isEmpty()) return null
-        val code = kcdm.trim()
-        val name = kcmc.trim()
-        val allPlanCourses = if (coursesByCategory.isEmpty()) academicCourses else academicCourses + coursesByCategory.values.flatten()
-        val ac = allPlanCourses.firstOrNull { code.isNotBlank() && it.code.trim() == code }
-            ?: allPlanCourses.firstOrNull { name.isNotBlank() && it.name.trim().equals(name, ignoreCase = true) }
-        if (ac != null) {
-            leafCategories.firstOrNull {
-                (ac.categoryId.isNotBlank() && it.id == ac.categoryId) ||
-                    (ac.categoryName.isNotBlank() && it.name.equals(ac.categoryName, ignoreCase = true))
-            }?.let { return it }
-        }
-
-        val isMilitary = isMilitaryCourse(name, subModule)
-        val isPe = isPeCourse(code, name, subModule)
-        val labels = LinkedHashSet<String>()
-        val trimmedSub = subModule.trim()
-        if (trimmedSub.isNotEmpty() && !(isPe && (trimmedSub == "专业课程" || trimmedSub == "学科基础课程"))) {
-            labels.add(trimmedSub)
-        }
-        CourseCatalogService.getAffiliation(code, name).trim().takeIf(String::isNotEmpty)?.let(labels::add)
-        matchSpecialMapping(code, name)?.targetAffiliation?.trim()?.takeIf(String::isNotEmpty)?.let(labels::add)
-        CourseCatalogService.heuristicAffiliation(code, name).trim().takeIf(String::isNotEmpty)?.let(labels::add)
-        if (isPe || isMilitary) labels.add("通识-军体类")
-
-        for (label in labels) {
-            val matched = leafCategories.filter { matchesModuleLabel(label, it.name) }
-            pickBestLeafCandidate(
-                label = label,
-                kcdm = code,
-                isPe = isPe,
-                isMilitary = isMilitary,
-                candidates = matched,
-                academicCourses = academicCourses,
-                coursesByCategory = coursesByCategory
-            )?.let { return it }
-        }
-
-        val gradeYear = parseGradeYear(studentGrade)
-        for (alias in DEFAULT_MERGED_GENERAL_ALIASES) {
-            if (alias.minGrade > 0 && gradeYear != null && gradeYear < alias.minGrade) continue
-            val hitsSource = labels.any { lbl -> alias.sourceModules.any { src -> matchesModuleLabel(lbl, src) } }
-            if (!hitsSource) continue
-            val fallbackCandidates = leafCategories.filter { leaf ->
-                if (!leaf.name.contains(alias.targetLeafKeyword, ignoreCase = true)) {
-                    false
-                } else {
-                    val parentStr = parentNamesByLeafId[leaf.id].orEmpty()
-                    if (parentStr.isNotBlank() && alias.parentKeywords.isNotEmpty()) {
-                        val combined = "$parentStr ${leaf.name}"
-                        alias.parentKeywords.any { kw -> kw.isNotBlank() && combined.contains(kw, ignoreCase = true) }
-                    } else {
-                        !leaf.name.contains("专业") && !leaf.name.contains("实践")
-                    }
-                }
-            }
-            pickBestLeafCandidate(
-                label = alias.targetLeafKeyword,
-                kcdm = code,
-                isPe = false,
-                isMilitary = false,
-                candidates = fallbackCandidates,
-                academicCourses = academicCourses,
-                coursesByCategory = coursesByCategory
-            )?.let { return it }
-        }
-        return null
     }
 }

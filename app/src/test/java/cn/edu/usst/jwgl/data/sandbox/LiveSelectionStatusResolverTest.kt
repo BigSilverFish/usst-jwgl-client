@@ -300,50 +300,6 @@ class LiveSelectionStatusResolverTest {
     }
 
     @Test
-    fun `match score compensates missing server jxbmc and prioritizes bound jxbId`() {
-        val tab = SelectionCategoryTab("01", "学科基础专业课程", "XKKZ_01", "1", "2024", "1208")
-        val course = SelectionCourse("12004544", "12004544", "分布式计算", 2.0, "32", "01", "专业课程", 0)
-        val entryUnbound = SandboxEntry(
-            kcmc = "分布式计算",
-            kcdm = "12004544",
-            bjdm = "(2026-2027-2)-12004544-01",
-            lsmc = "李锐",
-            location = "一教246",
-            slots = listOf(SandboxSlot(zj = 4, jc = 6, jccd = 2, jsdd = "一教246", qsz = 1, jsz = 16)),
-            jxbId = ""
-        )
-        val serverTcNoName = TeachingClass(
-            jxbId = "5E41C2567266BBD1E0630100007F5B95",
-            doJxbId = "5E41C2567266BBD1E0630100007F5B95",
-            className = "",
-            jxbbh = "",
-            teacherInfo = "03672/李锐/讲师",
-            scheduleTime = "星期四第6-7节{1-16周}",
-            location = "一教246",
-            campus = "军工路校区",
-            capacity = 70,
-            selectedCount = 0,
-            remainingCapacity = 70,
-            credit = 2.0,
-            collegeName = "光电信息与计算机工程学院",
-            teachingMode = "--"
-        )
-        val scoreUnbound = SandboxRuleEngine.calculateTeachingClassMatchScore(entryUnbound, serverTcNoName)
-        assertTrue("Expected score >= 80 but was $scoreUnbound", scoreUnbound >= 80)
-
-        val entryBound = entryUnbound.copy(jxbId = "5E41C2567266BBD1E0630100007F5B95")
-        val scoreBound = SandboxRuleEngine.calculateTeachingClassMatchScore(entryBound, serverTcNoName)
-        assertEquals(100, scoreBound)
-
-        val wrongTeacherOnly = serverTcNoName.copy(
-            jxbId = "WRONG_1",
-            scheduleTime = "星期一第1-2节{1-16周}",
-            location = "三教303"
-        )
-        assertTrue(SandboxRuleEngine.calculateTeachingClassMatchScore(entryUnbound, wrongTeacherOnly) < 75)
-    }
-
-    @Test
     fun `CourseSelectionService jxbName cache stores and retrieves trimmed mappings`() {
         CourseSelectionService.cacheJxbName("  5E41C2567266BBD1E0630100007F5B95  ", "  (2026-2027-2)-12004544-01  ")
         assertEquals(
