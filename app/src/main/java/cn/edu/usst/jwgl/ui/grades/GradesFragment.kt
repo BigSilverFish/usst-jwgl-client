@@ -1075,7 +1075,7 @@ class GradesFragment : Fragment() {
 
     private fun refreshRankingInBackground(
         studentId: String,
-        existingSheet: RankingBottomSheetDialog?,
+        existingSheet: RankingHostDialog?,
         existingCache: RankingHistoryReport?,
         progressDialog: androidx.appcompat.app.AlertDialog?
     ) {
@@ -1103,17 +1103,15 @@ class GradesFragment : Fragment() {
                         freshReport
                     }
 
-                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
-                        ?: existingSheet
-                    if (activeSheet != null && activeSheet.isAdded) {
+                    val activeSheet = findActiveRankingHost() ?: existingSheet
+                    if (activeSheet != null && activeSheet.isOverlayAdded) {
                         activeSheet.updateReport(displayReport, refreshing = false)
                     } else {
                         showOrUpdateRankingSheet(displayReport, isRefreshing = false, studentId = studentId)
                     }
                 }.onFailure { error ->
-                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
-                        ?: existingSheet
-                    if (activeSheet != null && activeSheet.isAdded) {
+                    val activeSheet = findActiveRankingHost() ?: existingSheet
+                    if (activeSheet != null && activeSheet.isOverlayAdded) {
                         activeSheet.setRefreshing(false)
                         Toast.makeText(requireContext(), error.getFriendlyErrorMessage("刷新失败，已显示本地缓存"), Toast.LENGTH_SHORT).show()
                     } else {
@@ -1127,8 +1125,7 @@ class GradesFragment : Fragment() {
             } catch (e: Exception) {
                 progressDialog?.dismiss()
                 if (isAdded) {
-                    val activeSheet = (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog)
-                        ?: existingSheet
+                    val activeSheet = findActiveRankingHost() ?: existingSheet
                     activeSheet?.setRefreshing(false)
                     Toast.makeText(requireContext(), e.getFriendlyErrorMessage("排名查询失败，请稍后重试"), Toast.LENGTH_SHORT).show()
                 }
@@ -1177,38 +1174,53 @@ class GradesFragment : Fragment() {
         }
     }
 
+    private fun findActiveRankingHost(): RankingHostDialog? {
+        return (childFragmentManager.findFragmentByTag(RankingFullscreenDialog.TAG) as? RankingHostDialog)
+            ?: (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingHostDialog)
+    }
+
     private fun showOrUpdateRankingSheet(
         report: RankingHistoryReport,
         isRefreshing: Boolean,
         studentId: String
-    ): RankingBottomSheetDialog {
-        val existing = childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingBottomSheetDialog
-        val sheet = existing ?: RankingBottomSheetDialog.newInstance(report, isRefreshing)
+    ): RankingHostDialog {
+        val useFullscreen = TabletLayoutHelper.isTabletLandscape(requireContext())
+        val targetTag = if (useFullscreen) RankingFullscreenDialog.TAG else RankingBottomSheetDialog.TAG
+        val oppositeTag = if (useFullscreen) RankingBottomSheetDialog.TAG else RankingFullscreenDialog.TAG
+        (childFragmentManager.findFragmentByTag(oppositeTag) as? androidx.fragment.app.DialogFragment)?.dismissAllowingStateLoss()
 
-        sheet.onRefreshRequested = {
+        val existingFragment = childFragmentManager.findFragmentByTag(targetTag) as? androidx.fragment.app.DialogFragment
+        val host: RankingHostDialog = (existingFragment as? RankingHostDialog)
+            ?: if (useFullscreen) {
+                RankingFullscreenDialog.newInstance(report, isRefreshing)
+            } else {
+                RankingBottomSheetDialog.newInstance(report, isRefreshing)
+            }
+
+        host.onRefreshRequested = {
             if (isAdded) {
                 refreshRankingInBackground(
                     studentId = studentId,
-                    existingSheet = sheet,
+                    existingSheet = host,
                     existingCache = cacheManager.getRankingHistory(studentId),
                     progressDialog = null
                 )
             }
         }
-        sheet.onOpenCertificateRequested = {
+        host.onOpenCertificateRequested = {
             (activity as? MainActivity)?.switchTab(MainActivity.MainTab.GRADE_REPORTS)
         }
 
-        if (existing != null && existing.isAdded) {
-            existing.updateReport(report, isRefreshing)
+        if (existingFragment != null && existingFragment.isAdded) {
+            host.updateReport(report, isRefreshing)
         } else {
             try {
-                sheet.show(childFragmentManager, RankingBottomSheetDialog.TAG)
+                (host as androidx.fragment.app.DialogFragment).show(childFragmentManager, targetTag)
             } catch (e: Exception) {
-                Log.e("GradesFragment", "Failed to show ranking bottom sheet", e)
+                Log.e("GradesFragment", "Failed to show ranking dialog", e)
             }
         }
-        return sheet
+        return host
     }
 
     internal fun formatSemesterTitle(title: String): String {
