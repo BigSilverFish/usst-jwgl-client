@@ -221,14 +221,14 @@ class LiveMediaController(
     fun createJsBridge(): LiveSnifferBridge = LiveSnifferBridge(stateStore)
 
     fun onPageStarted(url: String?) {
-        onUrlChanged(url, isPageFinished = false)
+        onUrlChanged(url, isPageFinished = false, injectWatermark = false)
     }
 
     fun onPageFinished(url: String?) {
-        onUrlChanged(url, isPageFinished = true)
+        onUrlChanged(url, isPageFinished = true, injectWatermark = true)
     }
 
-    fun onUrlChanged(url: String?, isPageFinished: Boolean = false) {
+    fun onUrlChanged(url: String?, isPageFinished: Boolean = false, injectWatermark: Boolean = true) {
         val isLive = isLiveUrl(url)
         currentIsLiveDomain = isLive
         if (!isLive || url.isNullOrBlank()) {
@@ -241,7 +241,7 @@ class LiveMediaController(
             Log.d(TAG, "onUrlChanged(finished=$isPageFinished): $prevKey -> $cleanUrl")
             stateStore.onRouteChanged(cleanUrl)
         }
-        injectCoreScripts()
+        injectCoreScripts(includeWatermark = injectWatermark)
         requestPageResniff()
         if (isPlaybackRoute(cleanUrl) && stateStore.snapshot.value.streams.isEmpty()) {
             delayedResniffJob?.cancel()
@@ -643,13 +643,13 @@ class LiveMediaController(
         }
     }
 
-    private fun injectCoreScripts() {
+    private fun injectCoreScripts(includeWatermark: Boolean = true) {
         val wmEnabled = stateStore.snapshot.value.watermarkRemovalEnabled
         runOnActiveWebView { webView ->
             if (snifferJs.isNotBlank()) {
                 webView.evaluateJavascript(snifferJs, null)
             }
-            if (watermarkJs.isNotBlank()) {
+            if (includeWatermark && watermarkJs.isNotBlank()) {
                 webView.evaluateJavascript(
                     "$watermarkJs\nwindow.UsstWatermarkRemover && window.UsstWatermarkRemover.setEnabled($wmEnabled);",
                     null

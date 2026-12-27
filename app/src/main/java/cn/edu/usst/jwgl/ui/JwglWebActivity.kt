@@ -540,8 +540,10 @@ class JwglWebActivity : AppCompatActivity() {
                     val nextLiveUrl = resolveDesktopToggleTargetUrl(binding.webView.url, targetUrl, isDesktopMode)
                     if (nextLiveUrl != null) {
                         CookieSyncHelper.clearStaleLiveRootSessionCookies()
+                        binding.webView.stopLoading()
                         binding.webView.loadUrl(nextLiveUrl)
                     } else {
+                        binding.webView.stopLoading()
                         binding.webView.reload()
                     }
                     val toastText = if (isDesktopMode) "已切换至电脑版视图" else "已切换至手机版视图"

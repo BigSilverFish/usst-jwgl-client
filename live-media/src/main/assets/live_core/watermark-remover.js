@@ -47,7 +47,9 @@
         root.head.appendChild(style);
       } else if (root.documentElement) {
         root.documentElement.appendChild(style);
-      } else {
+      } else if (root.nodeType === 11 && typeof root.appendChild === 'function') {
+        // Only ShadowRoot / DocumentFragment may accept direct appendChild;
+        // NEVER call document.appendChild(style) before <html> is parsed!
         root.appendChild(style);
       }
     } catch (_) {}
@@ -304,7 +306,9 @@
   });
 
   if (document.readyState === 'loading') {
-    ensureStyleInRoot(document, document);
+    if (document.head || document.documentElement) {
+      ensureStyleInRoot(document, document);
+    }
     document.addEventListener('DOMContentLoaded', function () {
       if (enabled) scanAll();
     });
