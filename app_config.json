@@ -6,9 +6,9 @@
     "release_notes": "1. 更名「掌上理工」与视觉升级：全新透明圆角与 Android 8+ 自适应桌面图标，修复低版本状态栏隐身与导航栏辨识度；\n2. 选课规划沙盘与免登录演示模式：回归手动选课规划沙盘，登录页新增纯内存演示体验模式；\n3. 课程直录播功能提升：修复直录播白屏与 PPT+教师合流崩溃，优化播放器圆角按键与退出导航。",
     "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.4",
     "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.4/app-release.apk",
-    "sha256": "f1ceb182526d8b7ab384da0cb67ade3e3747c014f7e815b338df457a33b16744",
-    "min_version_code": 19,
-    "force_update": false
+    "sha256": "d2ffe7dedc0528e222fffeb0e7ce7c25308abf2197ce5d638e8eb1909e15a6b7",
+    "min_version_code": 20,
+    "force_update": true
   },
   "semester_config": {
     "current_semester": "2026-2027-1",
