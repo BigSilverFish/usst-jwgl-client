@@ -21,6 +21,7 @@ import android.text.TextPaint
 import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
+import android.util.Log
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -52,12 +53,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -146,6 +146,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
     private var fullscreenOverlayEnabled = true
     private var stayOnWebOnClose = false
     private var awaitingEpisodeSwitch = false
+    private var mergedFallbackAttemptedForOptionId: String? = null
     private var selectedPresetIdx = 0
     private var selectedLlmPresetIdx = 0
     private var statusBarTopInsetPx = 0
@@ -674,6 +675,7 @@ class LiveNativePlayerActivity : AppCompatActivity() {
 
                 if (awaitingEpisodeSwitch) {
                     awaitingEpisodeSwitch = false
+                    mergedFallbackAttemptedForOptionId = null
                     trackOptions = newOptions
                     val bestIdx = newOptions.indexOfFirst { it is PlayableTrackOption.Merged }.takeIf { it >= 0 } ?: 0
                     allCues = emptyList()
@@ -773,13 +775,6 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         setControlsVisible(true, autoHide = true)
 
         player.addListener(object : Player.Listener {
-            override fun onTracksChanged(tracks: Tracks) {
-                val opt = trackOptions.getOrNull(activeOptionIndex)
-                if (opt is PlayableTrackOption.Merged) {
-                    applyMergedTrackSelection(player, tracks)
-                }
-            }
-
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 binding.btnPlayerPlayPause.text = if (isPlaying) "⏸" else "▶"
                 if (isPlaying) {
@@ -790,6 +785,22 @@ class LiveNativePlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Log.e("LiveNativePlayer", "ExoPlayer playback error: ${error.errorCodeName}", error)
+                val opt = trackOptions.getOrNull(activeOptionIndex)
+                if (opt is PlayableTrackOption.Merged && mergedFallbackAttemptedForOptionId != opt.id) {
+                    val fallbackIdx = MultiTrackStreamComposer.findMergedFallbackIndex(trackOptions, opt)
+                    if (fallbackIdx >= 0) {
+                        mergedFallbackAttemptedForOptionId = opt.id
+                        val resumePos = player.currentPosition.coerceAtLeast(0L)
+                        Toast.makeText(
+                            this@LiveNativePlayerActivity,
+                            "合流播放异常，已自动切换至教师单机位",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        loadOptionIntoPlayer(fallbackIdx, headers, seekToMs = resumePos, autoPlay = true)
+                        return
+                    }
+                }
                 Toast.makeText(
                     this@LiveNativePlayerActivity,
                     "播放器出错: ${error.errorCodeName} (${error.localizedMessage ?: "请尝试切换机位"})",
@@ -799,27 +810,6 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         })
 
         loadOptionIntoPlayer(activeOptionIndex, headers, seekToMs = p.initialPositionMs, autoPlay = true)
-    }
-
-    private fun applyMergedTrackSelection(player: ExoPlayer, tracks: Tracks) {
-        val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-        val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        val (vIdx, aIdx) = MultiTrackStreamComposer.resolveMergedTrackIndices(videoGroups.size, audioGroups.size)
-
-        val wantedVideo = videoGroups.getOrNull(vIdx)?.mediaTrackGroup
-        val wantedAudio = audioGroups.getOrNull(aIdx)?.mediaTrackGroup
-
-        val curOverrides = player.trackSelectionParameters.overrides
-        val videoMatches = wantedVideo == null || curOverrides[wantedVideo] != null
-        val audioMatches = wantedAudio == null || curOverrides[wantedAudio] != null
-        if (videoMatches && audioMatches) return
-
-        val builder = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-        if (wantedVideo != null) builder.addOverride(TrackSelectionOverride(wantedVideo, 0))
-        if (wantedAudio != null) builder.addOverride(TrackSelectionOverride(wantedAudio, 0))
-        player.trackSelectionParameters = builder.build()
     }
 
     private fun buildMediaSourceForStream(stream: MediaStream, headers: Map<String, String>): MediaSource {
@@ -868,18 +858,22 @@ class LiveNativePlayerActivity : AppCompatActivity() {
         val source: MediaSource = when (opt) {
             is PlayableTrackOption.Single -> buildMediaSourceForStream(opt.stream, headers)
             is PlayableTrackOption.Merged -> {
-                val vidSrc = buildMediaSourceForStream(opt.videoStream, headers)
-                val audSrc = buildMediaSourceForStream(opt.audioStream, headers)
+                val vidSrc = FilteringMediaSource(
+                    buildMediaSourceForStream(opt.videoStream, headers),
+                    C.TRACK_TYPE_VIDEO
+                )
+                val audSrc = FilteringMediaSource(
+                    buildMediaSourceForStream(opt.audioStream, headers),
+                    C.TRACK_TYPE_AUDIO
+                )
                 MergingMediaSource(true, vidSrc, audSrc)
             }
         }
 
-        if (opt is PlayableTrackOption.Single) {
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                .build()
-        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .build()
 
         player.setMediaSource(source)
         if (seekToMs > 0L) player.seekTo(seekToMs)

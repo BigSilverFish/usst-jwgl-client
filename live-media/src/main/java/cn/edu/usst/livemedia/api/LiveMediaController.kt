@@ -135,6 +135,7 @@ class LiveMediaController(
             val curUrl = normalizeRouteKey(stateStore.snapshot.value.pageUrl)
             suppressedRouteKey = curUrl
             Log.d(TAG, "NativePlayer closed (stayOnWeb=$stayOnWebPage, suppressed=$curUrl)")
+            setWebViewVideoSuppressed(false)
             if (!stayOnWebPage && isPlaybackRoute(curUrl)) {
                 runOnActiveWebView { webView ->
                     if (webView.canGoBack()) {
@@ -301,13 +302,8 @@ class LiveMediaController(
             Toast.makeText(context, "暂未捕获到可播放的音视频流，请先点击网页播放", Toast.LENGTH_SHORT).show()
             return
         }
-        // Pause in-page WebView video before native playback takeover
-        runOnActiveWebView { webView ->
-            webView.evaluateJavascript(
-                "Array.from(document.querySelectorAll('video')).forEach(function(v){try{v.pause();}catch(e){}});",
-                null
-            )
-        }
+        // Pause & mute background WebView video while native player takes over
+        setWebViewVideoSuppressed(true)
         val cookieUrl = snap.streams.first().fullUrl
         val payload = LivePlayerLaunchPayload(
             courseTitle = snap.courseTitle,
@@ -630,11 +626,63 @@ class LiveMediaController(
         }
     }
 
+    private fun setWebViewVideoSuppressed(suppressed: Boolean) {
+        val flag = if (suppressed) "true" else "false"
+        val js = """
+            (function(){
+              window.__usst_native_player_active = $flag;
+              function collectVideos(root, out) {
+                if (!root) return;
+                try {
+                  var vids = root.querySelectorAll ? root.querySelectorAll('video') : [];
+                  for (var i = 0; i < vids.length; i++) out.push(vids[i]);
+                  var all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                  for (var j = 0; j < all.length; j++) {
+                    if (all[j].shadowRoot) collectVideos(all[j].shadowRoot, out);
+                  }
+                } catch (_) {}
+              }
+              if (!window.__usst_native_play_guard_installed) {
+                window.__usst_native_play_guard_installed = true;
+                document.addEventListener('play', function(e) {
+                  try {
+                    var t = e && e.target;
+                    if (window.__usst_native_player_active && t && t.tagName === 'VIDEO') {
+                      if (!t.muted) { t.__usst_muted_by_native = true; t.muted = true; }
+                      t.pause();
+                    }
+                  } catch (_) {}
+                }, true);
+              }
+              var videos = [];
+              collectVideos(document, videos);
+              for (var k = 0; k < videos.length; k++) {
+                var v = videos[k];
+                try {
+                  if (window.__usst_native_player_active) {
+                    if (!v.muted) { v.__usst_muted_by_native = true; v.muted = true; }
+                    v.pause();
+                  } else if (v.__usst_muted_by_native === true) {
+                    v.muted = false;
+                    v.__usst_muted_by_native = false;
+                  }
+                } catch (_) {}
+              }
+            })();
+        """.trimIndent()
+        runOnActiveWebView { webView ->
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
     private fun injectCoreScripts() {
         runOnActiveWebView { webView ->
             if (snifferJs.isNotBlank()) {
                 webView.evaluateJavascript(snifferJs, null)
             }
+        }
+        if (LivePlaybackSessionHub.nativePlayerActive.value) {
+            setWebViewVideoSuppressed(true)
         }
     }
 

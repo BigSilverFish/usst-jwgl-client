@@ -89,6 +89,22 @@ object MultiTrackStreamComposer {
     }
 
     /**
+     * Picks the best single-stream fallback when a merged PPT+teacher source fails to play:
+     * prefer the voiced audio stream's own Single option, otherwise the first Single option.
+     */
+    fun findMergedFallbackIndex(
+        options: List<PlayableTrackOption>,
+        failed: PlayableTrackOption.Merged
+    ): Int {
+        val audioKey = failed.audioStream.normalizedKey
+        val exactAudioIdx = options.indexOfFirst {
+            it is PlayableTrackOption.Single && it.stream.normalizedKey == audioKey
+        }
+        if (exactAudioIdx >= 0) return exactAudioIdx
+        return options.indexOfFirst { it is PlayableTrackOption.Single }
+    }
+
+    /**
      * Binary search for the active cue index at [timeMs] (for scrolling highlight). Returns -1 if none.
      */
     fun findActiveCueIndex(cues: List<TranscriptCue>, timeMs: Long): Int {

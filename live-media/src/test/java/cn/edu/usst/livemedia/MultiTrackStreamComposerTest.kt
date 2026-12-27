@@ -234,4 +234,56 @@ class MultiTrackStreamComposerTest {
         assertEquals("PPT大屏 (MP4)", streams.first { it.viewNum == 5 }.viewName)
         assertEquals("电子白板/黑板 (MP4)", streams.first { it.viewNum == 6 }.viewName)
     }
+
+    @Test
+    fun findMergedFallbackIndexPrefersTeacherAudioStream() {
+        val ppt = MediaStream(
+            id = "s1",
+            viewNum = 5,
+            viewName = "PPT大屏 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/vod/ppt.mp4",
+            normalizedKey = "https://livevod.usst.edu.cn/vod/ppt.mp4",
+            kind = MediaKind.MP4,
+            likelySilent = true
+        )
+        val teacher = MediaStream(
+            id = "s2",
+            viewNum = 1,
+            viewName = "教师全景 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/vod/teacher.mp4",
+            normalizedKey = "https://livevod.usst.edu.cn/vod/teacher.mp4",
+            kind = MediaKind.MP4,
+            likelySilent = false
+        )
+        val merged = PlayableTrackOption.Merged(videoStream = ppt, audioStream = teacher)
+        val options = listOf(merged, PlayableTrackOption.Single(ppt), PlayableTrackOption.Single(teacher))
+
+        assertEquals(2, MultiTrackStreamComposer.findMergedFallbackIndex(options, merged))
+    }
+
+    @Test
+    fun findMergedFallbackIndexFallsBackToFirstSingleOrNegativeOne() {
+        val ppt = MediaStream(
+            id = "s1",
+            viewNum = 5,
+            viewName = "PPT大屏 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/vod/ppt.mp4",
+            normalizedKey = "https://livevod.usst.edu.cn/vod/ppt.mp4",
+            kind = MediaKind.MP4,
+            likelySilent = true
+        )
+        val teacher = MediaStream(
+            id = "s2",
+            viewNum = 1,
+            viewName = "教师全景 (MP4)",
+            fullUrl = "https://livevod.usst.edu.cn/vod/teacher.mp4",
+            normalizedKey = "https://livevod.usst.edu.cn/vod/teacher.mp4",
+            kind = MediaKind.MP4,
+            likelySilent = false
+        )
+        val merged = PlayableTrackOption.Merged(videoStream = ppt, audioStream = teacher)
+
+        assertEquals(1, MultiTrackStreamComposer.findMergedFallbackIndex(listOf(merged, PlayableTrackOption.Single(ppt)), merged))
+        assertEquals(-1, MultiTrackStreamComposer.findMergedFallbackIndex(listOf(merged), merged))
+    }
 }
