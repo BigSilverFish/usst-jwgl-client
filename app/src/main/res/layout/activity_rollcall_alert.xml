@@ -223,48 +223,7 @@
                     android:maxLength="4" />
             </LinearLayout>
 
-            <!-- 动态内容区 2：雷达定位 / 超星位置签到专属视图 -->
-            <LinearLayout
-                android:id="@+id/layoutLocationSection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/tvLocationDesc"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="已为您智能匹配推荐教学楼基准点："
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvTargetBuilding"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_badge_rounded"
-                    android:backgroundTint="@color/surface_container"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="6dp"
-                    android:text="军工路第一教学楼"
-                    android:textColor="@color/primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvLocationTip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="点击【一键选点签到】即可直接向服务器提交点位"
-                    android:textColor="@color/text_tertiary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <!-- 动态内容区 3：二维码/其他签到专属视图 -->
+            <!-- 动态内容区 2：二维码/雷达/其他签到专属视图 -->
             <LinearLayout
                 android:id="@+id/layoutGenericSection"
                 android:layout_width="match_parent"

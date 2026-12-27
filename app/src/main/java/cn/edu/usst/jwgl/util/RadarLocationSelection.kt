@@ -9,17 +9,8 @@ data class RollcallLocation(
     val coordinateSystem: CoordinateSystem,
     val source: String,
     val observedAtMillis: Long? = null,
-    val accuracyMeters: Double? = null,
-    val pointVersion: String? = null
+    val accuracyMeters: Double? = null
 ) {
-    companion object {
-        fun teacherReference(latitude: Double?, longitude: Double?): RollcallLocation? {
-            if (latitude == null || longitude == null || (latitude == 0.0 && longitude == 0.0)) return null
-            return RollcallLocation(latitude, longitude, CoordinateSystem.GCJ02,
-                "平台教师参考点（沿用现有接口坐标约定）").toGcj02()
-        }
-    }
-
     fun toGcj02(): RollcallLocation? {
         if (!latitude.isFinite() || !longitude.isFinite() ||
             latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
@@ -34,32 +25,26 @@ data class RollcallLocation(
     }
 }
 
-/** Request generations prevent a cancelled GPS callback from replacing a manual choice. */
+/** Device-only GPS selection state; request generations discard stale or cancelled callbacks. */
 class RadarLocationSelection {
-    enum class Mode { BUILDING, DEVICE, TEACHER }
-
-    var mode = Mode.BUILDING
-        private set
     var selected: RollcallLocation? = null
         private set
+    private var activeRequest = false
     private var generation = 0L
 
-    fun select(mode: Mode, location: RollcallLocation?) {
-        generation++
-        this.mode = mode
-        selected = location?.toGcj02()
-    }
-
     fun beginDeviceRequest(): Long {
-        select(Mode.DEVICE, null)
+        generation++
+        selected = null
+        activeRequest = true
         return generation
     }
 
     fun cancelDeviceRequest() {
         generation++
+        activeRequest = false
     }
 
-    fun isCurrentRequest(request: Long): Boolean = mode == Mode.DEVICE && request == generation
+    fun isCurrentRequest(request: Long): Boolean = activeRequest && request == generation
 
     fun acceptDeviceLocation(request: Long, location: RollcallLocation, nowMillis: Long): Boolean {
         if (!isCurrentRequest(request) || !isUsableDeviceLocation(location, nowMillis)) return false
@@ -74,7 +59,8 @@ class RadarLocationSelection {
 
     fun snapshotForSubmission(nowMillis: Long): RollcallLocation? {
         val snapshot = selected ?: return null
-        if (mode == Mode.DEVICE && !isUsableDeviceLocation(snapshot, nowMillis)) return null
+        if (snapshot.coordinateSystem != CoordinateSystem.GCJ02) return null
+        if (!isUsableDeviceLocation(snapshot, nowMillis)) return null
         return snapshot
     }
 

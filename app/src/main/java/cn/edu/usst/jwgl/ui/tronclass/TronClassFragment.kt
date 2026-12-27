@@ -2315,23 +2315,8 @@ class TronClassFragment : Fragment() {
                 val typeDesc = tc?.getTypeDisplayName() ?: active.typeDisplayName
                 b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName} · $typeDesc"
                 val activeRollcallId = active.effectiveId
-                if (activeRollcallId > 0) {
-                    if (isUnverified && currentStudentId.isNotBlank()) {
-                        scheduleAutoRecheckForUnverified(active, currentStudentId)
-                    }
-                    viewLifecycleOwner.lifecycleScope.launch {
-                        val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            tronClassClient.fetchRollcallAttendanceStats(activeRollcallId, currentStudentId)
-                        }
-                        if (_binding == null ||
-                            allUnifiedActiveRollcalls.firstOrNull()?.effectiveId != activeRollcallId ||
-                            AuthPreferences.currentStudentId(ctx) != currentStudentId
-                        ) return@launch
-                        statsResult.onSuccess { stats ->
-                            _binding?.tvTronClassHeroRollcallCourse?.text =
-                                "$statusPrefix：【畅课】${active.courseName} · $typeDesc · ${stats.formatBadgeText()}"
-                        }
-                    }
+                if (activeRollcallId > 0 && isUnverified && currentStudentId.isNotBlank()) {
+                    scheduleAutoRecheckForUnverified(active, currentStudentId)
                 }
             }
 
@@ -2440,7 +2425,7 @@ class TronClassFragment : Fragment() {
                     signedRollcallKeys.add(key)
                     latestRollcallMyStatus.remove(key)
                     updateHeroCardAndSignButtonState()
-                    Toast.makeText(ctx, "官方花名册已确认签到成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "官方记录已确认签到成功", Toast.LENGTH_SHORT).show()
                 }
                 RollcallVerificationState.NOT_CONFIRMED -> {
                     signedRollcallKeys.remove(key)

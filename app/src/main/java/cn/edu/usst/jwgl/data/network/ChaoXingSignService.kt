@@ -380,7 +380,9 @@ internal class ChaoXingSignService(
                 if (latitude != null && longitude != null) {
                     submitBuilder.append("&latitude=").append(latitude)
                         .append("&longitude=").append(longitude)
-                        .append("&address=").append(URLEncoder.encode(address ?: "上海理工大学", "UTF-8"))
+                    if (!address.isNullOrBlank()) {
+                        submitBuilder.append("&address=").append(URLEncoder.encode(address, "UTF-8"))
+                    }
                 }
 
                 val submitReq = Request.Builder()

@@ -196,10 +196,7 @@ class ChaoXingGestureSignBottomSheet : BottomSheetDialogFragment() {
                 classId = classId,
                 activeId = activeId,
                 signType = signTypeName,
-                signCode = gestureCode,
-                latitude = 31.2936,
-                longitude = 121.5543,
-                address = "上海理工大学"
+                signCode = gestureCode
             )
 
             isSubmitting = false

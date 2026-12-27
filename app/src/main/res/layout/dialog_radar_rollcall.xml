@@ -56,21 +56,6 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
-            <!-- 实时出勤人数徽章 -->
-            <TextView
-                android:id="@+id/tvRadarAttendanceStats"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_badge_rounded"
-                android:backgroundTint="@color/surface_variant"
-                android:paddingHorizontal="7dp"
-                android:paddingVertical="2dp"
-                android:text="👥 正在查询出勤人数..."
-                android:textColor="@color/primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
         </LinearLayout>
 
         <TextView
@@ -108,7 +93,7 @@
                 android:id="@+id/tvLocationModeTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="选择签到定位基准"
+                android:text="定位方式：本机实时定位"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -200,7 +185,7 @@
                     android:id="@+id/tvAccuracyTip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="精度: ±15m"
+                    android:text="精度: 待获取"
                     android:textColor="@color/grade_blue_text"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -213,17 +198,17 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="monospace"
-                android:text="纬度: 31.291700, 经度: 121.554200"
+                android:text="纬度: --, 经度: --"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvSelectedBuildingCampus"
+                android:id="@+id/tvLocationSource"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="校区: 上海理工大学军工路516号第一教学楼"
+                android:text="来源: 等待本机定位传感器返回"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 

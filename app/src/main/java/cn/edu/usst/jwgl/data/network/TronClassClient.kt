@@ -222,12 +222,6 @@ class TronClassClient(context: Context) {
     ): RollcallVerificationState =
         rollcallApi.verifyRollcallAttendance(rollcallId, studentId, customSessionId, expectedAccount, courseIdHint)
 
-    suspend fun fetchRollcallAttendanceStats(
-        rollcallId: Long,
-        expectedAccount: String? = null
-    ): Result<RollcallAttendanceStats> =
-        rollcallApi.fetchRollcallAttendanceStats(rollcallId, expectedAccount)
-
     suspend fun fetchCourseStudentRollcalls(
         courseId: Long,
         expectedAccount: String? = null,

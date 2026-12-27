@@ -341,13 +341,9 @@ class RollcallMonitorService : Service() {
                         context = this,
                         rollcallId = rollcallId,
                         courseName = cName,
-                        building = null,
                         success = false,
-                        message = "已检测到课堂雷达签到，点击手动选择点位签到",
+                        message = "已检测到课堂雷达签到，点击使用本机定位签到",
                         classroom = room,
-                        latitude = rollcall.latitude,
-                        longitude = rollcall.longitude,
-                        scope = rollcall.scope,
                         shouldShowPopup = shouldShowPopup
                     )
                 }

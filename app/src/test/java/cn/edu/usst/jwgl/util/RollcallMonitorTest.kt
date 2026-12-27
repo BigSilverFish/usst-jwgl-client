@@ -119,8 +119,6 @@ class RollcallMonitorTest {
         assertNotNull(fallback)
         assertEquals("一教东", fallback.name)
         assertEquals("本部北校区", fallback.campus)
-        assertEquals(31.291731, fallback.latitude, 0.0001)
-        assertEquals(121.556084, fallback.longitude, 0.0001)
     }
 
     @Test

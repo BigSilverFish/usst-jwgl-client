@@ -288,9 +288,6 @@ internal class TronClassRollcallUiCoordinator(
                 signType = signType,
                 enc = effectiveEnc,
                 signCode = effectiveSignCode,
-                latitude = signDetail?.latitude ?: 31.2936,
-                longitude = signDetail?.longitude ?: 121.5543,
-                address = signDetail?.locationText ?: "上海理工大学",
                 allowRejectedRetry = allowRejectedRetry
             )
             progress.dismiss()
@@ -619,9 +616,6 @@ internal class TronClassRollcallUiCoordinator(
             rollcallId = rollcallId,
             courseName = courseName ?: activeRollcall?.courseName ?: "课堂雷达签到",
             classroom = classroom ?: activeRollcall?.classroom,
-            teacherLat = activeRollcall?.latitude,
-            teacherLng = activeRollcall?.longitude,
-            teacherScope = activeRollcall?.scope,
             courseId = activeRollcall?.courseId ?: 0L
         )
         dialog.setOnSignSuccessListener {

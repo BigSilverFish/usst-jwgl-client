@@ -1,7 +1,6 @@
 package cn.edu.usst.jwgl.data.network
 
 import cn.edu.usst.jwgl.data.local.RollcallSubmissionStore
-import cn.edu.usst.jwgl.data.model.RollcallAttendanceStats
 import cn.edu.usst.jwgl.data.model.RollcallSubmitResult
 import cn.edu.usst.jwgl.data.model.STRICT_ATTENDED_ROLLCALL_STATUSES
 import cn.edu.usst.jwgl.data.model.cleanRollcallStatusToken
@@ -28,7 +27,7 @@ internal fun parseRollcallWriteResult(httpCode: Int, body: String): RollcallWrit
         normalizedErrorCode == "rollcall_radar_out_of_scope" ||
             normalizedErrorCode == "radar_out_of_rollcall_scope" ||
             rawMessage?.contains("scope", ignoreCase = true) == true ->
-            "当前定位超出签到有效范围${distance?.let { " (相距约 ${it.toInt()} 米)" } ?: ""}，请靠近教室或切换为教学楼基准模式"
+            "当前定位超出签到有效范围${distance?.let { " (相距约 ${it.toInt()} 米)" } ?: ""}，请移至教室附近并重新定位后重试"
         normalizedErrorCode == "radar_rollcall_position_invalid" ||
             normalizedErrorCode == "rollcall_position_invalid" ->
             "经纬度坐标为空或无效，请重新定位"
@@ -92,96 +91,6 @@ internal fun extractDistance(root: com.google.gson.JsonObject?): Double? {
         return null
     }
     return findIn(root)
-}
-
-internal data class StudentRollcallsVerificationDetail(
-    val state: RollcallVerificationState,
-    val matchedBy: String? = null,
-    val matchedStatus: String? = null,
-    val entryKeys: List<String> = emptyList(),
-    val listSize: Int = 0
-)
-
-internal fun parseStudentRollcallsVerification(
-    body: String,
-    targetStudentId: String,
-    targetUserId: Long = 0L
-): RollcallVerificationState =
-    parseStudentRollcallsVerificationDetailed(body, targetStudentId, targetUserId).state
-
-internal fun parseStudentRollcallsVerificationDetailed(
-    body: String,
-    targetStudentId: String,
-    targetUserId: Long = 0L
-): StudentRollcallsVerificationDetail {
-    val expected = targetStudentId.trim()
-    val expectedUid = if (targetUserId > 0L) targetUserId.toString() else null
-    if ((expected.isBlank() && expectedUid == null) || body.isBlank()) {
-        return StudentRollcallsVerificationDetail(RollcallVerificationState.UNAVAILABLE)
-    }
-    val root = try {
-        JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
-    } catch (_: Exception) {
-        null
-    } ?: return StudentRollcallsVerificationDetail(RollcallVerificationState.UNAVAILABLE)
-
-    val arr = root.get("student_rollcalls")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?: root.get("data")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?: return StudentRollcallsVerificationDetail(RollcallVerificationState.UNAVAILABLE)
-    if (arr.size() == 0) return StudentRollcallsVerificationDetail(RollcallVerificationState.UNAVAILABLE)
-
-    fun optStr(obj: JsonObject, key: String): String {
-        val el = obj.get(key) ?: return ""
-        return if (el.isJsonPrimitive) el.asString.trim() else ""
-    }
-
-    val attendedStatuses = STRICT_ATTENDED_ROLLCALL_STATUSES
-
-    for (elem in arr) {
-        if (!elem.isJsonObject) continue
-        val entry = elem.asJsonObject
-        val explicitStudentNoKeys = listOf("user_no", "student_no")
-            .filter { k -> optStr(entry, k).let { it.isNotBlank() && !it.equals("null", ignoreCase = true) } }
-        val matchedBy: String? = if (explicitStudentNoKeys.isNotEmpty()) {
-            if (expected.isNotBlank()) {
-                explicitStudentNoKeys.firstOrNull { k -> optStr(entry, k).equals(expected, ignoreCase = true) }
-            } else {
-                null
-            }
-        } else {
-            val fallbackKeys = listOf("student_id", "user_id")
-                .filter { k -> optStr(entry, k).let { it.isNotBlank() && !it.equals("null", ignoreCase = true) } }
-            fallbackKeys.firstOrNull { k ->
-                val candidate = optStr(entry, k)
-                (expected.isNotBlank() && candidate.equals(expected, ignoreCase = true)) ||
-                    (expectedUid != null && candidate == expectedUid)
-            }
-        }
-        if (matchedBy == null) continue
-
-        val status = listOf("student_status", "student_rollcall_status", "rollcall_status", "status")
-            .firstNotNullOfOrNull { k -> optStr(entry, k).takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) } }
-            ?.lowercase()
-            ?.trim()
-            .orEmpty()
-
-        val state = if (status in attendedStatuses) {
-            RollcallVerificationState.CONFIRMED
-        } else {
-            RollcallVerificationState.NOT_CONFIRMED
-        }
-        return StudentRollcallsVerificationDetail(
-            state = state,
-            matchedBy = matchedBy,
-            matchedStatus = status.ifBlank { null },
-            entryKeys = entry.keySet().sorted(),
-            listSize = arr.size()
-        )
-    }
-    return StudentRollcallsVerificationDetail(
-        state = RollcallVerificationState.UNAVAILABLE,
-        listSize = arr.size()
-    )
 }
 
 private fun findMatchingOngoingRollcallEntry(
@@ -268,7 +177,7 @@ internal fun resolveVerifiedSubmissionOutcome(
             store.releaseUnconfirmedToRejected(account, rollcallId)
             RollcallSubmitResult(
                 success = false,
-                message = "服务端花名册未检测到本人签到记录，请重新签到",
+                message = "服务端官方记录未检测到本人签到记录，请重新签到",
                 distance = writeResult.distance
             )
         }
@@ -276,94 +185,12 @@ internal fun resolveVerifiedSubmissionOutcome(
             // Never promote UNAVAILABLE to confirmed; keep "unknown" claim to prevent double submission.
             RollcallSubmitResult(
                 success = false,
-                message = "已提交响应但服务端花名册暂未核实，请前往官方记录确认",
+                message = "已提交响应但服务端官方记录暂未核实，请前往官方记录确认",
                 statusName = writeResult.statusName,
                 distance = writeResult.distance
             )
         }
     }
-}
-
-internal fun parseRollcallAttendanceStats(
-    rollcallId: Long,
-    body: String,
-    targetStudentId: String,
-    targetUserId: Long = 0L,
-    fallbackAccountId: String = ""
-): RollcallAttendanceStats? {
-    if (body.isBlank()) return null
-    val root = try {
-        JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
-    } catch (_: Exception) {
-        null
-    } ?: return null
-
-    val arr = root.get("student_rollcalls")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?: root.get("data")?.takeIf { it.isJsonArray }?.asJsonArray
-
-    fun optStr(obj: JsonObject, key: String): String {
-        val el = obj.get(key) ?: return ""
-        return if (el.isJsonPrimitive) el.asString.trim() else ""
-    }
-
-    val expectedStudent = targetStudentId.trim()
-    val expectedFallback = fallbackAccountId.trim()
-    val expectedUid = if (targetUserId > 0L) targetUserId.toString() else null
-
-    var presentCount = 0
-    var lateCount = 0
-    var absentCount = 0
-    val totalCount = arr?.size() ?: 0
-    var myStatus: String? = null
-
-    if (arr != null) {
-        for (elem in arr) {
-            if (!elem.isJsonObject) continue
-            val entry = elem.asJsonObject
-            val eStatus = listOf("student_status", "student_rollcall_status", "rollcall_status", "status")
-                .firstNotNullOfOrNull { k -> optStr(entry, k).takeIf { it.isNotBlank() && it != "null" } }
-                ?.lowercase()
-                ?.trim()
-                .orEmpty()
-
-            when {
-                eStatus == "on_call_fine" || eStatus == "present" || eStatus == "attended" -> presentCount++
-                eStatus == "on_call_arrive_late" || eStatus == "late" -> lateCount++
-                eStatus == "absent" -> absentCount++
-            }
-
-            if (myStatus == null && eStatus.isNotBlank()) {
-                val explicitStudentNos = listOf("user_no", "student_no")
-                    .mapNotNull { k -> optStr(entry, k).takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) } }
-                val matched = if (explicitStudentNos.isNotEmpty()) {
-                    explicitStudentNos.any { candidate ->
-                        (expectedStudent.isNotBlank() && candidate.equals(expectedStudent, ignoreCase = true)) ||
-                            (expectedFallback.isNotBlank() && candidate.equals(expectedFallback, ignoreCase = true))
-                    }
-                } else {
-                    val fallbackIds = listOf("student_id", "user_id")
-                        .mapNotNull { k -> optStr(entry, k).takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) } }
-                    fallbackIds.any { candidate ->
-                        (expectedStudent.isNotBlank() && candidate.equals(expectedStudent, ignoreCase = true)) ||
-                            (expectedFallback.isNotBlank() && candidate.equals(expectedFallback, ignoreCase = true)) ||
-                            (expectedUid != null && candidate == expectedUid)
-                    }
-                }
-                if (matched) {
-                    myStatus = eStatus
-                }
-            }
-        }
-    }
-
-    return RollcallAttendanceStats(
-        rollcallId = rollcallId,
-        presentCount = presentCount,
-        totalCount = totalCount,
-        lateCount = lateCount,
-        absentCount = absentCount,
-        myStatus = myStatus
-    )
 }
 
 internal fun summarizeRollcallJsonForDiagnostic(body: String): String {

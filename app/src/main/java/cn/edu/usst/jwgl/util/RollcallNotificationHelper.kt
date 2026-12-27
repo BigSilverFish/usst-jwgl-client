@@ -114,10 +114,7 @@ object RollcallNotificationHelper {
         rollcallId: Long,
         courseName: String?,
         rollcallType: String,
-        classroom: String? = null,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        scope: Double? = null
+        classroom: String? = null
     ): Intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(MainActivity.EXTRA_TAB, 8)
@@ -127,9 +124,6 @@ object RollcallNotificationHelper {
                 putExtra("extra_rollcall_id", rollcallId)
                 putExtra("extra_course_name", courseName)
                 putExtra("extra_classroom", classroom)
-                if (latitude != null) putExtra("extra_latitude", latitude)
-                if (longitude != null) putExtra("extra_longitude", longitude)
-                if (scope != null) putExtra("extra_scope", scope)
             }
             "number" -> {
                 putExtra("extra_open_number_rollcall", true)
@@ -268,13 +262,9 @@ object RollcallNotificationHelper {
         context: Context,
         rollcallId: Long,
         courseName: String?,
-        building: CoordinateUtils.CampusBuilding?,
         success: Boolean,
         message: String?,
         classroom: String? = null,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        scope: Double? = null,
         stage: RollcallAlertStage = RollcallAlertStage.MANUAL_DETECTED,
         shouldShowPopup: () -> Boolean = { true }
     ) {
@@ -288,10 +278,7 @@ object RollcallNotificationHelper {
                 rollcallId = rollcallId,
                 courseName = courseName,
                 rollcallType = "radar",
-                classroom = classroom,
-                latitude = latitude,
-                longitude = longitude,
-                scope = scope
+                classroom = classroom
             )
         } else {
             Intent(context, MainActivity::class.java).apply {
@@ -308,7 +295,6 @@ object RollcallNotificationHelper {
         )
 
         val defaultSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-        val bName = building?.let { "${it.name} (${it.campus})" } ?: "本机定位"
 
         if (success) {
             val builder = NotificationCompat.Builder(context, CHANNEL_ID_ALERT)
@@ -317,7 +303,7 @@ object RollcallNotificationHelper {
                 .setContentText("【${courseName ?: "课堂"}】已完成雷达定位签到")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(
                     "课程：${courseName ?: "未指定课程"}\n" +
-                        "定位方式：$bName\n" +
+                        "定位方式：本机实时定位\n" +
                         "签到状态：$message"
                 ))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -357,9 +343,9 @@ object RollcallNotificationHelper {
             .setContentText(failText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(
                 "课程：${courseName ?: "未指定课程"}\n" +
-                    "尝试匹配：$bName\n" +
+                    "定位方式：本机实时定位\n" +
                     "服务端反馈：$message\n" +
-                    "请点击此通知打开雷达签到窗口，手动选择点位或使用设备 GPS 重新签到。"
+                    "请点击此通知打开雷达签到窗口，使用本机实时定位完成签到。"
             ))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -374,10 +360,7 @@ object RollcallNotificationHelper {
             rollcallId = rollcallId,
             courseName = courseName,
             type = RollcallAlertActivity.TYPE_RADAR,
-            classroom = classroom,
-            buildingName = building?.name,
-            latitude = latitude,
-            longitude = longitude
+            classroom = classroom
         )
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
@@ -393,7 +376,7 @@ object RollcallNotificationHelper {
             typeDisplayName = "雷达定位签到",
             builder = builder,
             actionPendingIntent = pendingIntent,
-            actionLabel = "选择点位签到",
+            actionLabel = "前往定位签到",
             alertIntent = alertIntent,
             fullScreenPendingIntent = fullScreenPendingIntent,
             bannerTitle = failTitle,

@@ -386,7 +386,7 @@ internal class TronClassRollcallApi(
                     "SUBMIT_SKIP",
                     "rollcallId=$rollcallId, reason=local_confirmed_recheck_unavailable, isCustomAccount=${customAccountKey != null}"
                 )
-                return Result.success(ProtectedRollcallOutcome(RollcallSubmitResult(false, "本机有旧签到记录但暂无法从官方花名册核实，请前往畅课官方确认")))
+                return Result.success(ProtectedRollcallOutcome(RollcallSubmitResult(false, "本机有旧签到记录但暂无法从官方记录核实，请前往畅课官方确认")))
             }
         }
         if (!claimed) {
@@ -815,31 +815,16 @@ internal class TronClassRollcallApi(
                 }
             }
 
-            // Channel 3 (Last-resort fallback): class roster (/student_rollcalls).
-            val url = "$BASE_URL/api/rollcall/$rollcallId/student_rollcalls"
-            val resp = if (!effectiveSessionId.isNullOrBlank()) {
-                val (r, updatedSid) = executeCustomSessionGetWithRefresh(url, account, effectiveSessionId)
-                effectiveSessionId = updatedSid
-                r
-            } else {
-                executeRequest(Request.Builder().url(url).get().build(), account)
-            }
-            val (rosterCode, rosterBody) = resp.use { it.code to if (it.isSuccessful) it.body?.string().orEmpty() else "" }
-            val userIdHint = prefs.getUserId(account)
-            val rosterDetail = parseStudentRollcallsVerificationDetailed(rosterBody, studentId, userIdHint)
-            if (rosterDetail.state == RollcallVerificationState.CONFIRMED) {
-                RollcallSubmissionStore(context).record(account, rollcallId, "confirmed")
-            }
             Log.i(
                 TAG,
-                "verifyRollcallAttendance rollcallId=$rollcallId, radar=$radarParsed, courseId=$resolvedCourseId, roster=${rosterDetail.state}, matchedBy=${rosterDetail.matchedBy}, matchedStatus=${rosterDetail.matchedStatus}, final=${rosterDetail.state}"
+                "verifyRollcallAttendance rollcallId=$rollcallId, radar=$radarParsed, courseId=$resolvedCourseId, final=UNAVAILABLE"
             )
             RollcallDiagnosticLogger.record(
                 context,
                 "VERIFY",
-                "rollcallId=$rollcallId, radarHttp=$radarCode, radar=$radarParsed, courseId=$resolvedCourseId, rosterHttp=$rosterCode, roster=${rosterDetail.state}, matchedBy=${rosterDetail.matchedBy}, matchedStatus=${rosterDetail.matchedStatus}, listSize=${rosterDetail.listSize}, entryKeys=${rosterDetail.entryKeys}, final=${rosterDetail.state}"
+                "rollcallId=$rollcallId, radarHttp=$radarCode, radar=$radarParsed, courseId=$resolvedCourseId, final=UNAVAILABLE"
             )
-            rosterDetail.state
+            RollcallVerificationState.UNAVAILABLE
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -850,42 +835,6 @@ internal class TronClassRollcallApi(
                 "rollcallId=$rollcallId, error=${e.javaClass.simpleName}"
             )
             RollcallVerificationState.UNAVAILABLE
-        }
-    }
-
-    /**
-     * 查询指定点名的实时出勤人数与全班统计
-     * GET /api/rollcall/{rollcallId}/student_rollcalls
-     */
-    suspend fun fetchRollcallAttendanceStats(
-        rollcallId: Long,
-        expectedAccount: String? = null
-    ): Result<cn.edu.usst.jwgl.data.model.RollcallAttendanceStats> = withContext(Dispatchers.IO) {
-        if (rollcallId <= 0L) return@withContext Result.failure(IllegalArgumentException("点名 ID 无效"))
-        val account = expectedAccount ?: accountKey()
-        try {
-            val url = "$BASE_URL/api/rollcall/$rollcallId/student_rollcalls"
-            val req = Request.Builder().url(url).get().build()
-            val resp = executeRequest(req, account)
-            if (!resp.isSuccessful) {
-                return@withContext Result.failure(Exception("获取出勤统计失败 (${resp.code})"))
-            }
-            val body = resp.body?.string().orEmpty()
-            if (body.isBlank()) return@withContext Result.failure(Exception("响应为空"))
-
-            val stats = parseRollcallAttendanceStats(
-                rollcallId = rollcallId,
-                body = body,
-                targetStudentId = getUserNo(account),
-                targetUserId = prefs.getUserId(account),
-                fallbackAccountId = account
-            ) ?: return@withContext Result.failure(Exception("响应格式无效"))
-            Result.success(stats)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "fetchRollcallAttendanceStats error for rollcall $rollcallId: ${e.message}")
-            Result.failure(e)
         }
     }
 

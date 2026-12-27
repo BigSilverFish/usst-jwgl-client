@@ -43,9 +43,6 @@ class RollcallAlertActivity : AppCompatActivity() {
     private var courseName: String? = null
     private var rollcallType: String = TYPE_NUMBER
     private var classroom: String? = null
-    private var buildingName: String? = null
-    private var targetLatitude: Double? = null
-    private var targetLongitude: Double? = null
     private var chaoXingCourseId: String? = null
     private var chaoXingClassId: String? = null
     private var chaoXingSignTypeName: String? = null
@@ -55,10 +52,7 @@ class RollcallAlertActivity : AppCompatActivity() {
     private lateinit var tvRollcallTypeBadge: TextView
     private lateinit var tvRollcallStatusTip: TextView
     private lateinit var layoutNumberSection: LinearLayout
-    private lateinit var layoutLocationSection: LinearLayout
     private lateinit var layoutGenericSection: LinearLayout
-    private lateinit var tvLocationDesc: TextView
-    private lateinit var tvTargetBuilding: TextView
     private lateinit var tvGenericMessage: TextView
     private lateinit var layoutSubmitting: LinearLayout
     private lateinit var tvSubmittingText: TextView
@@ -80,9 +74,6 @@ class RollcallAlertActivity : AppCompatActivity() {
         const val EXTRA_COURSE_NAME = "extra_course_name"
         const val EXTRA_ROLLCALL_TYPE = "extra_rollcall_type"
         const val EXTRA_CLASSROOM = "extra_classroom"
-        const val EXTRA_BUILDING_NAME = "extra_building_name"
-        const val EXTRA_LATITUDE = "extra_latitude"
-        const val EXTRA_LONGITUDE = "extra_longitude"
         const val EXTRA_CX_COURSE_ID = "extra_cx_course_id"
         const val EXTRA_CX_CLASS_ID = "extra_cx_class_id"
         const val EXTRA_CX_SIGN_TYPE = "extra_cx_sign_type"
@@ -101,19 +92,13 @@ class RollcallAlertActivity : AppCompatActivity() {
             rollcallId: Long,
             courseName: String?,
             type: String = TYPE_NUMBER,
-            classroom: String? = null,
-            buildingName: String? = null,
-            latitude: Double? = null,
-            longitude: Double? = null
+            classroom: String? = null
         ): Intent {
             return Intent(context, RollcallAlertActivity::class.java).apply {
                 putExtra(EXTRA_ROLLCALL_ID, rollcallId)
                 putExtra(EXTRA_COURSE_NAME, courseName)
                 putExtra(EXTRA_ROLLCALL_TYPE, type)
                 putExtra(EXTRA_CLASSROOM, classroom)
-                putExtra(EXTRA_BUILDING_NAME, buildingName)
-                if (latitude != null) putExtra(EXTRA_LATITUDE, latitude)
-                if (longitude != null) putExtra(EXTRA_LONGITUDE, longitude)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
         }
@@ -186,9 +171,6 @@ class RollcallAlertActivity : AppCompatActivity() {
         courseName = intent.getStringExtra(EXTRA_COURSE_NAME)
         rollcallType = intent.getStringExtra(EXTRA_ROLLCALL_TYPE) ?: TYPE_NUMBER
         classroom = intent.getStringExtra(EXTRA_CLASSROOM)
-        buildingName = intent.getStringExtra(EXTRA_BUILDING_NAME)
-        targetLatitude = if (intent.hasExtra(EXTRA_LATITUDE)) intent.getDoubleExtra(EXTRA_LATITUDE, 0.0).takeIf { it != 0.0 } else null
-        targetLongitude = if (intent.hasExtra(EXTRA_LONGITUDE)) intent.getDoubleExtra(EXTRA_LONGITUDE, 0.0).takeIf { it != 0.0 } else null
         chaoXingCourseId = intent.getStringExtra(EXTRA_CX_COURSE_ID)
         chaoXingClassId = intent.getStringExtra(EXTRA_CX_CLASS_ID)
         chaoXingSignTypeName = intent.getStringExtra(EXTRA_CX_SIGN_TYPE)
@@ -200,10 +182,7 @@ class RollcallAlertActivity : AppCompatActivity() {
         tvRollcallTypeBadge = findViewById(R.id.tvRollcallTypeBadge)
         tvRollcallStatusTip = findViewById(R.id.tvRollcallStatusTip)
         layoutNumberSection = findViewById(R.id.layoutNumberSection)
-        layoutLocationSection = findViewById(R.id.layoutLocationSection)
         layoutGenericSection = findViewById(R.id.layoutGenericSection)
-        tvLocationDesc = findViewById(R.id.tvLocationDesc)
-        tvTargetBuilding = findViewById(R.id.tvTargetBuilding)
         tvGenericMessage = findViewById(R.id.tvGenericMessage)
         layoutSubmitting = findViewById(R.id.layoutSubmitting)
         tvSubmittingText = findViewById(R.id.tvSubmittingText)
@@ -326,7 +305,6 @@ class RollcallAlertActivity : AppCompatActivity() {
         tvRollcallTypeBadge.text = "雷达定位签到"
         tvRollcallStatusTip.text = "请前往使用本机真实定位完成雷达签到"
         layoutNumberSection.visibility = View.GONE
-        layoutLocationSection.visibility = View.GONE
         layoutGenericSection.visibility = View.VISIBLE
         tvGenericMessage.text = "检测到课堂雷达点名，点击下方按钮使用手机本机定位签到"
         btnConfirmSign.text = "前往定位签到"
@@ -340,8 +318,6 @@ class RollcallAlertActivity : AppCompatActivity() {
             putExtra("extra_rollcall_id", rollcallId)
             putExtra("extra_course_name", courseName)
             putExtra("extra_classroom", classroom)
-            if (targetLatitude != null) putExtra("extra_latitude", targetLatitude!!)
-            if (targetLongitude != null) putExtra("extra_longitude", targetLongitude!!)
         }
         startActivity(mainIntent)
         finish()
@@ -355,7 +331,6 @@ class RollcallAlertActivity : AppCompatActivity() {
                 tvRollcallTypeBadge.text = "4位数字口令"
                 tvRollcallStatusTip.text = "教师已发起口令签到，请输入4位数字"
                 layoutNumberSection.visibility = View.VISIBLE
-                layoutLocationSection.visibility = View.GONE
                 layoutGenericSection.visibility = View.GONE
                 btnConfirmSign.text = "提交口令"
                 focusCodeInput()
@@ -367,7 +342,6 @@ class RollcallAlertActivity : AppCompatActivity() {
                 tvRollcallTypeBadge.text = if (rollcallType == TYPE_LIVE_QR) "动态二维码" else "扫码签到"
                 tvRollcallStatusTip.text = "教师已展示签到二维码，需相机扫描"
                 layoutNumberSection.visibility = View.GONE
-                layoutLocationSection.visibility = View.GONE
                 layoutGenericSection.visibility = View.VISIBLE
                 tvGenericMessage.text = "请对准讲台或投影仪上的签到二维码扫描"
                 btnConfirmSign.text = "立即扫码"
@@ -377,7 +351,6 @@ class RollcallAlertActivity : AppCompatActivity() {
                 tvRollcallTypeBadge.text = "学习通 · $displayType"
                 tvRollcallStatusTip.text = "检测到超星学习通签到，将打开官方网页完成验证"
                 layoutNumberSection.visibility = View.GONE
-                layoutLocationSection.visibility = View.GONE
                 layoutGenericSection.visibility = View.VISIBLE
                 tvGenericMessage.text = "课程【${courseName ?: "当前课堂"}】正在进行 $displayType，点击下方按钮前往内置网页完成签到与人机验证"
                 btnConfirmSign.text = "前往网页签到"
@@ -386,7 +359,6 @@ class RollcallAlertActivity : AppCompatActivity() {
                 tvRollcallTypeBadge.text = "课堂签到"
                 tvRollcallStatusTip.text = "收到签到提醒，请在有效时间内完成"
                 layoutNumberSection.visibility = View.GONE
-                layoutLocationSection.visibility = View.GONE
                 layoutGenericSection.visibility = View.VISIBLE
                 tvGenericMessage.text = "请点击下方按钮打开掌上理工签到页"
                 btnConfirmSign.text = "前往签到"

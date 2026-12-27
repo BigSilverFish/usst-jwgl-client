@@ -42,20 +42,12 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private var courseId: Long = 0L
     private var courseName: String? = null
     private var classroom: String? = null
-    private var teacherLat: Double? = null
-    private var teacherLng: Double? = null
-    private var teacherScope: Double? = null
     private var chaoXingCourseId: String? = null
     private var chaoXingClassId: String? = null
     private var locationAddress: String? = null
 
     private val isChaoXingMode: Boolean
         get() = !chaoXingCourseId.isNullOrBlank() && !chaoXingClassId.isNullOrBlank()
-
-    private var selectedLatitude: Double = 31.292508
-    private var selectedLongitude: Double = 121.557765
-    private var selectedAccuracy: Double = 15.0
-    private var selectedAddress: String = "上海理工大学"
 
     private val locationSelection = RadarLocationSelection()
     private var deviceLocationTimeoutJob: Job? = null
@@ -84,15 +76,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             courseId = it.getLong(ARG_COURSE_ID, 0L)
             courseName = it.getString(ARG_COURSE_NAME)
             classroom = it.getString(ARG_CLASSROOM)
-            if (it.containsKey(ARG_TEACHER_LAT)) {
-                teacherLat = it.getDouble(ARG_TEACHER_LAT)
-            }
-            if (it.containsKey(ARG_TEACHER_LNG)) {
-                teacherLng = it.getDouble(ARG_TEACHER_LNG)
-            }
-            if (it.containsKey(ARG_TEACHER_SCOPE)) {
-                teacherScope = it.getDouble(ARG_TEACHER_SCOPE)
-            }
             chaoXingCourseId = it.getString(ARG_CHAOXING_COURSE_ID)
             chaoXingClassId = it.getString(ARG_CHAOXING_CLASS_ID)
             locationAddress = it.getString(ARG_LOCATION_ADDRESS)
@@ -128,29 +111,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         binding.tvRadarRollcallIdBadge.text = "ID: $rollcallId"
         binding.btnSubmitRadar.text = if (isChaoXingMode) "立即位置签到" else "立即雷达签到"
 
-        if (!isChaoXingMode && rollcallId > 0) {
-            binding.tvRadarAttendanceStats.visibility = View.VISIBLE
-            binding.tvRadarAttendanceStats.text = "👥 正在查询已签到人数..."
-            val client = TronClassClient(requireContext().applicationContext)
-            viewLifecycleOwner.lifecycleScope.launch {
-                val statsResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    client.fetchRollcallAttendanceStats(rollcallId)
-                }
-                if (!isAdded || _binding == null) return@launch
-                statsResult.onSuccess { stats ->
-                    _binding?.tvRadarAttendanceStats?.apply {
-                        visibility = View.VISIBLE
-                        text = stats.formatBadgeText()
-                    }
-                }.onFailure {
-                    _binding?.tvRadarAttendanceStats?.visibility = View.GONE
-                }
-            }
-        } else {
-            binding.tvRadarAttendanceStats.visibility = View.GONE
-        }
-
-        binding.tvLocationModeTitle.text = "签到定位基准：手机本机真实定位"
+        binding.tvLocationModeTitle.text = "定位方式：本机实时定位"
 
         // 默认签到方式设为本机定位模式 (手机原生 GPS / 基站定位)
         binding.rbModeCurrentGps.isChecked = true
@@ -207,12 +168,18 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         )
     }
 
+    private fun resetLocationDisplay() {
+        val b = _binding ?: return
+        b.tvCoordinatesDisplay.text = "纬度: --, 经度: --"
+        b.tvAccuracyTip.text = "精度: 待获取"
+        b.tvLocationSource.text = "来源: 等待本机定位传感器返回"
+    }
+
     private fun checkLocationPermissionAndFetch() {
         stopDeviceLocationUpdates()
-        locationSelection.select(RadarLocationSelection.Mode.DEVICE, null)
-        selectedLatitude = 0.0
-        selectedLongitude = 0.0
-        selectedAccuracy = 0.0
+        locationSelection.beginDeviceRequest()
+        locationSelection.cancelDeviceRequest()
+        resetLocationDisplay()
 
         val finePerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_FINE_LOCATION)
         val coarsePerm = ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -233,15 +200,13 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
     private fun fetchDeviceLocation() {
         stopDeviceLocationUpdates()
         val requestGen = locationSelection.beginDeviceRequest()
-        selectedLatitude = 0.0
-        selectedLongitude = 0.0
-        selectedAccuracy = 0.0
+        resetLocationDisplay()
         binding.tvGpsStatus.text = "正在通过系统 GPS / 基站获取高精度坐标..."
 
         val locationManager = requireContext().getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
             locationSelection.cancelDeviceRequest()
-            binding.tvGpsStatus.text = "设备无可用定位模块，建议切回教学楼基准"
+            binding.tvGpsStatus.text = "设备无可用定位模块，无法完成定位签到"
             return
         }
 
@@ -319,7 +284,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             activeLocationListener = null
             if (locationSelection.selected == null) {
                 locationSelection.cancelDeviceRequest()
-                _binding?.tvGpsStatus?.text = "GPS定位启动失败或未开启，建议使用教学楼基准定位"
+                _binding?.tvGpsStatus?.text = "定位启动失败或未开启，请在系统设置中开启定位后重试"
             }
             return
         }
@@ -346,26 +311,22 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         if (!isAdded) return
 
         // RadarLocationSelection.toGcj02() 已将 WGS-84 纠偏为 GCJ-02 火星坐标，直接使用避免二次偏转
-        selectedLatitude = accepted.latitude
-        selectedLongitude = accepted.longitude
-        selectedAccuracy = accepted.accuracyMeters ?: 15.0
-        selectedAddress = locationAddress?.takeIf { it.isNotBlank() } ?: "上海理工大学"
-
+        val accuracy = accepted.accuracyMeters ?: 15.0
         val providerName = accepted.source
         b.tvGpsStatus.text = String.format(
             Locale.CHINA,
             "定位成功 (%s · 精度 ±%.0fm)",
             providerName,
-            selectedAccuracy
+            accuracy
         )
         b.tvCoordinatesDisplay.text = String.format(
             Locale.CHINA,
             "纬度: %.6f, 经度: %.6f",
-            selectedLatitude,
-            selectedLongitude
+            accepted.latitude,
+            accepted.longitude
         )
-        b.tvAccuracyTip.text = String.format(Locale.CHINA, "定位精度: ±%.0fm (%s)", selectedAccuracy, providerName)
-        b.tvSelectedBuildingCampus.text = "来源: 移动设备传感器实时定位 ($providerName · 已纠偏至GCJ-02)"
+        b.tvAccuracyTip.text = String.format(Locale.CHINA, "定位精度: ±%.0fm (%s)", accuracy, providerName)
+        b.tvLocationSource.text = "来源: 本机传感器实时定位 ($providerName · 已纠偏至GCJ-02)"
     }
 
     private fun promptForRollcallId(onReady: (Long) -> Unit) {
@@ -402,9 +363,10 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             }
             return
         }
-        selectedLatitude = snapshot.latitude
-        selectedLongitude = snapshot.longitude
-        selectedAccuracy = snapshot.accuracyMeters ?: 15.0
+        val submitLatitude = snapshot.latitude
+        val submitLongitude = snapshot.longitude
+        val submitAccuracy = snapshot.accuracyMeters ?: 15.0
+        val submitAddress = locationAddress?.takeIf { it.isNotBlank() }
 
         if (rollcallId <= 0L) {
             promptForRollcallId {
@@ -428,9 +390,9 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     classId = chaoXingClassId!!,
                     activeId = rollcallId,
                     signType = "位置签到",
-                    latitude = selectedLatitude,
-                    longitude = selectedLongitude,
-                    address = selectedAddress,
+                    latitude = submitLatitude,
+                    longitude = submitLongitude,
+                    address = submitAddress,
                     allowRejectedRetry = true
                 )
 
@@ -451,7 +413,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle("位置签到未通过")
                         .setMessage(errMsg)
-                        .setPositiveButton("调整基准重试", null)
+                        .setPositiveButton("重新定位重试") { _, _ -> checkLocationPermissionAndFetch() }
                         .setNegativeButton("放弃", null)
                         .show()
                 }
@@ -460,9 +422,9 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
 
             val result = client.answerRadarRollcall(
                 rollcallId = rollcallId,
-                latitude = selectedLatitude,
-                longitude = selectedLongitude,
-                accuracy = selectedAccuracy,
+                latitude = submitLatitude,
+                longitude = submitLongitude,
+                accuracy = submitAccuracy,
                 courseIdHint = courseId
             )
 
@@ -484,7 +446,7 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("雷达签到未通过")
                     .setMessage(errMsg)
-                    .setPositiveButton("调整基准重试", null)
+                    .setPositiveButton("重新定位重试") { _, _ -> checkLocationPermissionAndFetch() }
                     .setNegativeButton("放弃", null)
                     .show()
             }
@@ -509,9 +471,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
         private const val ARG_COURSE_ID = "arg_course_id"
         private const val ARG_COURSE_NAME = "arg_course_name"
         private const val ARG_CLASSROOM = "arg_classroom"
-        private const val ARG_TEACHER_LAT = "arg_teacher_lat"
-        private const val ARG_TEACHER_LNG = "arg_teacher_lng"
-        private const val ARG_TEACHER_SCOPE = "arg_teacher_scope"
         private const val ARG_CHAOXING_COURSE_ID = "arg_chaoxing_course_id"
         private const val ARG_CHAOXING_CLASS_ID = "arg_chaoxing_class_id"
         private const val ARG_LOCATION_ADDRESS = "arg_location_address"
@@ -520,9 +479,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             rollcallId: Long,
             courseName: String? = null,
             classroom: String? = null,
-            teacherLat: Double? = null,
-            teacherLng: Double? = null,
-            teacherScope: Double? = null,
             courseId: Long = 0L
         ): RadarRollcallBottomSheetDialog {
             return RadarRollcallBottomSheetDialog().apply {
@@ -531,9 +487,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     putLong(ARG_COURSE_ID, courseId)
                     putString(ARG_COURSE_NAME, courseName)
                     putString(ARG_CLASSROOM, classroom)
-                    if (teacherLat != null) putDouble(ARG_TEACHER_LAT, teacherLat)
-                    if (teacherLng != null) putDouble(ARG_TEACHER_LNG, teacherLng)
-                    if (teacherScope != null) putDouble(ARG_TEACHER_SCOPE, teacherScope)
                 }
             }
         }
@@ -544,8 +497,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
             classId: String,
             courseName: String? = null,
             classroom: String? = null,
-            teacherLat: Double? = null,
-            teacherLng: Double? = null,
             locationAddress: String? = null
         ): RadarRollcallBottomSheetDialog {
             return RadarRollcallBottomSheetDialog().apply {
@@ -556,8 +507,6 @@ class RadarRollcallBottomSheetDialog : BottomSheetDialogFragment() {
                     putString(ARG_CHAOXING_COURSE_ID, courseId)
                     putString(ARG_CHAOXING_CLASS_ID, classId)
                     putString(ARG_LOCATION_ADDRESS, locationAddress)
-                    if (teacherLat != null) putDouble(ARG_TEACHER_LAT, teacherLat)
-                    if (teacherLng != null) putDouble(ARG_TEACHER_LNG, teacherLng)
                 }
             }
         }

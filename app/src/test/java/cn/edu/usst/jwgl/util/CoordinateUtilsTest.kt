@@ -12,45 +12,38 @@ class CoordinateUtilsTest {
     }
 
     @Test
-    fun legacyPointsDeclareVersionAndUnknownCalibrationWithoutInventedAccuracy() {
-        for (point in CoordinateUtils.USST_BUILDINGS) {
-            assertEquals(CoordinateSystem.GCJ02, point.coordinateSystem)
-            assertEquals(CoordinateUtils.BUILDING_POINT_VERSION, point.version)
-            assertTrue(point.source.isNotBlank())
-            assertNull(point.calibratedAt)
-            assertNull(point.calibrationErrorMeters)
-            assertNull(point.asRollcallLocation().accuracyMeters)
-        }
+    fun testUnknownBuildingReturnsNull() {
         assertNull(CoordinateUtils.findMatchingBuilding("未知教学地点"))
+        assertTrue(CoordinateUtils.USST_BUILDINGS.all { it.id.isNotBlank() && it.name.isNotBlank() && it.campus.isNotBlank() })
     }
 
     @Test
     fun testFindMatchingBuilding_Jungong1100Buildings() {
-        // 勤学楼、达理楼、乐学楼合并为同一教学组团点位
+        // 勤学楼、达理楼、乐学楼归为同一教学组团
         val qx = CoordinateUtils.findMatchingBuilding("1100号-勤学楼302")
         assertNotNull(qx)
         assertEquals("达理楼·勤学楼·乐学楼", qx?.name)
-        assertEquals(31.299427, qx?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", qx?.campus)
 
         val bx = CoordinateUtils.findMatchingBuilding("博学楼105")
         assertNotNull(bx)
         assertEquals("博学楼", bx?.name)
-        assertEquals(31.299551, bx?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", bx?.campus)
 
         val lx = CoordinateUtils.findMatchingBuilding("乐学楼201")
         assertNotNull(lx)
         assertEquals("达理楼·勤学楼·乐学楼", lx?.name)
-        assertEquals(31.299427, lx?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", lx?.campus)
 
         val gw = CoordinateUtils.findMatchingBuilding("格物楼401")
         assertNotNull(gw)
         assertEquals("格物楼·1100学生活动中心", gw?.name)
-        assertEquals(31.299917, gw?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", gw?.campus)
 
         val dl = CoordinateUtils.findMatchingBuilding("1100号图书馆报告厅")
         assertNotNull(dl)
         assertEquals("达理楼·勤学楼·乐学楼", dl?.name)
-        assertEquals(31.299427, dl?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", dl?.campus)
 
         val hd = CoordinateUtils.findMatchingBuilding("1100学生活动中心二楼")
         assertNotNull(hd)
@@ -59,7 +52,7 @@ class CoordinateUtilsTest {
         val jt = CoordinateUtils.findMatchingBuilding("1100申阶梯1")
         assertNotNull(jt)
         assertEquals("1100申阶梯·体育活动中心", jt?.name)
-        assertEquals(31.300101, jt?.latitude ?: 0.0, 0.0001)
+        assertEquals("军工路1100号", jt?.campus)
 
         val ty = CoordinateUtils.findMatchingBuilding("1100体育活动中心乒乓房")
         assertNotNull(ty)
@@ -158,30 +151,30 @@ class CoordinateUtilsTest {
         assertNotNull(fx)
         assertEquals("复兴路教学楼", fx?.name)
         assertEquals("复兴路校区", fx?.campus)
-        assertEquals(31.211925, fx?.latitude ?: 0.0, 0.000001)
-        assertEquals(121.460448, fx?.longitude ?: 0.0, 0.000001)
 
         val yk = CoordinateUtils.findMatchingBuilding("营口路教学楼102")
         assertNotNull(yk)
         assertEquals("营口路教学楼", yk?.name)
         assertEquals("营口路校区", yk?.campus)
-        assertEquals(31.289567, yk?.latitude ?: 0.0, 0.000001)
-        assertEquals(121.534146, yk?.longitude ?: 0.0, 0.000001)
     }
 
     @Test
-    fun testFindNearestBuilding_LegacyWgs84FixtureNearBuilding3() {
-        // 旧版坐标样例用于回归转换算法，不作为现场测量或校准证据。
-        val phoneWgsLat = 31.297542
-        val phoneWgsLng = 121.553112
+    fun testWgs84Gcj02RoundTripAndDistance() {
+        val lat = 31.2304
+        val lng = 121.4737
+        val (gcjLat, gcjLng) = CoordinateUtils.wgs84ToGcj02(lat, lng)
+        assertNotEquals(lat, gcjLat, 0.0001)
+        assertNotEquals(lng, gcjLng, 0.0001)
+        val (backLat, backLng) = CoordinateUtils.gcj02ToWgs84(gcjLat, gcjLng)
+        assertEquals(lat, backLat, 0.001)
+        assertEquals(lng, backLng, 0.001)
 
-        val (nearest, dist) = CoordinateUtils.findNearestBuildingFromWgs84(phoneWgsLat, phoneWgsLng)
-        assertEquals("b_516_3j_e", nearest.id)
-        assertTrue("物理距离应在200米之内，当前为: $dist", dist < 200.0)
+        // 境外坐标不做偏转
+        val (outLat, outLng) = CoordinateUtils.wgs84ToGcj02(37.7749, -122.4194)
+        assertEquals(37.7749, outLat, 0.0)
+        assertEquals(-122.4194, outLng, 0.0)
 
-        // 直接传入 GCJ-02 坐标测试
-        val (nearestGcj, distGcj) = CoordinateUtils.findNearestBuilding(nearest.latitude, nearest.longitude)
-        assertEquals("b_516_3j_e", nearestGcj.id)
-        assertEquals(0.0, distGcj, 0.0001)
+        assertEquals(0.0, CoordinateUtils.calculateDistance(lat, lng, lat, lng), 0.0001)
+        assertTrue(CoordinateUtils.calculateDistance(lat, lng, gcjLat, gcjLng) > 100.0)
     }
 }
