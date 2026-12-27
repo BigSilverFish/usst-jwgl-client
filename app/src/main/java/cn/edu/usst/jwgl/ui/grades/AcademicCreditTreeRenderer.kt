@@ -151,34 +151,15 @@ internal class AcademicCreditTreeRenderer(
             headerRow.addView(ivArrow)
             cardInner.addView(headerRow)
 
-            // 进度指示条（存在在修学分时渲染双段：绿/主色=已修，蓝=在修）
-            val progressView: View = if (inProg > 0.01 && cat.required > 0.0) {
-                buildTwoSegmentProgressBar(
-                    ctx = ctx,
-                    earned = cat.earned,
-                    inProgress = inProg,
-                    required = cat.required,
-                    heightDp = 5f,
-                    isPassed = cat.passed
-                )
-            } else {
-                android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        (5 * density).toInt()
-                    ).apply {
-                        topMargin = (8 * density).toInt()
-                    }
-                    max = 100
-                    setProgress((cat.progress * 100).toInt())
-                    progressTintList = android.content.res.ColorStateList.valueOf(
-                        ContextCompat.getColor(
-                            ctx,
-                            if (cat.passed) R.color.grade_green_text else R.color.primary
-                        )
-                    )
-                }
-            }
+            // 进度指示条（统一使用圆角分段条，保证所有卡片轨道颜色、高度与圆角一致）
+            val progressView: View = buildTwoSegmentProgressBar(
+                ctx = ctx,
+                earned = cat.earned,
+                inProgress = inProg,
+                required = cat.required,
+                heightDp = 5f,
+                isPassed = cat.passed
+            )
             cardInner.addView(progressView)
 
             val tvSub = TextView(ctx).apply {
@@ -488,7 +469,7 @@ internal class AcademicCreditTreeRenderer(
                     topMargin = ((if (heightDp >= 5f) 8 else 6) * density).toInt()
                 }
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(ContextCompat.getColor(ctx, R.color.surface_variant))
+                    setColor(ContextCompat.getColor(ctx, R.color.border))
                     cornerRadius = corner
                 }
                 clipToOutline = true

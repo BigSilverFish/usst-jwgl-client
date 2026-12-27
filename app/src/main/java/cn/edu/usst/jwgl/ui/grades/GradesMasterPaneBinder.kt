@@ -229,34 +229,15 @@ internal class GradesMasterPaneBinder(
             topRow.addView(tvBadge)
             rowInner.addView(topRow)
 
-            // 模块修读进度条（存在在修学分时双段显示）
-            val pb: android.view.View = if (inProg > 0.01 && cat.required > 0.0) {
-                AcademicCreditTreeRenderer.buildTwoSegmentProgressBar(
-                    ctx = ctx,
-                    earned = cat.earned,
-                    inProgress = inProg,
-                    required = cat.required,
-                    heightDp = 4f,
-                    isPassed = cat.passed
-                )
-            } else {
-                android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        (4 * density).toInt()
-                    ).apply {
-                        topMargin = (6 * density).toInt()
-                    }
-                    max = 100
-                    setProgress((cat.progress * 100).toInt())
-                    progressTintList = android.content.res.ColorStateList.valueOf(
-                        ContextCompat.getColor(
-                            ctx,
-                            if (cat.passed) R.color.grade_green_text else R.color.primary
-                        )
-                    )
-                }
-            }
+            // 模块修读进度条（统一使用圆角分段条，与手机端一致）
+            val pb: android.view.View = AcademicCreditTreeRenderer.buildTwoSegmentProgressBar(
+                ctx = ctx,
+                earned = cat.earned,
+                inProgress = inProg,
+                required = cat.required,
+                heightDp = 4f,
+                isPassed = cat.passed
+            )
             rowInner.addView(pb)
 
             val tvSub = TextView(ctx).apply {

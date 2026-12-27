@@ -1,10 +1,8 @@
 package cn.edu.usst.jwgl.ui.sandbox
 
-import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -29,11 +27,10 @@ sealed class SandboxListRow {
         val isPendingSwitchOut: Boolean,
         val linkedSwitchEntry: SandboxEntry?
     ) : SandboxListRow()
-    data class EntryRow(val entry: SandboxEntry, val priorityOrder: Int) : SandboxListRow()
+    data class EntryRow(val entry: SandboxEntry) : SandboxListRow()
 }
 
 class SandboxEntryAdapter(
-    private val onStartDrag: (RecyclerView.ViewHolder) -> Unit,
     private val onSwitchPreset: (SandboxEntry) -> Unit = {},
     private val onRevertSwitch: (SandboxEntry) -> Unit,
     private val onRemoveEntry: (SandboxEntry) -> Unit,
@@ -131,50 +128,19 @@ class SandboxEntryAdapter(
             }
         }
 
-        // 分组 ②（下方）：预选与预换队列（支持拖拽调序）
+        // 分组 ②（下方）：预选与预换清单
         if (actionEntries.isNotEmpty()) {
             rows.add(
                 SandboxListRow.SectionHeader(
-                    "预选与预换队列（${actionEntries.size} 门 · 拖拽 ≡ 调抢课顺序）"
+                    "预选与预换清单（${actionEntries.size} 门）"
                 )
             )
-            actionEntries.forEachIndexed { idx, entry ->
-                rows.add(SandboxListRow.EntryRow(entry, idx + 1))
+            actionEntries.forEach { entry ->
+                rows.add(SandboxListRow.EntryRow(entry))
             }
         }
 
         notifyDataSetChanged()
-    }
-
-    fun getActionEntryRange(): Pair<Int, Int>? {
-        val indices = rows.withIndex().mapNotNull { (idx, r) ->
-            if (r is SandboxListRow.EntryRow && r.entry.actionType != EntryActionType.PRESET_KEEP) idx else null
-        }
-        if (indices.isEmpty()) return null
-        return indices.first() to indices.last()
-    }
-
-    fun onItemMove(fromPos: Int, toPos: Int): Boolean {
-        val fromRow = rows.getOrNull(fromPos) as? SandboxListRow.EntryRow ?: return false
-        val toRow = rows.getOrNull(toPos) as? SandboxListRow.EntryRow ?: return false
-        if (fromRow.entry.actionType == EntryActionType.PRESET_KEEP ||
-            toRow.entry.actionType == EntryActionType.PRESET_KEEP
-        ) return false
-
-        val moved = rows.removeAt(fromPos)
-        rows.add(toPos, moved)
-        notifyItemMoved(fromPos, toPos)
-        return true
-    }
-
-    fun commitPriorityOrder() {
-        var order = 1
-        for (row in rows) {
-            if (row is SandboxListRow.EntryRow && row.entry.actionType != EntryActionType.PRESET_KEEP) {
-                row.entry.priority = order++
-            }
-        }
-        rebuildRows()
     }
 
     override fun getItemViewType(position: Int): Int = when (rows[position]) {
@@ -210,7 +176,7 @@ class SandboxEntryAdapter(
         when (val row = rows[position]) {
             is SandboxListRow.SectionHeader -> (holder.itemView as TextView).text = row.title
             is SandboxListRow.SelectedRow -> (holder as EntryViewHolder).bindSelected(row)
-            is SandboxListRow.EntryRow -> (holder as EntryViewHolder).bindEntry(row.entry, row.priorityOrder)
+            is SandboxListRow.EntryRow -> (holder as EntryViewHolder).bindEntry(row.entry)
         }
     }
 
@@ -283,12 +249,12 @@ class SandboxEntryAdapter(
             }
         }
 
-        @SuppressLint("ClickableViewAccessibility")
-        fun bindEntry(entry: SandboxEntry, order: Int) {
+        fun bindEntry(entry: SandboxEntry) {
             val ctx = itemView.context
             val density = ctx.resources.displayMetrics.density
             val strokePx = (1.2f * density).toInt().coerceAtLeast(1)
 
+            ivDrag.visibility = View.GONE
             tvName.text = entry.kcmc
             tvCredit.text = "${"%.1f".format(entry.xf)}分"
             val loc = SelectionScheduleFormatter.formatLocationForDisplay(entry.location, "地点待定")
@@ -322,8 +288,7 @@ class SandboxEntryAdapter(
             )
 
             if (entry.actionType == EntryActionType.SWITCH) {
-                ivDrag.visibility = if (entry.status == EntryStatus.SUCCESS) View.GONE else View.VISIBLE
-                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(order, entry)
+                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(entry)
                 tvBadge.text = label
                 tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, bgCol))
                 tvBadge.setTextColor(ContextCompat.getColor(ctx, fgCol))
@@ -340,8 +305,7 @@ class SandboxEntryAdapter(
                     if (entry.status == EntryStatus.SUCCESS) onRemoveEntry(entry) else onRevertSwitch(entry)
                 }
             } else {
-                ivDrag.visibility = if (entry.status == EntryStatus.SUCCESS) View.GONE else View.VISIBLE
-                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(order, entry)
+                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(entry)
                 tvBadge.text = label
                 tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, bgCol))
                 tvBadge.setTextColor(ContextCompat.getColor(ctx, fgCol))
@@ -357,19 +321,12 @@ class SandboxEntryAdapter(
                 btnRemove.setOnClickListener { onRemoveEntry(entry) }
             }
 
-            ivDrag.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    onStartDrag(this)
-                }
-                false
-            }
-
             val hintLines = mutableListOf<String>()
             if (!entry.submitResult.isNullOrBlank() && entry.status != EntryStatus.PENDING) {
                 hintLines.add("提交回执：${entry.submitResult}")
             }
             if (entry.actionType == EntryActionType.SWITCH && entry.replaceTargetBjdm.isNotBlank() && entry.status != EntryStatus.SUCCESS) {
-                hintLines.add("将退掉原班【${entry.replaceTargetBjdm}】并抢选此班（高风险护栏）")
+                hintLines.add("将退掉原班【${entry.replaceTargetBjdm}】并改选此班（高风险护栏）")
             }
             if (entry.isFuzzyIntent && entry.status != EntryStatus.SUCCESS) {
                 hintLines.add("体育意向占位：开放时将按【${entry.lsmc} + 时段】自动匹配本性别合法班")
@@ -399,11 +356,11 @@ class SandboxEntryAdapter(
             return if (parts.size >= 2) parts[1].ifBlank { parts[0] } else trimmed
         }
 
-        private fun resolveTaskBadgeStyle(order: Int, entry: SandboxEntry): Triple<String, Int, Int> {
+        private fun resolveTaskBadgeStyle(entry: SandboxEntry): Triple<String, Int, Int> {
             val actPrefix = when {
-                entry.actionType == EntryActionType.SWITCH -> "#$order 预换"
-                entry.isFuzzyIntent -> "#$order 意向"
-                else -> "#$order 预选"
+                entry.actionType == EntryActionType.SWITCH -> "预换"
+                entry.isFuzzyIntent -> "意向"
+                else -> "预选"
             }
             return when (entry.status) {
                 EntryStatus.SUCCESS -> Triple("✓ 已成功 · $actPrefix", R.color.grade_green_bg, R.color.grade_green_text)

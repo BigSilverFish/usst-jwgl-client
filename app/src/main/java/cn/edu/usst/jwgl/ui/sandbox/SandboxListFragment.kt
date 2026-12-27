@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import cn.edu.usst.jwgl.R
@@ -17,7 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * 选课详情 - Tab 1：「课程清单」
- * 教务已选课程在上（支持直连退选 / 去换班），预选与预换队列在下（支持拖拽调序 / 取消）。
+ * 教务已选课程在上（支持直连退选 / 去换班），预选与预换清单在下（支持取消）。
  */
 class SandboxListFragment : Fragment() {
 
@@ -25,7 +24,6 @@ class SandboxListFragment : Fragment() {
     private var llEmpty: LinearLayout? = null
 
     private lateinit var entryAdapter: SandboxEntryAdapter
-    private lateinit var touchHelper: ItemTouchHelper
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -39,7 +37,6 @@ class SandboxListFragment : Fragment() {
         llEmpty = view.findViewById(R.id.llSandboxListEmpty)
 
         entryAdapter = SandboxEntryAdapter(
-            onStartDrag = { vh -> touchHelper.startDrag(vh) },
             onSwitchPreset = { preset ->
                 (parentFragment as? SandboxFragment)?.jumpToSwitchOrSearchInLive(preset.kcdm, preset.kcmc)
             },
@@ -53,7 +50,7 @@ class SandboxListFragment : Fragment() {
                 val host = parentFragment as? SandboxFragment ?: return@SandboxEntryAdapter
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("取消预选")
-                    .setMessage("确认将《${entry.kcmc}》从预选队列中移出？")
+                    .setMessage("确认将《${entry.kcmc}》从预选清单中移出？")
                     .setPositiveButton("移出") { _, _ ->
                         host.activePlan.entries.removeAll { it.id == entry.id }
                         host.onPlanMutated()
@@ -91,37 +88,6 @@ class SandboxListFragment : Fragment() {
 
         rvList?.layoutManager = LinearLayoutManager(requireContext())
         rvList?.adapter = entryAdapter
-
-        touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
-            0
-        ) {
-            override fun isLongPressDragEnabled(): Boolean = false
-
-            override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
-                val range = entryAdapter.getActionEntryRange()
-                val pos = viewHolder.bindingAdapterPosition
-                val canDrag = range != null && pos in range.first..range.second
-                return makeMovementFlags(if (canDrag) ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0, 0)
-            }
-
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ): Boolean {
-                return entryAdapter.onItemMove(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
-            }
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
-
-            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
-                super.clearView(recyclerView, viewHolder)
-                entryAdapter.commitPriorityOrder()
-                (parentFragment as? SandboxFragment)?.onPlanMutated()
-            }
-        })
-        touchHelper.attachToRecyclerView(rvList)
 
         refreshFromHost()
     }

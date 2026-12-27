@@ -25,8 +25,9 @@
             android:layout_width="22dp"
             android:layout_height="28dp"
             android:layout_marginEnd="8dp"
-            android:contentDescription="拖拽排序"
+            android:contentDescription="预选条目"
             android:src="@drawable/ic_menu"
+            android:visibility="gone"
             app:tint="@color/text_tertiary" />
 
         <LinearLayout
@@ -49,7 +50,7 @@
                     android:backgroundTint="@color/grade_green_bg"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
-                    android:text="#1 新增"
+                    android:text="预选"
                     android:textColor="@color/grade_green_text"
                     android:textSize="10.5sp"
                     android:textStyle="bold" />
