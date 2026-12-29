@@ -5,7 +5,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
+import java.util.Calendar
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -44,6 +47,35 @@ class ScheduleWeekFragment : Fragment() {
 
     private var hasRendered = false
     private var lastExamSessionHeightPx: Int = -1
+
+    private data class SidebarNodeHolder(
+        val slotIndex: Int,
+        val container: LinearLayout,
+        val tvTag: TextView?,
+        val tvNode: TextView,
+        val tvTime: TextView?,
+        val normalTagColor: Int,
+        val normalNodeColor: Int,
+        val normalTimeColor: Int
+    )
+
+    private val sidebarNodeHolders = mutableListOf<SidebarNodeHolder>()
+    private var breakTimePill: TextView? = null
+    private var indicatorSlots: List<TimeSlotRange> = emptyList()
+    private var indicatorIsCurrentWeek: Boolean = false
+    private var indicatorSlotHeightPx: Int = 0
+    private var indicatorMarTopPx: Int = 0
+    private var indicatorIsDark: Boolean = false
+    private var activeHighlightedSlotIndex: Int = -1
+
+    private val timeTickHandler = Handler(Looper.getMainLooper())
+    private val timeTickRunnable = object : Runnable {
+        override fun run() {
+            if (!isAdded || !isResumed) return
+            updateCurrentTimeIndicator()
+            scheduleNextMinuteTick()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,7 +139,35 @@ class ScheduleWeekFragment : Fragment() {
             applyContentPadding()
             renderSchedule()
             hasRendered = true
+        } else {
+            updateCurrentTimeIndicator()
         }
+        scheduleNextMinuteTick()
+    }
+
+    override fun onPause() {
+        stopMinuteTick()
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        stopMinuteTick()
+        sidebarNodeHolders.clear()
+        breakTimePill = null
+        activeHighlightedSlotIndex = -1
+        super.onDestroyView()
+    }
+
+    private fun scheduleNextMinuteTick() {
+        stopMinuteTick()
+        if (!indicatorIsCurrentWeek || indicatorSlots.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        val delayMs = (60_000L - (nowMs % 60_000L) + 50L).coerceIn(1_000L, 60_050L)
+        timeTickHandler.postDelayed(timeTickRunnable, delayMs)
+    }
+
+    private fun stopMinuteTick() {
+        timeTickHandler.removeCallbacks(timeTickRunnable)
     }
 
     fun refresh() {
@@ -218,17 +278,27 @@ class ScheduleWeekFragment : Fragment() {
         val afternoonEndNode = if (table.nodes <= 12) 9 else 10
         val eveningStartNode = afternoonEndNode + 1
 
+        val isSysDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val isDark = isSysDark || cn.edu.usst.jwgl.util.ThemeManager.getThemeMode(context) == cn.edu.usst.jwgl.util.ThemeManager.MODE_DARK
+        val sideInsetPx = dpToPx(2f)
+
         // 3. Sidebar Nodes
         llSidebarNodes.removeAllViews()
+        sidebarNodeHolders.clear()
+        activeHighlightedSlotIndex = -1
         if (isExamWeek) {
             // 考试周时刻表：三场制 (09:00-11:00, 13:00-15:00, 15:30-17:30)
-            for (session in ExamHelper.SESSIONS) {
+            val normalNodeColor = ContextCompat.getColor(context, R.color.primary)
+            val normalTimeColor = ContextCompat.getColor(context, R.color.text_secondary)
+            ExamHelper.SESSIONS.forEachIndexed { idx, session ->
                 val nodeLayout = LinearLayout(context).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         examSessionHeightPx
                     ).apply {
                         topMargin = marTopPx
+                        leftMargin = sideInsetPx
+                        rightMargin = sideInsetPx
                     }
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -240,7 +310,7 @@ class ScheduleWeekFragment : Fragment() {
                     maxLines = 1
                     includeFontPadding = false
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(ContextCompat.getColor(context, R.color.primary))
+                    setTextColor(normalNodeColor)
                     gravity = Gravity.CENTER
                 }
                 nodeLayout.addView(tvNode)
@@ -250,15 +320,30 @@ class ScheduleWeekFragment : Fragment() {
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f * textScale)
                     maxLines = 2
                     includeFontPadding = false
-                    setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                    setTextColor(normalTimeColor)
                     gravity = Gravity.CENTER
                     setLineSpacing(0f, 1.1f)
                 }
                 nodeLayout.addView(tvTime)
 
                 llSidebarNodes.addView(nodeLayout)
+                sidebarNodeHolders.add(
+                    SidebarNodeHolder(
+                        slotIndex = idx,
+                        container = nodeLayout,
+                        tvTag = null,
+                        tvNode = tvNode,
+                        tvTime = tvTime,
+                        normalTagColor = normalNodeColor,
+                        normalNodeColor = normalNodeColor,
+                        normalTimeColor = normalTimeColor
+                    )
+                )
             }
         } else {
+            val normalTagColor = ContextCompat.getColor(context, R.color.primary)
+            val normalNodeColor = ContextCompat.getColor(context, R.color.text_secondary)
+            val normalTimeColor = ContextCompat.getColor(context, R.color.text_tertiary)
             for (node in 1..table.nodes) {
                 val nodeLayout = LinearLayout(context).apply {
                     layoutParams = LinearLayout.LayoutParams(
@@ -266,28 +351,31 @@ class ScheduleWeekFragment : Fragment() {
                         itemHeightPx
                     ).apply {
                         topMargin = marTopPx
+                        leftMargin = sideInsetPx
+                        rightMargin = sideInsetPx
                     }
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                 }
 
+                var tvTagView: TextView? = null
                 if (showDayParts && (node == 1 || node == 6 || node == eveningStartNode)) {
                     val tagText = when (node) {
                         1 -> "上午"
                         6 -> "下午"
                         else -> "晚上"
                     }
-                    val tvTag = TextView(context).apply {
+                    tvTagView = TextView(context).apply {
                         text = tagText
                         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8f * textScale)
                         maxLines = 1
                         includeFontPadding = false
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(ContextCompat.getColor(context, R.color.primary))
+                        setTextColor(normalTagColor)
                         gravity = Gravity.CENTER
                         setPadding(0, 0, 0, dpToPx(1f))
                     }
-                    nodeLayout.addView(tvTag)
+                    nodeLayout.addView(tvTagView)
                 }
 
                 val tvNode = TextView(context).apply {
@@ -297,26 +385,39 @@ class ScheduleWeekFragment : Fragment() {
                     maxLines = 1
                     includeFontPadding = false
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                    setTextColor(normalNodeColor)
                     gravity = Gravity.CENTER
                 }
                 nodeLayout.addView(tvNode)
 
+                var tvTimeView: TextView? = null
                 if (table.showTime && node <= times.size) {
                     val timeItem = times[node - 1]
-                    val tvTime = TextView(context).apply {
+                    tvTimeView = TextView(context).apply {
                         text = "${timeItem.startTime}\n${timeItem.endTime}"
                         setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f * textScale)
                         maxLines = 2
                         includeFontPadding = false
-                        setTextColor(ContextCompat.getColor(context, R.color.text_tertiary))
+                        setTextColor(normalTimeColor)
                         gravity = Gravity.CENTER
                         setLineSpacing(0f, 0.95f)
                     }
-                    nodeLayout.addView(tvTime)
+                    nodeLayout.addView(tvTimeView)
                 }
 
                 llSidebarNodes.addView(nodeLayout)
+                sidebarNodeHolders.add(
+                    SidebarNodeHolder(
+                        slotIndex = node - 1,
+                        container = nodeLayout,
+                        tvTag = tvTagView,
+                        tvNode = tvNode,
+                        tvTime = tvTimeView,
+                        normalTagColor = normalTagColor,
+                        normalNodeColor = normalNodeColor,
+                        normalTimeColor = normalTimeColor
+                    )
+                )
             }
         }
 
@@ -643,20 +744,19 @@ class ScheduleWeekFragment : Fragment() {
         }
 
         // 5. Full-width Day-part Divider Lines (Morning/Afternoon and Afternoon/Evening)
-        // Remove existing dividers from flScheduleContent first
+        // Remove existing dividers and break pill from flScheduleContent first
         for (idx in flScheduleContent.childCount - 1 downTo 0) {
             val child = flScheduleContent.getChildAt(idx)
             if (child.id == R.id.flScheduleContent || child == view?.findViewById(R.id.llContentContainer)) {
                 continue
             }
-            if (child.tag == "day_part_divider") {
+            if (child.tag == "day_part_divider" || child.tag == "sidebar_break_pill") {
                 flScheduleContent.removeViewAt(idx)
             }
         }
+        breakTimePill = null
 
         if (showDayParts) {
-            val isSysDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            val isDark = isSysDark || cn.edu.usst.jwgl.util.ThemeManager.getThemeMode(context) == cn.edu.usst.jwgl.util.ThemeManager.MODE_DARK
             val dividerColor = if (isDark) {
                 // 深色模式下：使用内敛柔和的深灰分界线，消除突兀刺眼的红线
                 Color.parseColor("#262933")
@@ -664,7 +764,7 @@ class ScheduleWeekFragment : Fragment() {
                 // 浅色模式下：使用细腻半透明灰线，消除突兀刺眼的红线
                 Color.parseColor("#1A000000")
             }
-            val dividerHeightPx = if (isDark) dpToPx(1f).coerceAtLeast(1) else dpToPx(1f).coerceAtLeast(1)
+            val dividerHeightPx = dpToPx(1f).coerceAtLeast(1)
 
             // Noon Divider (between morning and afternoon)
             val noonY = morningEndNode * (itemHeightPx + marTopPx) + (marTopPx - dividerHeightPx) / 2
@@ -694,6 +794,133 @@ class ScheduleWeekFragment : Fragment() {
             }
             flScheduleContent.addView(eveningLine)
         }
+
+        // 6. Mode A sidebar current-time indicator (node capsule highlight + seam break HH:mm pill, no horizontal line)
+        indicatorIsCurrentWeek = (week == curWeek)
+        indicatorIsDark = isDark
+        indicatorMarTopPx = marTopPx
+        indicatorSlotHeightPx = if (isExamWeek) examSessionHeightPx else itemHeightPx
+        indicatorSlots = if (isExamWeek) {
+            SidebarTimeIndicatorResolver.buildExamSlots(ExamHelper.SESSIONS)
+        } else {
+            SidebarTimeIndicatorResolver.buildRegularSlots(times, table.nodes)
+        }
+
+        if (indicatorIsCurrentWeek && indicatorSlots.isNotEmpty()) {
+            val pillHeightPx = dpToPx(16f)
+            val pillWidthPx = dpToPx(36f)
+            val pillBg = GradientDrawable().apply {
+                cornerRadius = pillHeightPx / 2f
+                if (isDark) {
+                    setColor(Color.parseColor("#661D24"))
+                    setStroke(dpToPx(1f).coerceAtLeast(1), Color.parseColor("#8C2B35"))
+                } else {
+                    setColor(Color.parseColor("#FFDAD8"))
+                    setStroke(dpToPx(1f).coerceAtLeast(1), ContextCompat.getColor(context, R.color.primary))
+                }
+            }
+            val pill = TextView(context).apply {
+                tag = "sidebar_break_pill"
+                layoutParams = FrameLayout.LayoutParams(pillWidthPx, pillHeightPx).apply {
+                    leftMargin = sideInsetPx
+                }
+                background = pillBg
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                typeface = Typeface.MONOSPACE
+                paint.isFakeBoldText = true
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f * textScale.coerceAtMost(1.05f))
+                setTextColor(if (isDark) Color.WHITE else ContextCompat.getColor(context, R.color.primary))
+                elevation = dpToPx(2f).toFloat()
+                isClickable = false
+                isFocusable = false
+                visibility = View.GONE
+            }
+            flScheduleContent.addView(pill)
+            breakTimePill = pill
+        }
+
+        updateCurrentTimeIndicator()
+        if (isResumed) {
+            scheduleNextMinuteTick()
+        }
+    }
+
+    private fun updateCurrentTimeIndicator() {
+        val ctx = context ?: return
+        if (!indicatorIsCurrentWeek || indicatorSlots.isEmpty()) {
+            clearSidebarHighlight()
+            breakTimePill?.visibility = View.GONE
+            return
+        }
+
+        val cal = Calendar.getInstance()
+        val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        when (val state = SidebarTimeIndicatorResolver.resolve(indicatorSlots, nowMinutes)) {
+            is SidebarTimeState.Hidden -> {
+                clearSidebarHighlight()
+                breakTimePill?.visibility = View.GONE
+            }
+            is SidebarTimeState.InSlot -> {
+                breakTimePill?.visibility = View.GONE
+                applySidebarHighlight(ctx, state.slotIndex)
+            }
+            is SidebarTimeState.InBreak -> {
+                clearSidebarHighlight()
+                val pill = breakTimePill ?: return
+                val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: return
+                val centerY = SidebarTimeIndicatorResolver.computeBreakCenterYPx(
+                    afterSlotIndex = state.afterSlotIndex,
+                    seamFraction = state.seamFraction,
+                    slotHeightPx = indicatorSlotHeightPx,
+                    marTopPx = indicatorMarTopPx
+                )
+                val pillH = lp.height.coerceAtLeast(dpToPx(16f))
+                val maxTop = (sidebarNodeHolders.size * (indicatorSlotHeightPx + indicatorMarTopPx) - pillH).coerceAtLeast(0)
+                lp.topMargin = (centerY - pillH / 2).coerceIn(0, maxTop)
+                pill.layoutParams = lp
+                pill.text = state.timeLabel
+                pill.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun applySidebarHighlight(context: android.content.Context, slotIndex: Int) {
+        if (activeHighlightedSlotIndex == slotIndex) return
+        clearSidebarHighlight()
+        val holder = sidebarNodeHolders.firstOrNull { it.slotIndex == slotIndex } ?: return
+        val density = context.resources.displayMetrics.density
+        val shape = GradientDrawable().apply {
+            if (indicatorIsDark) {
+                setColor(Color.parseColor("#661D24"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#8C2B35"))
+            } else {
+                setColor(Color.parseColor("#FFDAD8"))
+            }
+            cornerRadius = 10f * density
+        }
+        holder.container.background = shape
+        val primaryColor = ContextCompat.getColor(context, R.color.primary)
+        val activeTagColor = if (indicatorIsDark) Color.parseColor("#FFD8D6") else primaryColor
+        val activeNodeColor = if (indicatorIsDark) Color.WHITE else primaryColor
+        val activeTimeColor = if (indicatorIsDark) Color.parseColor("#FFD8D6") else primaryColor
+        holder.tvTag?.setTextColor(activeTagColor)
+        holder.tvNode.setTextColor(activeNodeColor)
+        holder.tvTime?.setTextColor(activeTimeColor)
+        activeHighlightedSlotIndex = slotIndex
+    }
+
+    private fun clearSidebarHighlight() {
+        if (activeHighlightedSlotIndex == -1) return
+        val holder = sidebarNodeHolders.firstOrNull { it.slotIndex == activeHighlightedSlotIndex }
+        if (holder != null) {
+            holder.container.background = null
+            holder.tvTag?.setTextColor(holder.normalTagColor)
+            holder.tvNode.setTextColor(holder.normalNodeColor)
+            holder.tvTime?.setTextColor(holder.normalTimeColor)
+        }
+        activeHighlightedSlotIndex = -1
     }
 
     private fun showExamDetailDialog(exam: ExamItem) {
