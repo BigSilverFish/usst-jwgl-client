@@ -479,5 +479,15 @@
 
     </LinearLayout>
 
+    <!-- Secondary Page Host Container for Grades (e.g. RankingFragment) -->
+    <FrameLayout
+        android:id="@+id/flGradesSecondaryContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
 </FrameLayout>
 

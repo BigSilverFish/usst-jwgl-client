@@ -2292,6 +2292,8 @@ class MainActivity : BaseActivity() {
                     closeNavDrawer()
                 } else if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.handleBackPressed() == true) {
                     // Handled by TronClassFragment child fragment manager
+                } else if (currentTab == MainTab.GRADES && getGradesFragment()?.handleBackPressed() == true) {
+                    // Handled by GradesFragment closing RankingFragment / Postgrad panel
                 } else if (currentTab == MainTab.SANDBOX && (supportFragmentManager.findFragmentByTag("SandboxFragment") as? cn.edu.usst.jwgl.ui.sandbox.SandboxFragment)?.handleBackPressed() == true) {
                     // Handled by SandboxFragment closing detail view
                 } else if (currentTab == MainTab.GRADE_REPORTS && (isPhoneBottomBarMode() || gradeReportsReturnTab == MainTab.GRADES)) {
@@ -2319,7 +2321,11 @@ class MainActivity : BaseActivity() {
             switchTab(MainTab.TIMETABLE)
         }
         binding.tabBottomGrades.setOnClickListener {
-            switchTab(MainTab.GRADES)
+            if (currentTab == MainTab.GRADES && getGradesFragment()?.hasBackStack() == true) {
+                getGradesFragment()?.clearBackStack()
+            } else {
+                switchTab(MainTab.GRADES)
+            }
         }
         binding.tabBottomTronClass.setOnClickListener {
             if (currentTab == MainTab.TRONCLASS && getTronClassFragment()?.hasBackStack() == true) {
@@ -2351,7 +2357,11 @@ class MainActivity : BaseActivity() {
         }
         binding.layoutDrawer.drawerNavGrades.setOnClickListener {
             closeNavDrawer()
-            switchTab(MainTab.GRADES)
+            if (currentTab == MainTab.GRADES && getGradesFragment()?.hasBackStack() == true) {
+                getGradesFragment()?.clearBackStack()
+            } else {
+                switchTab(MainTab.GRADES)
+            }
         }
         binding.layoutDrawer.drawerNavProfile.setOnClickListener {
             closeNavDrawer()
@@ -2452,6 +2462,13 @@ class MainActivity : BaseActivity() {
             spacer.layoutParams = params
             spacer.requestLayout()
         }
+    }
+
+    fun getGradesFragment(): GradesFragment? =
+        supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment
+
+    fun syncBottomNavVisibility() {
+        currentTab?.let { adaptiveLayoutController.syncBottomNavVisibilityForTab(it) }
     }
 
     fun getTronClassFragment(): TronClassFragment? =

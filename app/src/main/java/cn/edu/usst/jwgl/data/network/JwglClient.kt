@@ -1373,6 +1373,7 @@ object JwglClient {
                     termName = item.optCleanString("XQMC"),
                     statTime = item.optCleanString("CZSJ"),
                     college = item.optCleanString("JGMC"),
+                    majorCode = item.optCleanString("ZYH_ID"),
                     major = item.optCleanString("ZYMC"),
                     grade = item.optCleanString("NJMC"),
                     className = item.optCleanString("BJ"),

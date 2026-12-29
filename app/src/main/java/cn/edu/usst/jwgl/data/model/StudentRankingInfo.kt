@@ -97,6 +97,7 @@ data class RankingSnapshot(
     val termName: String = "",
     val statTime: String = "",
     val college: String = "",
+    val majorCode: String = "",
     val major: String = "",
     val grade: String = "",
     val className: String = "",

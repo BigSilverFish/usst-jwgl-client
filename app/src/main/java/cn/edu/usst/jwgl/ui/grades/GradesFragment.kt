@@ -89,6 +89,7 @@ class GradesFragment : Fragment() {
     internal var inProgressCreditsByNodeId: Map<String, Double> = emptyMap()
     private var supplementJob: Job? = null
     private var lastSupplementedKey: String = ""
+    private var secondaryHideToken: Int = 0
     private data class MasterRowHolder(
         val itemKey: String,
         val card: com.google.android.material.card.MaterialCardView,
@@ -120,6 +121,7 @@ class GradesFragment : Fragment() {
         initViews()
         initBlurHeader()
         applyWindowInsets()
+        setupSecondaryBackStackListener()
         showOrLoadGrades()
     }
 
@@ -1174,9 +1176,99 @@ class GradesFragment : Fragment() {
         }
     }
 
+    private fun setupSecondaryBackStackListener() {
+        childFragmentManager.addOnBackStackChangedListener {
+            val count = childFragmentManager.backStackEntryCount
+            val b = _binding
+            if (count > 0) {
+                secondaryHideToken++
+                b?.flGradesSecondaryContainer?.apply {
+                    visibility = View.VISIBLE
+                    isClickable = true
+                    isFocusable = true
+                }
+                b?.swipeRefreshGrades?.isEnabled = false
+            } else {
+                val token = ++secondaryHideToken
+                b?.swipeRefreshGrades?.isEnabled = true
+                val container = b?.flGradesSecondaryContainer
+                if (container != null && container.visibility == View.VISIBLE) {
+                    container.isClickable = false
+                    container.isFocusable = false
+                    container.postDelayed({
+                        if (secondaryHideToken == token && isAdded && childFragmentManager.backStackEntryCount == 0) {
+                            _binding?.flGradesSecondaryContainer?.visibility = View.GONE
+                        }
+                    }, 240L)
+                }
+            }
+            (activity as? MainActivity)?.syncBottomNavVisibility()
+        }
+    }
+
+    fun hasBackStack(): Boolean = isAdded && childFragmentManager.backStackEntryCount > 0
+
+    fun handleBackPressed(): Boolean {
+        if (!isAdded) return false
+        val rankingFrag = childFragmentManager.findFragmentByTag(RankingFragment.TAG) as? RankingFragment
+        if (rankingFrag != null && rankingFrag.isAdded && rankingFrag.handleBackPressed()) {
+            return true
+        }
+        if (childFragmentManager.backStackEntryCount > 0) {
+            childFragmentManager.popBackStack()
+            return true
+        }
+        return false
+    }
+
+    fun clearBackStack() {
+        if (!isAdded) return
+        secondaryHideToken++
+        while (childFragmentManager.backStackEntryCount > 0) {
+            childFragmentManager.popBackStackImmediate()
+        }
+        _binding?.flGradesSecondaryContainer?.apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+        _binding?.swipeRefreshGrades?.isEnabled = true
+        (activity as? MainActivity)?.syncBottomNavVisibility()
+    }
+
+    internal fun closeRankingPage() {
+        if (isAdded && childFragmentManager.backStackEntryCount > 0) {
+            childFragmentManager.popBackStack()
+        }
+    }
+
+    internal fun refreshRankingFromPage(host: RankingHostDialog) {
+        if (!isAdded) return
+        val isDemo = cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        val studentId = if (isDemo) {
+            cn.edu.usst.jwgl.data.demo.DemoModeManager.DEMO_STUDENT_ID
+        } else {
+            AuthPreferences(requireContext()).getStudentId()
+        }
+        if (studentId.isEmpty()) {
+            host.setRefreshing(false)
+            Toast.makeText(requireContext(), "未检测到学号，请重新登录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        refreshRankingInBackground(
+            studentId = studentId,
+            existingSheet = host,
+            existingCache = cacheManager.getRankingHistory(studentId),
+            progressDialog = null
+        )
+    }
+
+    internal fun openGradeReportsFromRanking() {
+        (activity as? MainActivity)?.switchTab(MainActivity.MainTab.GRADE_REPORTS)
+    }
+
     private fun findActiveRankingHost(): RankingHostDialog? {
-        return (childFragmentManager.findFragmentByTag(RankingFullscreenDialog.TAG) as? RankingHostDialog)
-            ?: (childFragmentManager.findFragmentByTag(RankingBottomSheetDialog.TAG) as? RankingHostDialog)
+        return childFragmentManager.findFragmentByTag(RankingFragment.TAG) as? RankingHostDialog
     }
 
     private fun showOrUpdateRankingSheet(
@@ -1184,18 +1276,9 @@ class GradesFragment : Fragment() {
         isRefreshing: Boolean,
         studentId: String
     ): RankingHostDialog {
-        val useFullscreen = TabletLayoutHelper.isTabletLandscape(requireContext())
-        val targetTag = if (useFullscreen) RankingFullscreenDialog.TAG else RankingBottomSheetDialog.TAG
-        val oppositeTag = if (useFullscreen) RankingBottomSheetDialog.TAG else RankingFullscreenDialog.TAG
-        (childFragmentManager.findFragmentByTag(oppositeTag) as? androidx.fragment.app.DialogFragment)?.dismissAllowingStateLoss()
-
-        val existingFragment = childFragmentManager.findFragmentByTag(targetTag) as? androidx.fragment.app.DialogFragment
-        val host: RankingHostDialog = (existingFragment as? RankingHostDialog)
-            ?: if (useFullscreen) {
-                RankingFullscreenDialog.newInstance(report, isRefreshing)
-            } else {
-                RankingBottomSheetDialog.newInstance(report, isRefreshing)
-            }
+        val existingFragment = childFragmentManager.findFragmentByTag(RankingFragment.TAG) as? RankingFragment
+        val host: RankingHostDialog = existingFragment
+            ?: RankingFragment.newInstance(report, isRefreshing)
 
         host.onRefreshRequested = {
             if (isAdded) {
@@ -1208,16 +1291,32 @@ class GradesFragment : Fragment() {
             }
         }
         host.onOpenCertificateRequested = {
-            (activity as? MainActivity)?.switchTab(MainActivity.MainTab.GRADE_REPORTS)
+            openGradeReportsFromRanking()
         }
 
         if (existingFragment != null && existingFragment.isAdded) {
             host.updateReport(report, isRefreshing)
         } else {
             try {
-                (host as androidx.fragment.app.DialogFragment).show(childFragmentManager, targetTag)
+                _binding?.flGradesSecondaryContainer?.apply {
+                    visibility = View.VISIBLE
+                    isClickable = true
+                    isFocusable = true
+                }
+                _binding?.swipeRefreshGrades?.isEnabled = false
+                childFragmentManager.beginTransaction()
+                    .setCustomAnimations(
+                        R.anim.fragment_slide_in_right,
+                        R.anim.fragment_slide_out_left,
+                        R.anim.fragment_slide_in_left,
+                        R.anim.fragment_slide_out_right
+                    )
+                    .replace(R.id.flGradesSecondaryContainer, host as RankingFragment, RankingFragment.TAG)
+                    .addToBackStack(RankingFragment.TAG)
+                    .commitAllowingStateLoss()
+                (activity as? MainActivity)?.syncBottomNavVisibility()
             } catch (e: Exception) {
-                Log.e("GradesFragment", "Failed to show ranking dialog", e)
+                Log.e("GradesFragment", "Failed to open RankingFragment", e)
             }
         }
         return host

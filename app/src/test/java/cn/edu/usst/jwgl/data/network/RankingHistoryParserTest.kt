@@ -30,6 +30,7 @@ class RankingHistoryParserTest {
                   "CZSJ": "2026-10-12 16:35:21",
                   "JGMC": "光电信息与计算机工程学院",
                   "NJMC": "2024",
+                  "ZYH_ID": "1208",
                   "ZYMC": "计算机科学与技术",
                   "BJ": "计算机24120801班",
                   "NJZYRS": 97,
@@ -87,6 +88,7 @@ class RankingHistoryParserTest {
                   "CZSJ": "2025-07-11 09:28:21",
                   "JGMC": "光电信息与计算机工程学院",
                   "NJMC": "2024",
+                  "ZYH_ID": "1208",
                   "ZYMC": "计算机科学与技术",
                   "BJ": "计算机24120801班",
                   "NJZYRS": 98,
@@ -141,6 +143,7 @@ class RankingHistoryParserTest {
         // Latest snapshot at the end
         val latest = report.latestSnapshot!!
         assertEquals("2026-10-12 16:35", latest.displayTime)
+        assertEquals("1208", latest.majorCode)
         assertEquals(82, latest.majorRank(RankingMetric.GPA))
         assertEquals(81, latest.majorRank(RankingMetric.WEIGHTED_SCORE))
         assertEquals(84.54, latest.majorPct(RankingMetric.GPA)!!, 0.001)

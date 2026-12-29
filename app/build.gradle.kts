@@ -100,6 +100,22 @@ abstract class SyncSandboxRulesAssetTask : DefaultTask() {
     }
 }
 
+abstract class SyncPostgradStatsAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun syncAsset() {
+        val outDir = outputDir.get().asFile
+        outDir.mkdirs()
+        sourceFile.get().asFile.copyTo(outDir.resolve("postgrad_exempt_stats.json"), overwrite = true)
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}SandboxRulesAsset"
@@ -109,6 +125,15 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(
             taskProvider,
             SyncSandboxRulesAssetTask::outputDir
+        )
+
+        val postgradTaskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}PostgradStatsAsset"
+        val postgradTaskProvider = tasks.register<SyncPostgradStatsAssetTask>(postgradTaskName) {
+            sourceFile.set(rootProject.layout.projectDirectory.file("postgrad_exempt_stats.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            postgradTaskProvider,
+            SyncPostgradStatsAssetTask::outputDir
         )
     }
 }

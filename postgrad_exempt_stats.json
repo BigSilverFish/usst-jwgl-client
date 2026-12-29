@@ -1,0 +1,1082 @@
+{
+  "data_version": 202701,
+  "latest_cohort": 2027,
+  "updated_at": "2026-12-29",
+  "note": "仅作历届推免数据参考，实际名额及综测细则以当年学院通知为准",
+  "school_totals": [
+    {
+      "cohort": 2027,
+      "students": 3882,
+      "exempt": 518
+    },
+    {
+      "cohort": 2026,
+      "students": 3888,
+      "exempt": 400
+    }
+  ],
+  "majors": {
+    "1203": {
+      "college": "光电信息与计算机工程学院",
+      "name": "电子信息工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 73,
+          "exempt": 18
+        },
+        {
+          "cohort": 2026,
+          "students": 74,
+          "exempt": 7
+        }
+      ]
+    },
+    "1409": {
+      "college": "机械工程学院",
+      "name": "机器人工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 73,
+          "exempt": 18
+        },
+        {
+          "cohort": 2026,
+          "students": 69,
+          "exempt": 12
+        }
+      ]
+    },
+    "2901": {
+      "college": "健康科学与工程学院",
+      "name": "生物医学工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 130,
+          "exempt": 32
+        },
+        {
+          "cohort": 2026,
+          "students": 114,
+          "exempt": 19
+        }
+      ]
+    },
+    "1314": {
+      "college": "管理学院",
+      "name": "会计学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 95,
+          "exempt": 22
+        },
+        {
+          "cohort": 2026,
+          "students": 105,
+          "exempt": 18
+        }
+      ]
+    },
+    "1324": {
+      "college": "管理学院",
+      "name": "人工智能",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 31,
+          "exempt": 7
+        },
+        {
+          "cohort": 2026,
+          "students": 28,
+          "exempt": 3
+        }
+      ]
+    },
+    "2002": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "编辑出版学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 42,
+          "exempt": 9
+        },
+        {
+          "cohort": 2026,
+          "students": 37,
+          "exempt": 6
+        }
+      ]
+    },
+    "2801": {
+      "college": "材料与化学学院",
+      "name": "材料科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 80,
+          "exempt": 16
+        },
+        {
+          "cohort": 2026,
+          "students": 73,
+          "exempt": 13
+        }
+      ]
+    },
+    "1206": {
+      "college": "光电信息与计算机工程学院",
+      "name": "电子科学与技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 25,
+          "exempt": 5
+        }
+      ]
+    },
+    "3001": {
+      "college": "智能科技学院",
+      "name": "人工智能(格致创新班)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 37,
+          "exempt": 7
+        },
+        {
+          "cohort": 2026,
+          "students": 20,
+          "exempt": 3
+        }
+      ]
+    },
+    "1401": {
+      "college": "机械工程学院",
+      "name": "机械设计制造及其自动化",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 175,
+          "exempt": 33
+        },
+        {
+          "cohort": 2026,
+          "students": 172,
+          "exempt": 24
+        }
+      ]
+    },
+    "1109": {
+      "college": "能源与动力工程学院",
+      "name": "能源与动力工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 255,
+          "exempt": 48
+        },
+        {
+          "cohort": 2026,
+          "students": 243,
+          "exempt": 29
+        }
+      ]
+    },
+    "3002": {
+      "college": "智能科技学院",
+      "name": "材料科学与工程(格致创新班)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 11,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 10,
+          "exempt": 2
+        }
+      ]
+    },
+    "1108": {
+      "college": "能源与动力工程学院",
+      "name": "新能源科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 73,
+          "exempt": 13
+        },
+        {
+          "cohort": 2026,
+          "students": 49,
+          "exempt": 12
+        }
+      ]
+    },
+    "1208": {
+      "college": "光电信息与计算机工程学院",
+      "name": "计算机科学与技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 85,
+          "exempt": 15
+        },
+        {
+          "cohort": 2026,
+          "students": 89,
+          "exempt": 13
+        }
+      ]
+    },
+    "1317": {
+      "college": "管理学院",
+      "name": "公共事业管理",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 24,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 30,
+          "exempt": 2
+        }
+      ]
+    },
+    "1213": {
+      "college": "光电信息与计算机工程学院",
+      "name": "光电信息科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 144,
+          "exempt": 24
+        },
+        {
+          "cohort": 2026,
+          "students": 133,
+          "exempt": 19
+        }
+      ]
+    },
+    "1404": {
+      "college": "机械工程学院",
+      "name": "车辆工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 73,
+          "exempt": 11
+        },
+        {
+          "cohort": 2026,
+          "students": 63,
+          "exempt": 7
+        }
+      ]
+    },
+    "2910": {
+      "college": "健康科学与工程学院",
+      "name": "康复工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 40,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 31,
+          "exempt": 2
+        }
+      ]
+    },
+    "2904": {
+      "college": "健康科学与工程学院",
+      "name": "医学影像技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 40,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 48,
+          "exempt": 5
+        }
+      ]
+    },
+    "1212": {
+      "college": "光电信息与计算机工程学院",
+      "name": "自动化",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 40,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 40,
+          "exempt": 4
+        }
+      ]
+    },
+    "2003": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "传播学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 95,
+          "exempt": 14
+        },
+        {
+          "cohort": 2026,
+          "students": 91,
+          "exempt": 8
+        }
+      ]
+    },
+    "2902": {
+      "college": "健康科学与工程学院",
+      "name": "食品科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 41,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 31,
+          "exempt": 3
+        }
+      ]
+    },
+    "1304": {
+      "college": "管理学院",
+      "name": "金融学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 90,
+          "exempt": 13
+        },
+        {
+          "cohort": 2026,
+          "students": 117,
+          "exempt": 14
+        }
+      ]
+    },
+    "1320": {
+      "college": "管理学院",
+      "name": "税收学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 35,
+          "exempt": 5
+        },
+        {
+          "cohort": 2026,
+          "students": 39,
+          "exempt": 4
+        }
+      ]
+    },
+    "1204": {
+      "college": "光电信息与计算机工程学院",
+      "name": "通信工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 35,
+          "exempt": 5
+        },
+        {
+          "cohort": 2026,
+          "students": 43,
+          "exempt": 5
+        }
+      ]
+    },
+    "1207": {
+      "college": "光电信息与计算机工程学院",
+      "name": "智能科学与技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 42,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 42,
+          "exempt": 4
+        }
+      ]
+    },
+    "2201": {
+      "college": "理学院",
+      "name": "数学与应用数学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 85,
+          "exempt": 12
+        },
+        {
+          "cohort": 2026,
+          "students": 74,
+          "exempt": 8
+        }
+      ]
+    },
+    "2202": {
+      "college": "理学院",
+      "name": "应用物理学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 43,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 49,
+          "exempt": 6
+        }
+      ]
+    },
+    "2802": {
+      "college": "材料与化学学院",
+      "name": "材料成型及控制工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 60,
+          "exempt": 8
+        },
+        {
+          "cohort": 2026,
+          "students": 58,
+          "exempt": 2
+        }
+      ]
+    },
+    "1217": {
+      "college": "光电信息与计算机工程学院",
+      "name": "数据科学与大数据技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 60,
+          "exempt": 8
+        },
+        {
+          "cohort": 2026,
+          "students": 70,
+          "exempt": 8
+        }
+      ]
+    },
+    "2911": {
+      "college": "健康科学与工程学院",
+      "name": "智能医学工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 31,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 38,
+          "exempt": 8
+        }
+      ]
+    },
+    "1504": {
+      "college": "外语学院",
+      "name": "德语",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 32,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 39,
+          "exempt": 2
+        }
+      ]
+    },
+    "1501": {
+      "college": "外语学院",
+      "name": "英语",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 48,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 44,
+          "exempt": 3
+        }
+      ]
+    },
+    "2401": {
+      "college": "中英国际学院",
+      "name": "电子信息科学与技术(中英合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 34,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 43,
+          "exempt": 3
+        }
+      ]
+    },
+    "1309": {
+      "college": "管理学院",
+      "name": "工业工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 51,
+          "exempt": 6
+        },
+        {
+          "cohort": 2026,
+          "students": 50,
+          "exempt": 4
+        }
+      ]
+    },
+    "1301": {
+      "college": "管理学院",
+      "name": "国际经济与贸易",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 60,
+          "exempt": 7
+        },
+        {
+          "cohort": 2026,
+          "students": 55,
+          "exempt": 5
+        }
+      ]
+    },
+    "1110": {
+      "college": "能源与动力工程学院",
+      "name": "储能科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 43,
+          "exempt": 5
+        },
+        {
+          "cohort": 2026,
+          "students": 30,
+          "exempt": 3
+        }
+      ]
+    },
+    "2404": {
+      "college": "中英国际学院",
+      "name": "工商管理(中英合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 26,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 29,
+          "exempt": 1
+        }
+      ]
+    },
+    "1408": {
+      "college": "机械工程学院",
+      "name": "电气工程及其自动化",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 71,
+          "exempt": 8
+        },
+        {
+          "cohort": 2026,
+          "students": 70,
+          "exempt": 8
+        }
+      ]
+    },
+    "2905": {
+      "college": "健康科学与工程学院",
+      "name": "医学信息工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 36,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 41,
+          "exempt": 4
+        }
+      ]
+    },
+    "2017": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "产品设计",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 75,
+          "exempt": 8
+        },
+        {
+          "cohort": 2026,
+          "students": 54,
+          "exempt": 7
+        }
+      ]
+    },
+    "1329": {
+      "college": "管理学院",
+      "name": "系统科学与工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 29,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 24,
+          "exempt": 2
+        }
+      ]
+    },
+    "2025": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "新媒体技术",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 22,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 30,
+          "exempt": 2
+        }
+      ]
+    },
+    "2015": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "视觉传达设计",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 81,
+          "exempt": 7
+        },
+        {
+          "cohort": 2026,
+          "students": 83,
+          "exempt": 6
+        }
+      ]
+    },
+    "1505": {
+      "college": "外语学院",
+      "name": "日语",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 35,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 29,
+          "exempt": 2
+        }
+      ]
+    },
+    "2803": {
+      "college": "材料与化学学院",
+      "name": "应用化学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 35,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 35,
+          "exempt": 4
+        }
+      ]
+    },
+    "1312": {
+      "college": "管理学院",
+      "name": "工商管理(中美合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 60,
+          "exempt": 5
+        },
+        {
+          "cohort": 2026,
+          "students": 65,
+          "exempt": 5
+        }
+      ]
+    },
+    "1306": {
+      "college": "管理学院",
+      "name": "管理科学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 36,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 30,
+          "exempt": 3
+        }
+      ]
+    },
+    "2403": {
+      "college": "中英国际学院",
+      "name": "会展经济与管理(中英合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 25,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 31,
+          "exempt": 3
+        }
+      ]
+    },
+    "2303": {
+      "college": "中德国际学院",
+      "name": "电气工程及其自动化(中德合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 54,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 45,
+          "exempt": 3
+        }
+      ]
+    },
+    "1214": {
+      "college": "光电信息与计算机工程学院",
+      "name": "光电信息科学与工程(中德合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 28,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 26,
+          "exempt": 5
+        }
+      ]
+    },
+    "2402": {
+      "college": "中英国际学院",
+      "name": "机械设计制造及其自动化(中英合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 29,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 27,
+          "exempt": 3
+        }
+      ]
+    },
+    "1704": {
+      "college": "管理学院",
+      "name": "交通工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 29,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 28,
+          "exempt": 2
+        }
+      ]
+    },
+    "2001": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "广告学",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 30,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 64,
+          "exempt": 3
+        }
+      ]
+    },
+    "2018": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "环境设计",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 45,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 41,
+          "exempt": 4
+        }
+      ]
+    },
+    "2302": {
+      "college": "中德国际学院",
+      "name": "机械设计制造及其自动化(中德合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 52,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 49,
+          "exempt": 4
+        }
+      ]
+    },
+    "2011": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "工业设计",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 36,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 33,
+          "exempt": 3
+        }
+      ]
+    },
+    "1202": {
+      "college": "光电信息与计算机工程学院",
+      "name": "测控技术与仪器",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 37,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 33,
+          "exempt": 1
+        }
+      ]
+    },
+    "1101": {
+      "college": "能源与动力工程学院",
+      "name": "过程装备与控制工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 44,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 40,
+          "exempt": 1
+        }
+      ]
+    },
+    "1407": {
+      "college": "机械工程学院",
+      "name": "机械设计制造及其自动化(国际工程)(中德合作)",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 68,
+          "exempt": 3
+        },
+        {
+          "cohort": 2026,
+          "students": 70,
+          "exempt": 2
+        }
+      ]
+    },
+    "1703": {
+      "college": "环境与建筑学院",
+      "name": "环境工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 93,
+          "exempt": 4
+        },
+        {
+          "cohort": 2026,
+          "students": 103,
+          "exempt": 9
+        }
+      ]
+    },
+    "2012": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "动画",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 51,
+          "exempt": 2
+        },
+        {
+          "cohort": 2026,
+          "students": 65,
+          "exempt": 2
+        }
+      ]
+    },
+    "1705": {
+      "college": "环境与建筑学院",
+      "name": "建筑环境与能源应用工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 53,
+          "exempt": 1
+        },
+        {
+          "cohort": 2026,
+          "students": 62,
+          "exempt": 0
+        }
+      ]
+    },
+    "1701": {
+      "college": "环境与建筑学院",
+      "name": "土木工程",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 70,
+          "exempt": 1
+        },
+        {
+          "cohort": 2026,
+          "students": 93,
+          "exempt": 5
+        }
+      ]
+    },
+    "2041": {
+      "college": "出版印刷与艺术设计学院",
+      "name": "包装设计",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 24,
+          "exempt": 0
+        }
+      ]
+    },
+    "2903": {
+      "college": "健康科学与工程学院",
+      "name": "食品质量与安全",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 35,
+          "exempt": 0
+        },
+        {
+          "cohort": 2026,
+          "students": 30,
+          "exempt": 1
+        }
+      ]
+    },
+    "1307": {
+      "college": "管理学院",
+      "name": "信息管理与信息系统",
+      "records": [
+        {
+          "cohort": 2027,
+          "students": 26,
+          "exempt": 0
+        },
+        {
+          "cohort": 2026,
+          "students": 28,
+          "exempt": 1
+        }
+      ]
+    }
+  }
+}

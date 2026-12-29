@@ -95,6 +95,9 @@ internal class MainAdaptiveLayoutController(
         mb.tvMoreGradeReportsTitle.text = "成绩与证明"
     }
 
+    private fun isGradesSecondaryPageOpen(): Boolean =
+        (activity.supportFragmentManager.findFragmentByTag("GradesFragment") as? GradesFragment)?.hasBackStack() == true
+
     fun applyPhoneNavigationMode() {
         if (isGuestMode) {
             closeNavDrawer()
@@ -122,7 +125,10 @@ internal class MainAdaptiveLayoutController(
         if (isBottomMode) {
             closeNavDrawer()
             binding.drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-            binding.blurViewBottomNav.visibility = if (currentTab == MainTab.SANDBOX) View.GONE else View.VISIBLE
+            binding.blurViewBottomNav.visibility = if (
+                currentTab == MainTab.SANDBOX ||
+                (currentTab == MainTab.GRADES && isGradesSecondaryPageOpen())
+            ) View.GONE else View.VISIBLE
             binding.tabBottomGrades.visibility = if (isGradesFoldedIntoMore()) View.GONE else View.VISIBLE
             activity.ensureBottomNavBlur()
 
@@ -156,7 +162,7 @@ internal class MainAdaptiveLayoutController(
             MotionHelper.resetAndHide(binding.blurViewBottomNav)
             return
         }
-        val shouldShow = (tab != MainTab.SANDBOX)
+        val shouldShow = (tab != MainTab.SANDBOX) && !(tab == MainTab.GRADES && isGradesSecondaryPageOpen())
         MotionHelper.animateBottomBarVisibility(
             view = binding.blurViewBottomNav,
             show = shouldShow,

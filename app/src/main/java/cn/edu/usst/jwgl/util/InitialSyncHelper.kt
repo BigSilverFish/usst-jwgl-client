@@ -5,6 +5,7 @@ import android.util.Log
 import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.DataCacheManager
 import cn.edu.usst.jwgl.data.network.JwglClient
+import cn.edu.usst.jwgl.data.remote.PostgradStatsManager
 import cn.edu.usst.jwgl.data.remote.RemoteConfigManager
 import cn.edu.usst.jwgl.data.remote.SandboxRulesManager
 import cn.edu.usst.jwgl.data.wakeup.AppDatabase
@@ -45,6 +46,7 @@ object InitialSyncHelper {
                 val config = RemoteConfigManager.getConfig()
                 RemoteConfigManager.calibrateTablesAndSync(context, config)
                 SandboxRulesManager.fetchRules(context)
+                PostgradStatsManager.fetchStatsIfStale(context)
             } catch (e: Exception) {
                 Log.w(TAG, "Remote config sync failed, using built-in config", e)
             }

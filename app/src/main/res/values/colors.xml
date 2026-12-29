@@ -88,6 +88,9 @@
     <color name="live_card_preswitch_bg">#FFFBEB</color>
     <color name="live_card_preswitch_stroke">#FCD34D</color>
 
+    <color name="ranking_postgrad_green">#15803D</color>
+    <color name="ranking_postgrad_zone">#2416A34A</color>
+
     <color name="error">#BA1A1A</color>
     <color name="card_background">#FFFFFF</color>
 </resources>
