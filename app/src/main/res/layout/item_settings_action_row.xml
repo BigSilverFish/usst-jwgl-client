@@ -62,6 +62,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:background="@drawable/bg_badge_rounded"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
@@ -74,6 +76,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
+            android:maxWidth="136dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textColor="@color/text_secondary"
             android:textSize="13sp"
             android:visibility="gone" />

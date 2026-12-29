@@ -33,7 +33,7 @@
                 android:backgroundTint="?attr/colorPrimaryContainer"
                 android:gravity="center"
                 android:textColor="?attr/colorOnPrimaryContainer"
-                android:textSize="14sp"
+                android:textSize="14dp"
                 android:textStyle="bold"
                 tools:text="周" />
 

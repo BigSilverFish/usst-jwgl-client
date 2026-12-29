@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bottom_sheet_bg"
-    android:padding="20dp">
+    android:background="@drawable/bottom_sheet_bg">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
 
     <!-- Drag Handle -->
     <View
@@ -89,8 +101,11 @@
                 android:paddingVertical="6dp">
 
                 <TextView
-                    android:layout_width="76dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="76dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="上课时间"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -120,8 +135,11 @@
                 android:paddingVertical="6dp">
 
                 <TextView
-                    android:layout_width="76dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="76dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="上课地点"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -151,8 +169,11 @@
                 android:paddingVertical="6dp">
 
                 <TextView
-                    android:layout_width="76dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="76dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="任课教师"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -181,8 +202,11 @@
                 android:paddingVertical="6dp">
 
                 <TextView
-                    android:layout_width="76dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="76dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="周数范围"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -216,8 +240,11 @@
                 android:visibility="gone">
 
                 <TextView
-                    android:layout_width="76dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="76dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="班级号"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -313,7 +340,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenCourseLive"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:text="查看课程直录播"
             app:cornerRadius="12dp"
             app:icon="@drawable/ic_live_video"
@@ -323,7 +351,8 @@
             android:id="@+id/btnEditCourse"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:layout_marginTop="8dp"
             android:text="编辑课程"
             app:cornerRadius="12dp"
@@ -340,7 +369,8 @@
                 android:id="@+id/btnDeleteSlot"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
                 android:layout_weight="1"
                 android:text="仅删除此时间段"
                 android:textColor="@color/grade_red_text"
@@ -352,7 +382,8 @@
                 android:id="@+id/btnDeleteCourse"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
                 android:layout_weight="1"
                 android:text="删除整门课程"
                 android:textColor="@color/grade_red_text"
@@ -362,5 +393,8 @@
         </LinearLayout>
 
     </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

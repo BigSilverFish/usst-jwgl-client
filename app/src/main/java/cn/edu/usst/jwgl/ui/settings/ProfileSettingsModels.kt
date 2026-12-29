@@ -5,6 +5,8 @@ import cn.edu.usst.jwgl.util.RollcallAlertMode
 enum class SettingsItemId {
     PROFILE_CARD,
     DARK_MODE,
+    FONT_SCALE_POLICY,
+    DEFAULT_START_TAB,
     PHONE_NAV_MODE,
     FOLD_GRADES_INTO_MORE,
     DOUBLE_TAP_DRAWER,
@@ -69,6 +71,8 @@ data class ProfileSettingsState(
     val isTabletLandscape: Boolean,
     val isBottomBarMode: Boolean,
     val darkModeLabel: String,
+    val fontScaleModeLabel: String = "均衡缩放",
+    val defaultStartTabLabel: String = "课程表",
     val phoneNavModeLabel: String,
     val isGradesFoldedIntoMoreEnabled: Boolean = false,
     val isDoubleTapDrawerEnabled: Boolean,

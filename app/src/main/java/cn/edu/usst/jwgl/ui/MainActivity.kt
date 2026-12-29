@@ -13,7 +13,9 @@ import androidx.core.view.WindowInsetsCompat
 import android.view.ViewGroup
 import eightbitlab.com.blurview.BlurView
 import eightbitlab.com.blurview.RenderEffectBlur
+import android.text.TextUtils
 import android.util.Log
+import android.util.TypedValue
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,9 +23,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -109,7 +111,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
@@ -264,6 +266,16 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        binding.llBottomNavTabs.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val h = bottom - top
+            val oldH = oldBottom - oldTop
+            if (h > 0 && h != oldH) {
+                v.post {
+                    if (!isDestroyed) applyContentBottomPadding()
+                }
+            }
+        }
 
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !isDarkMode
@@ -448,7 +460,15 @@ class MainActivity : AppCompatActivity() {
                 switchTab(MainTab.TIMETABLE)
             }
         } else {
-            val initialTab = intent.getIntExtra(EXTRA_TAB, 1)
+            val initialTab = if (intent.hasExtra(EXTRA_TAB)) {
+                intent.getIntExtra(EXTRA_TAB, TimetableSettingHelper.START_TAB_TIMETABLE)
+            } else {
+                TimetableSettingHelper.resolveEffectiveStartTab(
+                    savedTabCode = TimetableSettingHelper.getDefaultStartTab(this),
+                    isPhoneBottomBarMode = adaptiveLayoutController.isPhoneBottomBarMode(),
+                    isGuestMode = isGuestMode
+                )
+            }
             when (initialTab) {
                 0 -> switchTab(MainTab.PROFILE)
                 1 -> switchTab(MainTab.TIMETABLE)
@@ -1973,7 +1993,14 @@ class MainActivity : AppCompatActivity() {
         val cachedExams = if (isExamWeek) cacheManager.getAllCachedExams() else emptyList()
         val allCourses = getTableCoursesCached(table.id)
 
+        val headerFontScale = resources.configuration.fontScale
+        val headerScale = headerFontScale.coerceIn(0.85f, 1.15f)
+        val dayHeaderScale = headerFontScale.coerceIn(0.85f, 1.18f)
+
         binding.tvMonthHeader.text = if (isExamWeek) "${dateStrings[0]}月\n[考]" else "${dateStrings[0]}\n月"
+        binding.tvMonthHeader.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f * headerScale)
+        binding.tvMonthHeader.maxLines = 2
+        binding.tvMonthHeader.includeFontPadding = false
         val isSysDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         val isDark = isSysDark || ThemeManager.getThemeMode(this) == ThemeManager.MODE_DARK
         binding.tvMonthHeader.setTextColor(if (isDark) Color.parseColor("#94A3B8") else androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary))
@@ -2037,8 +2064,20 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                     orientation = android.widget.LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER
-                    addView(android.widget.TextView(context).apply { gravity = android.view.Gravity.CENTER })
-                    addView(android.widget.TextView(context).apply { gravity = android.view.Gravity.CENTER })
+                    addView(android.widget.TextView(context).apply {
+                        layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        gravity = android.view.Gravity.CENTER
+                        maxLines = 1
+                        includeFontPadding = false
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    addView(android.widget.TextView(context).apply {
+                        layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        gravity = android.view.Gravity.CENTER
+                        maxLines = 1
+                        includeFontPadding = false
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
                     if (existingDayView != null) {
                         binding.llDayHeaderContainer.removeViewAt(childIndex)
                     }
@@ -2066,15 +2105,31 @@ class MainActivity : AppCompatActivity() {
             }
 
             val tvDayName = dayView.getChildAt(0) as android.widget.TextView
+            TextViewCompat.setAutoSizeTextTypeWithDefaults(tvDayName, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
+            tvDayName.maxLines = 1
+            tvDayName.includeFontPadding = false
+            tvDayName.ellipsize = TextUtils.TruncateAt.END
+            val targetNameMaxDp = kotlin.math.round(dayNameTextSize * dayHeaderScale).toInt().coerceAtLeast(9)
             tvDayName.text = dayNameText
-            tvDayName.textSize = dayNameTextSize
+            tvDayName.setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetNameMaxDp.toFloat())
             tvDayName.typeface = dayNameTypeface
             tvDayName.setTextColor(dayNameColor)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                tvDayName, 8, targetNameMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
+            )
 
             val tvDayDate = dayView.getChildAt(1) as android.widget.TextView
+            TextViewCompat.setAutoSizeTextTypeWithDefaults(tvDayDate, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
+            tvDayDate.maxLines = 1
+            tvDayDate.includeFontPadding = false
+            tvDayDate.ellipsize = TextUtils.TruncateAt.END
+            val targetDateMaxDp = kotlin.math.round(10.5f * dayHeaderScale).toInt().coerceAtLeast(9)
             tvDayDate.text = dayDateText
-            tvDayDate.textSize = 10.5f
+            tvDayDate.setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetDateMaxDp.toFloat())
             tvDayDate.setTextColor(dayDateColor)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                tvDayDate, 8, targetDateMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
+            )
 
             childIndex++
         }
@@ -2128,6 +2183,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun showDarkModeDialog() = settingsDialogController.showDarkModeDialog()
+    internal fun showFontScalePolicyDialog() = settingsDialogController.showFontScalePolicyDialog()
+    internal fun showDefaultStartTabDialog() = settingsDialogController.showDefaultStartTabDialog()
     internal fun showPhoneNavModeDialog() = settingsDialogController.showPhoneNavModeDialog()
     internal fun showCourseReminderAdvanceDialog() = settingsDialogController.showCourseReminderAdvanceDialog()
     internal fun showExamReminderAdvanceDialog() = settingsDialogController.showExamReminderAdvanceDialog()

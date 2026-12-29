@@ -34,7 +34,7 @@
             android:maxLines="1"
             android:text="第 6 周 · 周五 (10/16)"
             android:textColor="@color/text_primary"
-            android:textSize="12sp"
+            android:textSize="12dp"
             android:textStyle="bold" />
 
         <!-- 日期翻页控件组 -->
@@ -66,7 +66,7 @@
                 android:paddingVertical="1dp"
                 android:text="今"
                 android:textColor="@color/badge_text"
-                android:textSize="9sp"
+                android:textSize="9dp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -92,7 +92,7 @@
             android:paddingVertical="2dp"
             android:text="共 4 节课"
             android:textColor="@color/badge_text"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold" />
 
         <!-- 课程门户：快速签到入口 -->
@@ -106,7 +106,7 @@
             android:paddingVertical="2dp"
             android:text="签到"
             android:textColor="@color/on_primary"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -165,7 +165,7 @@
                 android:layout_marginTop="6dp"
                 android:text="今日无课"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -175,7 +175,7 @@
                 android:layout_marginTop="2dp"
                 android:text="好好休息，享受大学时光吧~"
                 android:textColor="@color/text_tertiary"
-                android:textSize="11sp" />
+                android:textSize="11dp" />
         </LinearLayout>
 
     </FrameLayout>

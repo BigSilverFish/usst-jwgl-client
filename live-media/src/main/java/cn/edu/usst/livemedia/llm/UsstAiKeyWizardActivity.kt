@@ -1,5 +1,7 @@
 package cn.edu.usst.livemedia.llm
 
+import cn.edu.usst.livemedia.ui.FontScaleActivity
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -42,7 +44,7 @@ import org.json.JSONTokener
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class UsstAiKeyWizardActivity : AppCompatActivity() {
+class UsstAiKeyWizardActivity : FontScaleActivity() {
 
     companion object {
         const val USST_AI_URL = "https://ai.usst.edu.cn/"

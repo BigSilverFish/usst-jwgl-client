@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.ai
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -45,7 +47,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-class AiQuestionTutorActivity : AppCompatActivity() {
+class AiQuestionTutorActivity : BaseActivity() {
 
     companion object {
         private const val EXTRA_PAYLOAD = "extra_ai_question_payload"

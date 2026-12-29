@@ -9,6 +9,7 @@ object TimetableSettingHelper {
     private const val KEY_FOLD_GRADES_INTO_MORE = "fold_grades_into_more"
     private const val KEY_DOUBLE_TAP_DRAWER = "double_tap_timetable_open_drawer"
     private const val KEY_DRAWER_PROFILE_HEADER = "drawer_profile_header_enabled"
+    private const val KEY_DEFAULT_START_TAB = "default_start_tab"
     private const val KEY_LAST_ACTIVE_TABLE_ID = "last_active_table_id"
     private const val KEY_LAST_ACTIVE_TABLE_NAME = "last_active_table_name"
     private const val KEY_LAST_ACTIVE_MAX_WEEK = "last_active_max_week"
@@ -17,6 +18,12 @@ object TimetableSettingHelper {
 
     const val NAV_MODE_DRAWER = 0
     const val NAV_MODE_BOTTOM = 1
+
+    const val START_TAB_PROFILE = 0
+    const val START_TAB_TIMETABLE = 1
+    const val START_TAB_GRADES = 2
+    const val START_TAB_MORE = 7
+    const val START_TAB_TRONCLASS = 8
 
     private fun getAccountPrefix(context: Context, studentId: String? = null): String {
         val sid = if (!studentId.isNullOrBlank()) studentId else {
@@ -143,5 +150,57 @@ object TimetableSettingHelper {
     fun setDoubleTapOpenDrawerEnabled(context: Context, enabled: Boolean) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         sp.edit().putBoolean(KEY_DOUBLE_TAP_DRAWER, enabled).apply()
+    }
+
+    fun getDefaultStartTab(context: Context): Int {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = sp.getInt(KEY_DEFAULT_START_TAB, START_TAB_TIMETABLE)
+        return when (raw) {
+            START_TAB_PROFILE,
+            START_TAB_TIMETABLE,
+            START_TAB_GRADES,
+            START_TAB_MORE,
+            START_TAB_TRONCLASS -> raw
+            else -> START_TAB_TIMETABLE
+        }
+    }
+
+    fun setDefaultStartTab(context: Context, tabCode: Int) {
+        val normalized = when (tabCode) {
+            START_TAB_PROFILE,
+            START_TAB_TIMETABLE,
+            START_TAB_GRADES,
+            START_TAB_MORE,
+            START_TAB_TRONCLASS -> tabCode
+            else -> START_TAB_TIMETABLE
+        }
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        sp.edit().putInt(KEY_DEFAULT_START_TAB, normalized).apply()
+    }
+
+    fun resolveEffectiveStartTab(
+        savedTabCode: Int,
+        isPhoneBottomBarMode: Boolean,
+        isGuestMode: Boolean
+    ): Int {
+        if (isGuestMode) return START_TAB_TIMETABLE
+        return when (savedTabCode) {
+            START_TAB_PROFILE,
+            START_TAB_TIMETABLE,
+            START_TAB_GRADES,
+            START_TAB_TRONCLASS -> savedTabCode
+            START_TAB_MORE -> if (isPhoneBottomBarMode) START_TAB_MORE else START_TAB_TIMETABLE
+            else -> START_TAB_TIMETABLE
+        }
+    }
+
+    fun getStartTabLabel(tabCode: Int): String {
+        return when (tabCode) {
+            START_TAB_PROFILE -> "个人设置"
+            START_TAB_GRADES -> "成绩查询"
+            START_TAB_MORE -> "更多功能"
+            START_TAB_TRONCLASS -> "课程门户"
+            else -> "课程表"
+        }
     }
 }

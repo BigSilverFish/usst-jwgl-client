@@ -27,8 +27,10 @@
             android:paddingVertical="5dp"
             android:text="课表"
             android:textColor="@color/on_primary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tabWidgetTodos"
@@ -40,8 +42,10 @@
             android:paddingVertical="5dp"
             android:text="待办"
             android:textColor="@color/badge_text"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tabWidgetNotices"
@@ -52,8 +56,10 @@
             android:paddingVertical="5dp"
             android:text="通知"
             android:textColor="@color/badge_text"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:layout_width="0dp"
@@ -70,9 +76,11 @@
             android:paddingVertical="2dp"
             android:text="签到"
             android:textColor="@color/on_primary"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold"
-            android:visibility="gone" />
+            android:visibility="gone"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <ImageView
             android:id="@+id/btnWidgetRefresh"
@@ -103,7 +111,7 @@
             android:maxLines="1"
             android:text="第 6 周 · 周五 (10/16)"
             android:textColor="@color/text_primary"
-            android:textSize="11.5sp"
+            android:textSize="11.5dp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -133,7 +141,7 @@
                 android:paddingVertical="1dp"
                 android:text="今"
                 android:textColor="@color/badge_text"
-                android:textSize="9sp"
+                android:textSize="9dp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -158,8 +166,10 @@
             android:paddingVertical="1.5dp"
             android:text="共 4 门课"
             android:textColor="@color/badge_text"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:textSize="10dp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
 
     <ImageView
@@ -205,7 +215,7 @@
                 android:layout_marginTop="6dp"
                 android:text="暂无待办"
                 android:textColor="@color/text_secondary"
-                android:textSize="12.5sp"
+                android:textSize="12.5dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -215,7 +225,7 @@
                 android:layout_marginTop="2dp"
                 android:text="近 7 天暂无待办或通知"
                 android:textColor="@color/text_tertiary"
-                android:textSize="10.5sp" />
+                android:textSize="10.5dp" />
         </LinearLayout>
     </FrameLayout>
 

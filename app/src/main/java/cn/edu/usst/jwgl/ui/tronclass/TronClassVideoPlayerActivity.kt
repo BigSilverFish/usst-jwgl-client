@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-class TronClassVideoPlayerActivity : AppCompatActivity() {
+class TronClassVideoPlayerActivity : BaseActivity() {
 
     private lateinit var binding: ActivityTronclassVideoPlayerBinding
     private lateinit var client: TronClassClient

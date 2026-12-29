@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -34,7 +36,7 @@ import org.json.JSONObject
  * 3. 登录成功自动捕获与同步多域名鉴权凭据 (UID, vc3, _d, fid 等) 至加密本地存储；
  * 4. 自动预填充当前教务学号，并提供丝滑无缝的绑定完成自动关闭回调。
  */
-class ChaoXingLoginActivity : AppCompatActivity() {
+class ChaoXingLoginActivity : BaseActivity() {
 
     private lateinit var binding: ActivityChaoxingLoginBinding
     private lateinit var client: ChaoXingClient

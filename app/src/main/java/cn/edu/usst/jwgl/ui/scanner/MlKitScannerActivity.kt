@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.scanner
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -31,7 +33,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-class MlKitScannerActivity : AppCompatActivity() {
+class MlKitScannerActivity : BaseActivity() {
 
     private lateinit var binding: ActivityMlkitScannerBinding
     private var camera: Camera? = null

@@ -179,7 +179,7 @@
                 android:paddingHorizontal="10dp"
                 android:text="1.0x"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -195,7 +195,7 @@
                 android:paddingHorizontal="10dp"
                 android:text="2.0x"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -211,7 +211,7 @@
                 android:paddingHorizontal="10dp"
                 android:text="3.0x"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -227,7 +227,7 @@
                 android:paddingHorizontal="10dp"
                 android:text="5.0x"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
 
         </LinearLayout>

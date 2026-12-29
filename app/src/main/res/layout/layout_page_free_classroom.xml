@@ -169,7 +169,8 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOnlyFreeRooms"
                         android:layout_width="0dp"
-                        android:layout_height="32dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="32dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -200,7 +201,8 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnQueryFreeClassroom"
                         android:layout_width="0dp"
-                        android:layout_height="32dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="32dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"

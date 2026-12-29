@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bottom_sheet_bg"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:orientation="vertical">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
 
     <!-- Handle Bar -->
     <View
@@ -116,7 +128,8 @@
                     android:id="@+id/btnClearDataCache"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="36dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="清除数据"
@@ -166,7 +179,8 @@
                     android:id="@+id/btnClearDownloadFiles"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="36dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="清除课件"
@@ -183,7 +197,8 @@
         android:id="@+id/btnClearAllCache"
         style="@style/Widget.Material3.Button"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+                android:minHeight="48dp"
         android:layout_marginTop="18dp"
         android:text="一键清理所有畅学本地缓存"
         android:textSize="14sp"
@@ -191,5 +206,8 @@
         app:cornerRadius="12dp"
         app:icon="@drawable/ic_delete_forever"
         app:iconGravity="textStart" />
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -12,7 +14,7 @@ import cn.edu.usst.jwgl.data.model.ChaoXingCourse
 import cn.edu.usst.jwgl.data.model.ChaoXingWork
 import cn.edu.usst.jwgl.ui.MainActivity
 
-class TronClassHomeworkActivity : AppCompatActivity() {
+class TronClassHomeworkActivity : BaseActivity() {
 
     companion object {
         private const val EXTRA_ACTIVITY_ID = "extra_activity_id"

@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -26,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class TronClassLoginActivity : AppCompatActivity() {
+class TronClassLoginActivity : BaseActivity() {
 
     private lateinit var binding: ActivityTronclassLoginBinding
     private lateinit var client: TronClassClient

@@ -310,7 +310,8 @@
                             android:id="@+id/btnOpenOfficialWebChannel"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="match_parent"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:layout_marginTop="10dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
@@ -347,7 +348,8 @@
             android:id="@+id/btnSubmitExam"
             style="@style/Widget.Material3.Button"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:text="提交测验试卷"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -371,7 +373,8 @@
             <LinearLayout
                 android:id="@+id/llHeaderBar"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">

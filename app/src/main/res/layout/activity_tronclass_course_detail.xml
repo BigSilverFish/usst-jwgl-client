@@ -104,7 +104,8 @@
             <LinearLayout
                 android:id="@+id/llHeaderBar"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
@@ -196,7 +197,8 @@
             <com.google.android.material.tabs.TabLayout
                 android:id="@+id/tabLayout"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
                 android:background="@android:color/transparent"
                 app:tabGravity="fill"
                 app:tabIndicatorColor="@color/primary"

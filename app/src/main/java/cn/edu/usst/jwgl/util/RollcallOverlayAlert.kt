@@ -26,6 +26,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import cn.edu.usst.jwgl.R
+import cn.edu.usst.livemedia.ui.FontScaleConfig
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.ui.tronclass.RollcallAlertActivity
 import com.google.android.material.button.MaterialButton
@@ -107,7 +108,7 @@ object RollcallOverlayAlert {
                 }
                 initialize(app)
 
-                val themedContext = ContextThemeWrapper(app, R.style.Theme_UsstJwgl)
+                val themedContext = ContextThemeWrapper(FontScaleConfig.wrapContext(app), R.style.Theme_UsstJwgl)
                 val content = LayoutInflater.from(themedContext)
                     .inflate(R.layout.window_rollcall_overlay, null)
                 content.findViewById<TextView>(R.id.tvOverlayCourseName).text =
@@ -207,7 +208,7 @@ object RollcallOverlayAlert {
                 }
                 initialize(app)
 
-                val themedContext = ContextThemeWrapper(app, R.style.Theme_UsstJwgl)
+                val themedContext = ContextThemeWrapper(FontScaleConfig.wrapContext(app), R.style.Theme_UsstJwgl)
                 val content = LayoutInflater.from(themedContext)
                     .inflate(R.layout.window_rollcall_banner_overlay, null)
 

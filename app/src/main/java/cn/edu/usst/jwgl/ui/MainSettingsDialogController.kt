@@ -21,6 +21,7 @@ import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
 import cn.edu.usst.jwgl.util.RollcallAlertMode
 import cn.edu.usst.jwgl.util.ThemeManager
+import cn.edu.usst.livemedia.ui.FontScaleConfig
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import cn.edu.usst.jwgl.worker.RollcallMonitorScheduler
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -128,6 +129,29 @@ internal class MainSettingsDialogController(
             .safeShow()
     }
 
+    fun showFontScalePolicyDialog() {
+        val options = arrayOf(
+            "均衡缩放 · 推荐（最高 1.2 倍）",
+            "标准固定（1.0 倍，不随系统缩放）",
+            "完整跟随系统（大字号可能换行）"
+        )
+        val currentMode = FontScaleConfig.getMode(activity)
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("界面字体缩放")
+            .setSingleChoiceItems(options, currentMode) { dialog, which ->
+                if (which != currentMode) {
+                    FontScaleConfig.setMode(activity, which)
+                    dialog.dismiss()
+                    activity.recreate()
+                } else {
+                    dialog.dismiss()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .safeShow()
+    }
+
     fun showPhoneNavModeDialog() {
         val options = arrayOf(
             "侧栏模式 (左滑/双击课表空白处呼出)",
@@ -140,6 +164,42 @@ internal class MainSettingsDialogController(
             .setSingleChoiceItems(options, currentMode) { dialog, which ->
                 TimetableSettingHelper.setPhoneNavMode(activity, which)
                 activity.applyPhoneNavigationMode()
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .safeShow()
+    }
+
+    fun showDefaultStartTabDialog() {
+        val isBottomMode = activity.isBottomBarModeActive()
+        val entries = buildList {
+            add(TimetableSettingHelper.START_TAB_TIMETABLE to "课程表 (默认)")
+            add(TimetableSettingHelper.START_TAB_GRADES to "成绩查询")
+            add(TimetableSettingHelper.START_TAB_TRONCLASS to "课程门户")
+            if (isBottomMode) {
+                add(TimetableSettingHelper.START_TAB_MORE to "更多功能")
+            }
+            add(TimetableSettingHelper.START_TAB_PROFILE to "个人设置")
+        }
+        val labels = entries.map { it.second }.toTypedArray()
+        val effectiveTab = TimetableSettingHelper.resolveEffectiveStartTab(
+            savedTabCode = TimetableSettingHelper.getDefaultStartTab(activity),
+            isPhoneBottomBarMode = isBottomMode,
+            isGuestMode = activity.isGuestModeActive()
+        )
+        val currentIdx = entries.indexOfFirst { it.first == effectiveTab }.coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("开屏默认页面")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                val (code, label) = entries[which]
+                TimetableSettingHelper.setDefaultStartTab(activity, code)
+                activity.notifyProfileSettingsChanged()
+                Toast.makeText(
+                    activity,
+                    "已将「${label.removeSuffix(" (默认)")}」设为默认开屏页，下次启动生效",
+                    Toast.LENGTH_SHORT
+                ).show()
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)

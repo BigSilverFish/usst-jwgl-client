@@ -77,7 +77,7 @@ class RankingTrendChartView @JvmOverloads constructor(
 
     private val splitLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = splitColor
-        textSize = sp(11f)
+        textSize = chartSp(11f)
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
@@ -111,25 +111,25 @@ class RankingTrendChartView @JvmOverloads constructor(
 
     private val yAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textTertiaryColor
-        textSize = sp(11f)
+        textSize = chartSp(11f)
         textAlign = Paint.Align.RIGHT
     }
 
     private val xAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = sp(11f)
+        textSize = chartSp(11f)
         textAlign = Paint.Align.CENTER
     }
 
     private val valueLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = primaryColor
-        textSize = sp(11.5f)
+        textSize = chartSp(11.5f)
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
 
     private val emptyHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textTertiaryColor
-        textSize = sp(12.5f)
+        textSize = chartSp(12.5f)
         textAlign = Paint.Align.CENTER
     }
 
@@ -174,10 +174,19 @@ class RankingTrendChartView @JvmOverloads constructor(
             return
         }
 
-        val padLeft = dp(40f)
+        val sampleY = if (chartMode == ChartMode.PERCENTILE) {
+            "100%"
+        } else if (metric == RankingMetric.GPA) {
+            "4.00"
+        } else {
+            "100.0"
+        }
+        val padLeft = (yAxisPaint.measureText(sampleY) + dp(10f)).coerceAtLeast(dp(40f))
         val padRight = dp(18f)
-        val padTop = dp(24f)
-        val padBottom = dp(26f)
+        val topLabelH = splitLabelPaint.fontMetrics.let { it.descent - it.ascent }
+        val padTop = (topLabelH * 2.0f + dp(8f)).coerceAtLeast(dp(26f))
+        val xFm = xAxisPaint.fontMetrics
+        val padBottom = ((xFm.descent - xFm.ascent) + dp(12f)).coerceAtLeast(dp(26f))
         val plotW = (w - padLeft - padRight).coerceAtLeast(1f)
         val plotH = (h - padTop - padBottom).coerceAtLeast(1f)
 
@@ -274,7 +283,7 @@ class RankingTrendChartView @JvmOverloads constructor(
             } else {
                 padTop - dp(8f)
             }
-            canvas.drawText(labelText, clampedX, labelY.coerceAtLeast(sp(11f)), splitLabelPaint)
+            canvas.drawText(labelText, clampedX, labelY.coerceAtLeast(chartSp(11f)), splitLabelPaint)
             lastMarkerLabelRight = clampedX + halfW
         }
 
@@ -307,8 +316,14 @@ class RankingTrendChartView @JvmOverloads constructor(
         }
 
         // 5. 绘制节点与 X 轴标签
-        val xLabelStep = if (pts.size > 7) 2 else 1
-        val xBaseline = h - dp(7f)
+        val maxXLabelW = pts.maxOfOrNull { xAxisPaint.measureText(it.snapshot.shortDateLabel) } ?: dp(36f)
+        val xLabelStep = computeXLabelStep(
+            pointCount = pts.size,
+            plotWidthPx = plotW,
+            maxLabelWidthPx = maxXLabelW,
+            minGapPx = dp(8f)
+        )
+        val xBaseline = h - xFm.descent - dp(4f)
         for ((pos, p) in pts.withIndex()) {
             val isSelected = p.index == selectedIndex
             if (isSelected) {
@@ -325,7 +340,7 @@ class RankingTrendChartView @JvmOverloads constructor(
                 }
                 val halfLabelW = valueLabelPaint.measureText(valText) / 2f
                 val clampedX = p.x.coerceIn(padLeft + halfLabelW, w - padRight - halfLabelW)
-                val labelY = if (p.y - dp(12f) < sp(13f)) p.y + dp(20f) else p.y - dp(11f)
+                val labelY = if (p.y - dp(12f) < chartSp(13f)) p.y + dp(20f) else p.y - dp(11f)
                 canvas.drawText(valText, clampedX, labelY, valueLabelPaint)
             } else {
                 nodeFillPaint.color = surfaceColor
@@ -370,6 +385,19 @@ class RankingTrendChartView @JvmOverloads constructor(
     private fun dp(v: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 
-    private fun sp(v: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+    private fun chartSp(v: Float): Float =
+        dp(v * resources.configuration.fontScale.coerceIn(0.85f, 1.25f))
+
+    companion object {
+        internal fun computeXLabelStep(
+            pointCount: Int,
+            plotWidthPx: Float,
+            maxLabelWidthPx: Float,
+            minGapPx: Float
+        ): Int {
+            if (pointCount <= 1 || plotWidthPx <= 0f) return 1
+            val requiredTotal = (maxLabelWidthPx + minGapPx) * (pointCount - 1)
+            return ceil(requiredTotal / plotWidthPx).toInt().coerceAtLeast(1)
+        }
+    }
 }

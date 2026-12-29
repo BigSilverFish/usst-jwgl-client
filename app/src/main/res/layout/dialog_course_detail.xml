@@ -55,14 +55,26 @@
             </LinearLayout>
 
             <!-- Meta Badges Row (Code, Exam Type, Credit) -->
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/layoutDetailBadges"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
+                android:layout_marginTop="8dp">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/flowDetailBadges"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvDetailCourseCode,tvDetailExamType,tvDetailCredit"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="6dp"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalGap="4dp"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/tvDetailCourseCode"
@@ -73,8 +85,7 @@
                     android:paddingVertical="3dp"
                     android:text="代码: 12004546"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp"
-                    android:layout_marginEnd="6dp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/tvDetailExamType"
@@ -86,8 +97,7 @@
                     android:text="考查"
                     android:textColor="@color/primary"
                     android:textStyle="bold"
-                    android:textSize="11.5sp"
-                    android:layout_marginEnd="6dp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/tvDetailCredit"
@@ -100,7 +110,7 @@
                     android:textColor="@color/badge_text"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
-            </LinearLayout>
+            </androidx.constraintlayout.widget.ConstraintLayout>
         </LinearLayout>
 
         <!-- Course Info Card -->
@@ -119,8 +129,11 @@
                 android:orientation="horizontal"
                 android:layout_marginBottom="10dp">
                 <TextView
-                    android:layout_width="80dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="80dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="任课教师"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -142,8 +155,11 @@
                 android:orientation="horizontal"
                 android:layout_marginBottom="10dp">
                 <TextView
-                    android:layout_width="80dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="80dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="课程性质"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -164,8 +180,11 @@
                 android:orientation="horizontal"
                 android:layout_marginBottom="10dp">
                 <TextView
-                    android:layout_width="80dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="80dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="当前时段"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -187,8 +206,11 @@
                 android:orientation="horizontal"
                 android:layout_marginBottom="10dp">
                 <TextView
-                    android:layout_width="80dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="80dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="上课教室"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -210,8 +232,11 @@
                 android:orientation="horizontal"
                 android:layout_marginBottom="12dp">
                 <TextView
-                    android:layout_width="80dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="80dp"
+                    android:layout_marginEnd="10dp"
+                    android:maxLines="1"
                     android:text="上课周次"
                     android:textColor="@color/text_secondary"
                     android:textSize="13.5sp" />
@@ -260,7 +285,8 @@
                 android:id="@+id/btnRescheduleCourse"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginBottom="10dp"
                 android:text="修改上课时间 / 调课"
                 android:textColor="@color/primary"
@@ -276,7 +302,8 @@
                     android:id="@+id/btnDeleteCourse"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
                     android:text="删除 / 取消课程"
@@ -288,7 +315,8 @@
                     android:id="@+id/btnCloseDetail"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_weight="1"
                     android:layout_marginStart="8dp"
                     android:text="关 闭"

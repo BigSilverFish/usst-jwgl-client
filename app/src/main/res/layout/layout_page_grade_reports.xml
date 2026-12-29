@@ -54,7 +54,7 @@
                         android:gravity="center"
                         android:text="证"
                         android:textColor="@color/primary"
-                        android:textSize="20sp"
+                        android:textSize="20dp"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -153,7 +153,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDownloadChineseWeighted"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:backgroundTint="@color/primary"
                             android:paddingHorizontal="14dp"
                             android:text="下载 PDF"
@@ -221,7 +222,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDownloadEnglishWeighted"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:backgroundTint="@color/primary"
                             android:paddingHorizontal="14dp"
                             android:text="下载 PDF"
@@ -289,7 +291,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDownloadRanking"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:backgroundTint="@color/primary"
                             android:paddingHorizontal="14dp"
                             android:text="下载 PDF"
@@ -357,7 +360,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDownloadChineseTranscript"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:backgroundTint="@color/primary"
                             android:paddingHorizontal="14dp"
                             android:text="下载 PDF"
@@ -425,7 +429,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDownloadEnglishTranscript"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="38dp"
                             android:backgroundTint="@color/primary"
                             android:paddingHorizontal="14dp"
                             android:text="下载 PDF"

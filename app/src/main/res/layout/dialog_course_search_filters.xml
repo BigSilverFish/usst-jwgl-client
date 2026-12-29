@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bottom_sheet_bg"
-    android:paddingTop="12dp"
-    android:paddingBottom="24dp">
+    android:background="@drawable/bottom_sheet_bg">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="12dp"
+            android:paddingBottom="24dp">
+
 
     <!-- Drag Handle -->
     <ImageView
@@ -191,7 +203,8 @@
                 android:id="@+id/btnResetFilters"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
+                android:minHeight="46dp"
                 android:layout_weight="1"
                 android:text="重置条件"
                 android:textSize="14sp"
@@ -200,7 +213,8 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnConfirmFilters"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="wrap_content"
+                android:minHeight="46dp"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1.4"
                 android:backgroundTint="@color/primary"
@@ -212,5 +226,8 @@
         </LinearLayout>
 
     </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

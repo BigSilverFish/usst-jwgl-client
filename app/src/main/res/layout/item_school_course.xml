@@ -17,22 +17,34 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- Top row: Course Name + Badges -->
-        <LinearLayout
+        <!-- Top row: Course Name + Wrapping Badges -->
+        <TextView
+            android:id="@+id/tvCourseName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:text="高等数学A(1)"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tvCourseName"
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp">
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:id="@+id/flowSchoolBadges"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="高等数学A(1)"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                app:constraint_referenced_ids="tvLevelBadge,tvCourseTypeBadge,tvCreditBadge"
+                app:flow_horizontalBias="0"
+                app:flow_horizontalGap="6dp"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="4dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <TextView
                 android:id="@+id/tvLevelBadge"
@@ -50,7 +62,6 @@
                 android:id="@+id/tvCourseTypeBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:background="@drawable/badge_bg"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
@@ -63,7 +74,6 @@
                 android:id="@+id/tvCreditBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:background="@drawable/badge_bg"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
@@ -71,7 +81,7 @@
                 android:textColor="@color/primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Middle row 1: Teacher & College -->
         <LinearLayout
@@ -85,6 +95,8 @@
                 android:id="@+id/tvTeacher"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="教师：欧广宇 (副教授)"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
@@ -98,8 +110,11 @@
 
             <TextView
                 android:id="@+id/tvCollege"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="光电信息与计算机工程学院"
                 android:textColor="@color/text_secondary"
                 android:textSize="12.5sp" />
@@ -155,7 +170,8 @@
                 android:id="@+id/btnViewSyllabus"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
                 android:layout_marginEnd="6dp"
                 android:paddingHorizontal="10dp"
                 android:text="课程大纲"
@@ -166,7 +182,8 @@
                 android:id="@+id/btnAddCourse"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
                 android:paddingHorizontal="12dp"
                 android:text="+ 添至课表"
                 android:textSize="12sp"

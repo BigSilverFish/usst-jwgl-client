@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import cn.edu.usst.livemedia.ui.FontScaleConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +123,7 @@ class GlobalSubtitleOverlayService : Service() {
             y = (dm.heightPixels * 0.14f).toInt()
         }
 
-        val view = ScrollingSubtitleFloatView(this).apply {
+        val view = ScrollingSubtitleFloatView(FontScaleConfig.wrapContext(this)).apply {
             setGlobalControlsEnabled(true)
             setCompactMode(false)
             onCueClick = { cue -> LivePlaybackSessionHub.requestSeek(cue.startMs) }

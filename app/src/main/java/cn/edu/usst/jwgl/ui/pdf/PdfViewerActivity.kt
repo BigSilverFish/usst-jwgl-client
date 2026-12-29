@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.pdf
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
@@ -52,7 +54,7 @@ import java.io.FileOutputStream
  * 基于 Android 原生 [PdfRenderer] 构建，零第三方依赖，支持分页连贯垂直滚动、双指/双击自由缩放、
  * 异步光栅化高清渲染、页码快速指示器与单触沉浸式全屏切换。
  */
-class PdfViewerActivity : AppCompatActivity() {
+class PdfViewerActivity : BaseActivity() {
 
     private lateinit var binding: ActivityPdfViewerBinding
 

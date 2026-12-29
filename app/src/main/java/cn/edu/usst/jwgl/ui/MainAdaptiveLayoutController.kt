@@ -54,7 +54,8 @@ internal class MainAdaptiveLayoutController(
     fun applyContentBottomPadding() {
         val density = activity.resources.displayMetrics.density
         val isBottomMode = isPhoneBottomBarMode()
-        val bottomNavBarHeight = if (isBottomMode) (64 * density).toInt() else 0
+        val measuredNavHeight = binding.llBottomNavTabs.height.takeIf { it > 0 } ?: (64 * density).toInt()
+        val bottomNavBarHeight = if (isBottomMode) measuredNavHeight else 0
         bottomBarHeightPx = lastNavBarBottomInsetPx + bottomNavBarHeight + (16 * density).toInt()
         val statusTopPad = lastStatusTopPadPx.takeIf { it > 0 } ?: (32 * density).toInt()
 
@@ -90,14 +91,8 @@ internal class MainAdaptiveLayoutController(
         } else {
             View.GONE
         }
-        val foldGrades = isGradesFoldedIntoMore()
-        if (foldGrades) {
-            mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_nav_grades)
-            mb.tvMoreGradeReportsTitle.text = "成绩与证明"
-        } else {
-            mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_download)
-            mb.tvMoreGradeReportsTitle.text = "成绩单与证明"
-        }
+        mb.ivMoreGradeReportsIcon.setImageResource(R.drawable.ic_nav_grades)
+        mb.tvMoreGradeReportsTitle.text = "成绩与证明"
     }
 
     fun applyPhoneNavigationMode() {

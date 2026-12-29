@@ -26,21 +26,30 @@
 
             <TextView
                 android:id="@+id/tvCreditsTitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="2"
+                android:ellipsize="end"
                 android:text="累计修读学分"
                 android:textColor="@color/hero_card_title"
                 android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tvCumulativeCredits"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:maxLines="1"
                 android:text="--"
                 android:textColor="@color/hero_card_val"
                 android:textSize="20sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeTextType="uniform"
+                app:autoSizeMinTextSize="13sp"
+                app:autoSizeMaxTextSize="20sp"
+                app:autoSizeStepGranularity="1sp" />
         </LinearLayout>
 
         <View
@@ -59,21 +68,30 @@
 
             <TextView
                 android:id="@+id/tvAvgScoreTitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="2"
+                android:ellipsize="end"
                 android:text="加权平均分"
                 android:textColor="@color/hero_card_title"
                 android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tvCumulativeAvgScore"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:maxLines="1"
                 android:text="--"
                 android:textColor="@color/hero_card_val"
                 android:textSize="20sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeTextType="uniform"
+                app:autoSizeMinTextSize="13sp"
+                app:autoSizeMaxTextSize="20sp"
+                app:autoSizeStepGranularity="1sp" />
         </LinearLayout>
 
         <View
@@ -92,21 +110,30 @@
 
             <TextView
                 android:id="@+id/tvGpaTitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="2"
+                android:ellipsize="end"
                 android:text="平均学分绩点"
                 android:textColor="@color/hero_card_title"
                 android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/tvCumulativeGpa"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:maxLines="1"
                 android:text="--"
                 android:textColor="@color/hero_card_val"
                 android:textSize="20sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeTextType="uniform"
+                app:autoSizeMinTextSize="13sp"
+                app:autoSizeMaxTextSize="20sp"
+                app:autoSizeStepGranularity="1sp" />
         </LinearLayout>
 
     </LinearLayout>

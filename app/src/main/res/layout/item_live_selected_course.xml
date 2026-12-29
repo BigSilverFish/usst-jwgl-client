@@ -72,7 +72,7 @@
         android:id="@+id/btnDropSelectedCourse"
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="wrap_content"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"

@@ -37,7 +37,7 @@
                 android:maxLines="1"
                 android:text="关于期中随堂测验安排的通知"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -47,7 +47,7 @@
                 android:layout_marginStart="6dp"
                 android:text="11-20 14:30"
                 android:textColor="@color/text_tertiary"
-                android:textSize="10sp" />
+                android:textSize="10dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -67,7 +67,7 @@
                 android:paddingVertical="1dp"
                 android:text="畅课"
                 android:textColor="@color/badge_text"
-                android:textSize="9sp"
+                android:textSize="9dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -79,7 +79,7 @@
                 android:maxLines="1"
                 android:text="操作系统原理"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="11dp" />
         </LinearLayout>
 
         <TextView
@@ -91,7 +91,7 @@
             android:maxLines="1"
             android:text="请各位同学提前复习第三章进程同步相关内容..."
             android:textColor="@color/text_tertiary"
-            android:textSize="10.5sp" />
+            android:textSize="10.5dp" />
     </LinearLayout>
 
 </LinearLayout>

@@ -87,7 +87,42 @@ class ProfileSettingsListBuilderTest {
         assertTrue(SettingsItemId.DOUBLE_TAP_DRAWER in ids)
         assertTrue(SettingsItemId.DRAWER_PROFILE_HEADER in ids)
         assertTrue(SettingsItemId.TIMETABLE_FONT_SIZE in ids)
+        assertTrue(SettingsItemId.FONT_SCALE_POLICY in ids)
+        assertTrue(SettingsItemId.DEFAULT_START_TAB in ids)
         assertTrue(SettingsItemId.LOGOUT in ids)
+    }
+
+    @Test
+    fun `default start tab row visibility and label`() {
+        val phoneRows = ProfileSettingsListBuilder.build(
+            baseState(isGuestMode = false, isTabletLandscape = false)
+                .copy(defaultStartTabLabel = "成绩查询")
+        )
+        val row = phoneRows.filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.DEFAULT_START_TAB }
+        assertEquals("开屏默认页面", row.title)
+        assertEquals("成绩查询", row.valueText)
+
+        val tabletIds = ProfileSettingsListBuilder.build(
+            baseState(isGuestMode = false, isTabletLandscape = true)
+        ).ids()
+        assertTrue(SettingsItemId.DEFAULT_START_TAB in tabletIds)
+
+        val guestIds = ProfileSettingsListBuilder.build(
+            baseState(isGuestMode = true, isTabletLandscape = false)
+        ).ids()
+        assertFalse(SettingsItemId.DEFAULT_START_TAB in guestIds)
+    }
+
+    @Test
+    fun `font scale policy row exposes selected mode label`() {
+        val rows = ProfileSettingsListBuilder.build(
+            baseState().copy(fontScaleModeLabel = "标准固定")
+        )
+        val policyRow = rows.filterIsInstance<SettingsRowModel.ActionRow>()
+            .single { it.id == SettingsItemId.FONT_SCALE_POLICY }
+        assertEquals("标准固定", policyRow.valueText)
+        assertEquals("界面字体缩放", policyRow.title)
     }
 
     @Test

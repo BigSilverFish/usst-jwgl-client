@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
+import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.Fragment
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.CourseItem
@@ -132,7 +133,9 @@ class SandboxPreviewFragment : Fragment() {
 
         val (table, times) = resolveMainTimetableStyle(ctx)
         val totalNodes = table.nodes.coerceAtLeast(13)
-        val itemHeightPx = dpToPx(table.itemHeight.toFloat()).coerceAtLeast(dpToPx(36f))
+        val textScale = timetableTextScale()
+        val cellScale = textScale.coerceAtLeast(1.0f)
+        val itemHeightPx = dpToPx(table.itemHeight * cellScale).coerceAtLeast(dpToPx(36f))
         val marTopPx = dpToPx(2f)
         val showDayParts = TimetableSettingHelper.isDayPartDividersEnabled(ctx)
         val morningEndNode = 5
@@ -195,7 +198,9 @@ class SandboxPreviewFragment : Fragment() {
                 }
                 val tvTag = TextView(ctx).apply {
                     text = tagText
-                    textSize = 8f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8f * textScale)
+                    maxLines = 1
+                    includeFontPadding = false
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(ContextCompat.getColor(ctx, R.color.primary))
                     gravity = Gravity.CENTER
@@ -206,7 +211,10 @@ class SandboxPreviewFragment : Fragment() {
 
             val tvNode = TextView(ctx).apply {
                 text = node.toString()
-                textSize = if (showDayParts && (node == 1 || node == 6 || node == eveningStartNode)) 11f else 11.5f
+                val baseNodeSize = if (showDayParts && (node == 1 || node == 6 || node == eveningStartNode)) 11f else 11.5f
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseNodeSize * textScale)
+                maxLines = 1
+                includeFontPadding = false
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
                 gravity = Gravity.CENTER
@@ -217,7 +225,9 @@ class SandboxPreviewFragment : Fragment() {
                 val timeItem = times[node - 1]
                 val tvTime = TextView(ctx).apply {
                     text = "${timeItem.startTime}\n${timeItem.endTime}"
-                    textSize = 8.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f * textScale)
+                    maxLines = 2
+                    includeFontPadding = false
                     setTextColor(ContextCompat.getColor(ctx, R.color.text_tertiary))
                     gravity = Gravity.CENTER
                     setLineSpacing(0f, 0.95f)
@@ -287,7 +297,8 @@ class SandboxPreviewFragment : Fragment() {
                         topMargin = cardTopMargin
                         leftMargin = initialLeftMargin
                     }
-                    textSize = if (isNarrow) 9.5f else table.itemTextSize.toFloat().coerceIn(9.5f, 14f)
+                    val baseCardTextSize = if (isNarrow) 9.5f else table.itemTextSize.toFloat().coerceIn(9.5f, 14f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseCardTextSize * textScale)
                     typeface = Typeface.DEFAULT_BOLD
                     val hPad = if (isNarrow) dpToPx(1.5f) else dpToPx(4f)
                     val vPad = if (isNarrow) dpToPx(2.5f) else dpToPx(4f)
@@ -383,15 +394,23 @@ class SandboxPreviewFragment : Fragment() {
             emptyList()
         }
 
-        tvMonthHeader?.text = if (dateStrings.isNotEmpty()) {
-            "${dateStrings[0]}\n月"
-        } else {
-            if (selectedWeek <= 0) "总览" else "第${weekNum}周"
+        val headerScale = timetableTextScale()
+        tvMonthHeader?.apply {
+            text = if (dateStrings.isNotEmpty()) {
+                "${dateStrings[0]}\n月"
+            } else {
+                if (selectedWeek <= 0) "总览" else "第${weekNum}周"
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f * headerScale)
+            maxLines = 2
+            includeFontPadding = false
         }
 
         val night = isNightMode
         val dayNameColor = if (night) Color.parseColor("#CBD5E1") else ContextCompat.getColor(ctx, R.color.text_primary)
         val dayDateColor = if (night) Color.parseColor("#64748B") else ContextCompat.getColor(ctx, R.color.text_secondary)
+        val targetNameMaxDp = kotlin.math.round(12f * headerScale).toInt().coerceAtLeast(9)
+        val targetDateMaxDp = kotlin.math.round(10.5f * headerScale).toInt().coerceAtLeast(9)
 
         headerContainer.removeAllViews()
         for (i in 0 until maxDay) {
@@ -401,21 +420,35 @@ class SandboxPreviewFragment : Fragment() {
                 gravity = Gravity.CENTER
             }
             val tvDayName = TextView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 text = dayLabels[i]
-                textSize = 12f
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetNameMaxDp.toFloat())
                 typeface = Typeface.DEFAULT
                 setTextColor(dayNameColor)
                 gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                ellipsize = TextUtils.TruncateAt.END
+                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    this, 8, targetNameMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
+                )
             }
             dayView.addView(tvDayName)
 
             val dateStr = if (i + 1 < dateStrings.size) dateStrings[i + 1] else ""
             if (dateStr.isNotBlank()) {
                 val tvDayDate = TextView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     text = "$dateStr 日"
-                    textSize = 10.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetDateMaxDp.toFloat())
                     setTextColor(dayDateColor)
                     gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    ellipsize = TextUtils.TruncateAt.END
+                    TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                        this, 8, targetDateMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
+                    )
                 }
                 dayView.addView(tvDayDate)
             }
@@ -600,6 +633,9 @@ class SandboxPreviewFragment : Fragment() {
         }
         builder.show()
     }
+
+    private fun timetableTextScale(): Float =
+        resources.configuration.fontScale.coerceIn(0.85f, 1.15f)
 
     private fun dpToPx(dp: Float): Int {
         val metrics = resources.displayMetrics

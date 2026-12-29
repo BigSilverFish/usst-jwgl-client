@@ -1,5 +1,7 @@
 package cn.edu.usst.livemedia.player
 
+import cn.edu.usst.livemedia.ui.FontScaleActivity
+
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
 import android.content.ClipData
@@ -116,7 +118,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
-class LiveNativePlayerActivity : AppCompatActivity() {
+class LiveNativePlayerActivity : FontScaleActivity() {
 
     companion object {
         fun launch(context: Context) {

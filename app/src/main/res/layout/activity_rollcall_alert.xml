@@ -175,7 +175,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:textColor="@color/text_primary"
-                            android:textSize="22sp"
+                            android:textSize="22dp"
                             android:textStyle="bold" />
                     </FrameLayout>
 
@@ -191,7 +191,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:textColor="@color/text_primary"
-                            android:textSize="22sp"
+                            android:textSize="22dp"
                             android:textStyle="bold" />
                     </FrameLayout>
 
@@ -207,7 +207,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:textColor="@color/text_primary"
-                            android:textSize="22sp"
+                            android:textSize="22dp"
                             android:textStyle="bold" />
                     </FrameLayout>
                 </LinearLayout>
@@ -279,7 +279,8 @@
                     android:id="@+id/btnDismiss"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
-                    android:layout_height="46dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="46dp"
                     android:layout_weight="1"
                     android:text="稍后 / 忽略"
                     android:textColor="@color/text_secondary"
@@ -290,7 +291,8 @@
                     android:id="@+id/btnConfirmSign"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="0dp"
-                    android:layout_height="46dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="46dp"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1.2"
                     android:backgroundTint="@color/primary"

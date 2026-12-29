@@ -25,7 +25,7 @@
             android:maxLines="1"
             android:text="下一节课 · 25分钟后"
             android:textColor="@color/primary"
-            android:textSize="11sp"
+            android:textSize="11dp"
             android:textStyle="bold" />
 
         <!-- 课程门户：快速签到入口 -->
@@ -39,7 +39,7 @@
             android:paddingVertical="2dp"
             android:text="签到"
             android:textColor="@color/on_primary"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -79,7 +79,7 @@
             android:maxLines="2"
             android:text="高等数学 (下)"
             android:textColor="@color/text_primary"
-            android:textSize="15sp"
+            android:textSize="15dp"
             android:textStyle="bold" />
 
         <!-- 教室地点 -->
@@ -108,7 +108,7 @@
                 android:maxLines="1"
                 android:text="一教 302"
                 android:textColor="@color/primary"
-                android:textSize="13sp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -122,7 +122,7 @@
             android:maxLines="1"
             android:text="1-2节 08:00-09:35"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="11dp" />
 
         <!-- 授课教师 -->
         <TextView
@@ -134,7 +134,7 @@
             android:maxLines="1"
             android:text="主讲: 张教授"
             android:textColor="@color/text_tertiary"
-            android:textSize="10sp" />
+            android:textSize="10dp" />
 
         <!-- 课程门户待交作业提示 -->
         <LinearLayout
@@ -157,7 +157,7 @@
                 android:maxLines="1"
                 android:text="待办: 实验四 · 还有 5小时截止"
                 android:textColor="#B91C1C"
-                android:textSize="10sp"
+                android:textSize="10dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -188,7 +188,7 @@
             android:layout_marginTop="6dp"
             android:text="今日课程已全部结束"
             android:textColor="@color/text_secondary"
-            android:textSize="13sp"
+            android:textSize="13dp"
             android:textStyle="bold" />
 
         <TextView
@@ -198,7 +198,7 @@
             android:layout_marginTop="2dp"
             android:text="好好休息，享受大学时光吧~"
             android:textColor="@color/text_tertiary"
-            android:textSize="11sp" />
+            android:textSize="11dp" />
 
         <!-- 空状态下的临近待办提示 -->
         <TextView
@@ -211,7 +211,7 @@
             android:paddingVertical="2dp"
             android:text="提示: 近期有 1 项待交作业截止"
             android:textColor="#B91C1C"
-            android:textSize="10sp"
+            android:textSize="10dp"
             android:textStyle="bold"
             android:visibility="gone" />
 

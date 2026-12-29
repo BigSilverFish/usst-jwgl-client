@@ -116,13 +116,11 @@
                                 android:contentDescription="打开侧栏" />
 
                             <!-- Clickable Semester Selector -->
-                            <LinearLayout
+                            <androidx.constraintlayout.widget.ConstraintLayout
                                 android:id="@+id/btnSelectSemester"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:orientation="horizontal"
-                                android:gravity="center_vertical"
                                 android:background="?attr/selectableItemBackground"
                                 android:clickable="true"
                                 android:focusable="true"
@@ -132,20 +130,32 @@
                                     android:id="@+id/tvTimetableSemester"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:singleLine="true"
                                     android:text="2026-2027学年 第1学期"
                                     android:textColor="@color/text_primary"
                                     android:textSize="14sp"
-                                    android:singleLine="true"
-                                    android:maxLines="1"
-                                    android:ellipsize="end"
-                                    android:textStyle="bold" />
+                                    android:textStyle="bold"
+                                    app:layout_constrainedWidth="true"
+                                    app:layout_constraintBottom_toBottomOf="parent"
+                                    app:layout_constraintEnd_toStartOf="@id/ivTimetableSemesterDropdown"
+                                    app:layout_constraintHorizontal_bias="0"
+                                    app:layout_constraintHorizontal_chainStyle="packed"
+                                    app:layout_constraintStart_toStartOf="parent"
+                                    app:layout_constraintTop_toTopOf="parent" />
 
                                 <ImageView
+                                    android:id="@+id/ivTimetableSemesterDropdown"
                                     android:layout_width="18dp"
                                     android:layout_height="18dp"
                                     android:src="@drawable/ic_arrow_drop_down"
+                                    app:layout_constraintBottom_toBottomOf="parent"
+                                    app:layout_constraintEnd_toEndOf="parent"
+                                    app:layout_constraintStart_toEndOf="@id/tvTimetableSemester"
+                                    app:layout_constraintTop_toTopOf="parent"
                                     app:tint="@color/text_secondary" />
-                            </LinearLayout>
+                            </androidx.constraintlayout.widget.ConstraintLayout>
 
                             <!-- 1. Refresh Button -->
                             <com.google.android.material.button.MaterialButton
@@ -211,23 +221,27 @@
                                 android:textColor="@color/text_tertiary"
                                 android:textSize="11sp" />
 
-                            <!-- Clickable Week Selector Capsule Button (Adjusted to Row 2, 24dp height) -->
+                            <!-- Clickable Week Selector Capsule Button (Adjusted to Row 2, minHeight 24dp) -->
                             <LinearLayout
                                 android:id="@+id/btnSelectWeek"
                                 android:layout_width="wrap_content"
-                                android:layout_height="24dp"
+                                android:layout_height="wrap_content"
+                                android:minHeight="24dp"
                                 android:layout_marginEnd="8dp"
                                 android:background="@drawable/badge_bg_clickable"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
-                                android:paddingHorizontal="8dp">
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="3dp">
 
                                 <TextView
                                     android:id="@+id/tvCurrentWeekIndicator"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+                                    android:maxLines="1"
+                                    android:ellipsize="end"
                                     android:text="第 1 周 (本周)"
                                     android:textColor="@color/primary"
                                     android:textSize="11sp"
@@ -245,7 +259,8 @@
                                 android:id="@+id/chipFilterOnlyCurrentWeek"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
-                                android:layout_height="24dp"
+                                android:layout_height="wrap_content"
+                                android:minHeight="24dp"
                                 android:checkable="true"
                                 android:checked="false"
                                 android:text="仅本周课程"
@@ -285,11 +300,13 @@
                                 android:id="@+id/btnSetActiveSemester"
                                 style="@style/Widget.Material3.Button.TextButton"
                                 android:layout_width="wrap_content"
-                                android:layout_height="32dp"
+                                android:layout_height="wrap_content"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
                                 android:paddingHorizontal="8dp"
-                                android:paddingVertical="0dp"
+                                android:paddingVertical="4dp"
                                 android:minWidth="0dp"
-                                android:minHeight="0dp"
+                                android:minHeight="32dp"
                                 android:text="设为当前课表"
                                 android:textColor="@color/primary"
                                 android:textSize="11.5sp"
@@ -301,7 +318,9 @@
                     <LinearLayout
                         android:id="@+id/llHeaderBar"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:paddingVertical="4dp"
                         android:orientation="horizontal"
                         android:gravity="center_vertical">
 
@@ -309,9 +328,10 @@
                         <TextView
                             android:id="@+id/tvMonthHeader"
                             android:layout_width="40dp"
-                            android:layout_height="match_parent"
+                            android:layout_height="wrap_content"
                             android:gravity="center"
-                            android:textSize="11sp"
+                            android:maxLines="2"
+                            android:textSize="11dp"
                             android:textStyle="bold"
                             android:textColor="@color/text_secondary"
                             android:lineSpacingExtra="1dp"
@@ -321,7 +341,7 @@
                         <LinearLayout
                             android:id="@+id/llDayHeaderContainer"
                             android:layout_width="0dp"
-                            android:layout_height="match_parent"
+                            android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:orientation="horizontal" />
                     </LinearLayout>
@@ -421,11 +441,13 @@
                 android:layout_height="0.8dp"
                 android:background="@color/border" />
 
-            <!-- 4 Bottom Navigation Tabs: 课程表 / 成绩查询 / 更多功能 / 个人设置 -->
+            <!-- 4/5 Bottom Navigation Tabs: 课程表 / 成绩查询 / 课程门户 / 更多功能 / 个人设置 -->
             <LinearLayout
                 android:id="@+id/llBottomNavTabs"
                 android:layout_width="match_parent"
-                android:layout_height="62dp"
+                android:layout_height="wrap_content"
+                android:minHeight="62dp"
+                android:paddingVertical="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="6dp">
@@ -434,7 +456,7 @@
                 <LinearLayout
                     android:id="@+id/tabBottomTimetable"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
@@ -459,21 +481,28 @@
 
                     <TextView
                         android:id="@+id/tvBottomTimetable"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:singleLine="true"
+                        android:paddingHorizontal="2dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="课程表"
                         android:textColor="@color/primary"
                         android:textSize="11.5sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="9sp"
+                        app:autoSizeMaxTextSize="11.5sp"
+                        app:autoSizeStepGranularity="0.5sp" />
                 </LinearLayout>
 
                 <!-- Tab 2: 成绩查询 -->
                 <LinearLayout
                     android:id="@+id/tabBottomGrades"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
@@ -497,20 +526,27 @@
 
                     <TextView
                         android:id="@+id/tvBottomGrades"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:singleLine="true"
+                        android:paddingHorizontal="2dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="成绩查询"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="9sp"
+                        app:autoSizeMaxTextSize="11.5sp"
+                        app:autoSizeStepGranularity="0.5sp" />
                 </LinearLayout>
 
                 <!-- Tab 3: 一网畅学 -->
                 <LinearLayout
                     android:id="@+id/tabBottomTronClass"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
@@ -534,20 +570,27 @@
 
                     <TextView
                         android:id="@+id/tvBottomTronClass"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:singleLine="true"
+                        android:paddingHorizontal="2dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="课程门户"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="9sp"
+                        app:autoSizeMaxTextSize="11.5sp"
+                        app:autoSizeStepGranularity="0.5sp" />
                 </LinearLayout>
 
                 <!-- Tab 4: 更多功能 -->
                 <LinearLayout
                     android:id="@+id/tabBottomMore"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
@@ -571,20 +614,27 @@
 
                     <TextView
                         android:id="@+id/tvBottomMore"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:singleLine="true"
+                        android:paddingHorizontal="2dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="更多功能"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="9sp"
+                        app:autoSizeMaxTextSize="11.5sp"
+                        app:autoSizeStepGranularity="0.5sp" />
                 </LinearLayout>
 
-                <!-- Tab 4: 个人设置 -->
+                <!-- Tab 5: 个人设置 -->
                 <LinearLayout
                     android:id="@+id/tabBottomProfile"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
@@ -608,13 +658,20 @@
 
                     <TextView
                         android:id="@+id/tvBottomProfile"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:singleLine="true"
+                        android:paddingHorizontal="2dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:text="个人设置"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="9sp"
+                        app:autoSizeMaxTextSize="11.5sp"
+                        app:autoSizeStepGranularity="0.5sp" />
                 </LinearLayout>
 
             </LinearLayout>

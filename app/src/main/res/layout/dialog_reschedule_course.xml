@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bottom_sheet_bg"
-    android:padding="20dp">
+    android:background="@drawable/bottom_sheet_bg">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
 
     <!-- Handle bar -->
     <View
@@ -147,7 +159,8 @@
             android:id="@+id/btnCancelReschedule"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:layout_weight="1"
             android:layout_marginEnd="8dp"
             android:text="取 消"
@@ -159,11 +172,15 @@
             android:id="@+id/btnConfirmReschedule"
             style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:text="保存调课"
             app:cornerRadius="12dp" />
     </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

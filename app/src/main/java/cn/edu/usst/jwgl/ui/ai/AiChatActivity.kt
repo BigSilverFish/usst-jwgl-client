@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.ai
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -52,7 +54,7 @@ import java.util.UUID
  * Standalone general-purpose AI conversation Activity accessible from
  * "更多功能 - 全校特色服务" (both bottom-bar and navigation-drawer modes).
  */
-class AiChatActivity : AppCompatActivity() {
+class AiChatActivity : BaseActivity() {
 
     companion object {
         private const val MAX_ATTACHED_IMAGES = 4

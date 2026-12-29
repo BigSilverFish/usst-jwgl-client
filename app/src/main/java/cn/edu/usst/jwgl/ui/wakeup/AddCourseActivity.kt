@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.wakeup
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -36,7 +38,7 @@ import cn.edu.usst.jwgl.data.wakeup.UnscheduledCourseHelper
 import cn.edu.usst.jwgl.util.SemesterHelper
 import kotlinx.coroutines.launch
 
-class AddCourseActivity : AppCompatActivity() {
+class AddCourseActivity : BaseActivity() {
 
     private var courseId: Int = -1
     private var tableId: Int = 1

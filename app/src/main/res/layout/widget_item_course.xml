@@ -42,7 +42,7 @@
                 android:maxLines="1"
                 android:text="高等数学A(1)"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -55,7 +55,7 @@
                 android:paddingVertical="2dp"
                 android:text="1-2节 08:00-09:25"
                 android:textColor="@color/primary"
-                android:textSize="10sp"
+                android:textSize="10dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -84,7 +84,7 @@
                 android:maxLines="1"
                 android:text="一教316"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="11dp" />
 
             <TextView
                 android:id="@+id/tvCourseTeacher"
@@ -95,7 +95,7 @@
                 android:maxLines="1"
                 android:text="张艳"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="11dp" />
 
             <!-- 课程门户待交作业提示徽标 -->
             <TextView
@@ -108,7 +108,7 @@
                 android:paddingVertical="1dp"
                 android:text="待办"
                 android:textColor="#B91C1C"
-                android:textSize="9sp"
+                android:textSize="9dp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>

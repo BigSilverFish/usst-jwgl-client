@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.widget
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -13,7 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.databinding.ActivityTodayScheduleWidgetConfigBinding
 
-class TodayScheduleWidgetConfigActivity : AppCompatActivity() {
+class TodayScheduleWidgetConfigActivity : BaseActivity() {
 
     private lateinit var binding: ActivityTodayScheduleWidgetConfigBinding
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID

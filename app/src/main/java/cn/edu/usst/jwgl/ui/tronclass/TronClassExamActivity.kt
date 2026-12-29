@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -12,7 +14,7 @@ import cn.edu.usst.jwgl.data.model.ChaoXingCourse
 import cn.edu.usst.jwgl.data.model.ChaoXingExam
 import cn.edu.usst.jwgl.ui.MainActivity
 
-class TronClassExamActivity : AppCompatActivity() {
+class TronClassExamActivity : BaseActivity() {
 
     companion object {
         fun start(

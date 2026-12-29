@@ -61,7 +61,7 @@
                     android:gravity="center"
                     android:text="←"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="18sp"
+                    android:textSize="18dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -81,7 +81,8 @@
                 <TextView
                     android:id="@+id/btnPlayerWebMode"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="30dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/live_media_bg_float_window"
                     android:clickable="true"
@@ -102,7 +103,7 @@
                     android:gravity="center"
                     android:text="⋮"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="20sp"
+                    android:textSize="20dp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -126,7 +127,7 @@
                     android:gravity="center"
                     android:text="-10s"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="12dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -139,7 +140,7 @@
                     android:gravity="center"
                     android:text="⏸"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="22sp"
+                    android:textSize="22dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -153,7 +154,7 @@
                     android:gravity="center"
                     android:text="+10s"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="12dp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -198,7 +199,8 @@
                     <TextView
                         android:id="@+id/btnPlayerTrack"
                         android:layout_width="wrap_content"
-                        android:layout_height="28dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="28dp"
                         android:layout_marginEnd="6dp"
                         android:background="@drawable/live_media_bg_float_window"
                         android:clickable="true"
@@ -215,7 +217,8 @@
                     <TextView
                         android:id="@+id/btnPlayerSpeed"
                         android:layout_width="wrap_content"
-                        android:layout_height="28dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="28dp"
                         android:layout_marginEnd="6dp"
                         android:background="@drawable/live_media_bg_float_window"
                         android:clickable="true"
@@ -276,7 +279,8 @@
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabPlayerPanel"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+                android:minHeight="44dp"
             android:background="@color/live_media_surface"
             app:tabIndicatorColor="@color/live_media_primary"
             app:tabSelectedTextColor="@color/live_media_primary"
@@ -328,7 +332,8 @@
                     android:id="@+id/btnPlayerSubToggle"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="38dp"
                     android:layout_weight="1"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -343,7 +348,8 @@
                     android:id="@+id/btnPlayerSubPolish"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="38dp"
                     android:layout_marginStart="6dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -359,7 +365,8 @@
                     android:id="@+id/btnPlayerGlobalBottom"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="38dp"
                     android:layout_marginStart="6dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -375,7 +382,8 @@
                     android:id="@+id/btnPlayerSubMore"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="38dp"
                     android:layout_marginStart="6dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -410,7 +418,8 @@
                 <EditText
                     android:id="@+id/etPlayerSearch"
                     android:layout_width="136dp"
-                    android:layout_height="34dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="34dp"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/live_media_bg_input"
                     android:hint="搜索逐字稿..."
@@ -497,7 +506,8 @@
                         android:id="@+id/btnPlayerTrackBottom"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="10dp"
@@ -579,7 +589,8 @@
                             android:id="@+id/btnPlayerCancelExport"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="32dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="停止/取消"
@@ -736,7 +747,8 @@
                         android:id="@+id/btnPlayerTestAsr"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="40dp"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:text="测试连接"
@@ -748,7 +760,8 @@
                         android:id="@+id/btnPlayerSaveAsr"
                         style="@style/Widget.Material3.Button"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="40dp"
                         android:layout_weight="1"
                         android:text="保存设置"
                         android:textColor="@color/live_media_on_primary"
@@ -877,7 +890,8 @@
                         android:id="@+id/btnPlayerTestLlm"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="40dp"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:text="测试 LLM"
@@ -889,7 +903,8 @@
                         android:id="@+id/btnPlayerSaveLlm"
                         style="@style/Widget.Material3.Button"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="40dp"
                         android:layout_weight="1"
                         android:text="保存 LLM"
                         android:textColor="@color/live_media_on_primary"

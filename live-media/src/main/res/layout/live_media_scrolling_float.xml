@@ -49,7 +49,7 @@
             android:gravity="center"
             android:text="A-"
             android:textColor="#E2E8F0"
-            android:textSize="11sp"
+            android:textSize="11dp"
             android:textStyle="bold" />
 
         <TextView
@@ -59,13 +59,14 @@
             android:gravity="center"
             android:text="A+"
             android:textColor="#E2E8F0"
-            android:textSize="11sp"
+            android:textSize="11dp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnFloatModeToggle"
             android:layout_width="wrap_content"
-            android:layout_height="24dp"
+            android:layout_height="wrap_content"
+                android:minHeight="24dp"
             android:layout_marginStart="4dp"
             android:background="#2AFFFFFF"
             android:gravity="center"
@@ -91,7 +92,7 @@
             android:gravity="center"
             android:text="✕"
             android:textColor="#E2E8F0"
-            android:textSize="12sp"
+            android:textSize="12dp"
             android:textStyle="bold" />
     </LinearLayout>
 

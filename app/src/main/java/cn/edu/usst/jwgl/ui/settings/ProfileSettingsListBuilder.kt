@@ -54,6 +54,28 @@ object ProfileSettingsListBuilder {
                     iconTone = IconTone.PRIMARY
                 )
             )
+            add(
+                SettingsRowModel.ActionRow(
+                    id = SettingsItemId.FONT_SCALE_POLICY,
+                    title = "界面字体缩放",
+                    subtitle = "限制系统大字体最大缩放，防止排版错位",
+                    valueText = state.fontScaleModeLabel,
+                    iconRes = R.drawable.ic_format_size,
+                    iconTone = IconTone.PRIMARY
+                )
+            )
+            if (!state.isGuestMode) {
+                add(
+                    SettingsRowModel.ActionRow(
+                        id = SettingsItemId.DEFAULT_START_TAB,
+                        title = "开屏默认页面",
+                        subtitle = "自定义冷启动进入应用时优先展示的页面",
+                        valueText = state.defaultStartTabLabel,
+                        iconRes = R.drawable.ic_nav_timetable,
+                        iconTone = IconTone.BLUE
+                    )
+                )
+            }
             if (!state.isGuestMode && !state.isTabletLandscape) {
                 add(
                     SettingsRowModel.ActionRow(

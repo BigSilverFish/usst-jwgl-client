@@ -81,7 +81,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URI
 
-class JwglWebActivity : AppCompatActivity() {
+class JwglWebActivity : BaseActivity() {
 
     companion object {
         private const val TAG = "JwglWebActivity"

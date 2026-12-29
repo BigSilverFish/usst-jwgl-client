@@ -138,10 +138,11 @@
                         android:id="@+id/btnOpenManufacturerSettings"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:layout_marginTop="10dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="前往厂商自启动与后台管理 ›"
                         android:textSize="12sp" />
 
@@ -149,10 +150,11 @@
                         android:id="@+id/btnOpenManufacturerPopupSettings"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:layout_marginTop="6dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="前往配置「后台弹出界面 / 锁屏显示」"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -205,9 +207,10 @@
                         android:id="@+id/btnSetNotifTotal"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="去开启"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -260,9 +263,10 @@
                         android:id="@+id/btnSetHeadsUp"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="设置渠道"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -315,9 +319,10 @@
                         android:id="@+id/btnSetBattery"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="加白名单"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -370,9 +375,10 @@
                         android:id="@+id/btnSetExactAlarm"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="去授权"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -425,9 +431,10 @@
                         android:id="@+id/btnSetOverlay"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="去授权"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -480,9 +487,10 @@
                         android:id="@+id/btnSetFullScreenIntent"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                android:minHeight="36dp"
                         android:paddingHorizontal="12dp"
-                        android:paddingVertical="0dp"
+                        android:paddingVertical="4dp"
                         android:text="去授权"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -493,7 +501,8 @@
                 android:id="@+id/btnTestRollcallAlert"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginBottom="10dp"
                 android:backgroundTint="@color/primary"
                 android:text="模拟测试课堂签到弹窗（锁屏 / 桌面）"
@@ -506,7 +515,8 @@
                 android:id="@+id/btnTestRollcallBanner"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginBottom="10dp"
                 android:text="模拟测试悬浮横幅提醒（探测 / 失败横幅）"
                 android:textSize="14sp"
@@ -517,7 +527,8 @@
                 android:id="@+id/btnSendTestNotification"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
                 android:layout_marginBottom="8dp"
                 android:text="发送测试通知与胶囊提醒"
                 android:textSize="13sp"

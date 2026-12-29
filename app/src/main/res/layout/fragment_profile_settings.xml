@@ -55,7 +55,7 @@
                             android:gravity="center"
                             android:text="理"
                             android:textColor="@color/primary"
-                            android:textSize="22sp"
+                            android:textSize="22dp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -131,8 +131,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="所属学院"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
@@ -154,8 +157,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="攻读专业"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
@@ -177,8 +183,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="行政班级"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
@@ -200,8 +209,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="入学年级"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
@@ -223,9 +235,12 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="性        别"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
+                                android:text="性别"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
 
@@ -245,8 +260,11 @@
                             android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="76dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="76dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="英语分级"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13.5sp" />
@@ -268,7 +286,8 @@
                     android:id="@+id/btnTabletLogout"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                android:minHeight="48dp"
                     android:layout_marginTop="12dp"
                     android:text="@string/logout"
                     android:textColor="@color/grade_red_text"
@@ -309,7 +328,9 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingVertical="5dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="14dp">

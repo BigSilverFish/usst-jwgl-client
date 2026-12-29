@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bottom_sheet_bg"
-    android:orientation="vertical"
-    android:paddingBottom="24dp">
+    android:orientation="vertical">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
 
     <!-- 顶部拖动条 -->
     <ImageView
@@ -474,7 +486,8 @@
             android:id="@+id/btnDiagnostic"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="wrap_content"
+                android:minHeight="42dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:insetTop="0dp"
@@ -496,7 +509,8 @@
             android:id="@+id/btnRefreshRollcall"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="wrap_content"
+                android:minHeight="42dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:insetTop="0dp"
@@ -514,5 +528,8 @@
             app:strokeColor="@color/border"
             app:strokeWidth="1dp" />
     </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

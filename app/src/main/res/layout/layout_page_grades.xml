@@ -66,21 +66,30 @@
 
                                     <TextView
                                         android:id="@+id/tvCreditsTitle"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:ellipsize="end"
                                         android:text="累计修读学分"
                                         android:textColor="@color/hero_card_title"
                                         android:textSize="11sp" />
 
                                     <TextView
                                         android:id="@+id/tvCumulativeCredits"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="4dp"
+                                        android:gravity="center"
+                                        android:maxLines="1"
                                         android:text="--"
                                         android:textColor="@color/hero_card_val"
                                         android:textSize="20sp"
-                                        android:textStyle="bold" />
+                                        android:textStyle="bold"
+                                        app:autoSizeTextType="uniform"
+                                        app:autoSizeMinTextSize="13sp"
+                                        app:autoSizeMaxTextSize="20sp"
+                                        app:autoSizeStepGranularity="1sp" />
                                 </LinearLayout>
 
                                 <View
@@ -99,21 +108,30 @@
 
                                     <TextView
                                         android:id="@+id/tvAvgScoreTitle"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:ellipsize="end"
                                         android:text="加权平均分"
                                         android:textColor="@color/hero_card_title"
                                         android:textSize="11sp" />
 
                                     <TextView
                                         android:id="@+id/tvCumulativeAvgScore"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="4dp"
+                                        android:gravity="center"
+                                        android:maxLines="1"
                                         android:text="--"
                                         android:textColor="@color/hero_card_val"
                                         android:textSize="20sp"
-                                        android:textStyle="bold" />
+                                        android:textStyle="bold"
+                                        app:autoSizeTextType="uniform"
+                                        app:autoSizeMinTextSize="13sp"
+                                        app:autoSizeMaxTextSize="20sp"
+                                        app:autoSizeStepGranularity="1sp" />
                                 </LinearLayout>
 
                                 <View
@@ -132,21 +150,30 @@
 
                                     <TextView
                                         android:id="@+id/tvGpaTitle"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:ellipsize="end"
                                         android:text="平均学分绩点"
                                         android:textColor="@color/hero_card_title"
                                         android:textSize="11sp" />
 
                                     <TextView
                                         android:id="@+id/tvCumulativeGpa"
-                                        android:layout_width="wrap_content"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="4dp"
+                                        android:gravity="center"
+                                        android:maxLines="1"
                                         android:text="--"
                                         android:textColor="@color/hero_card_val"
                                         android:textSize="20sp"
-                                        android:textStyle="bold" />
+                                        android:textStyle="bold"
+                                        app:autoSizeTextType="uniform"
+                                        app:autoSizeMinTextSize="13sp"
+                                        app:autoSizeMaxTextSize="20sp"
+                                        app:autoSizeStepGranularity="1sp" />
                                 </LinearLayout>
 
                             </LinearLayout>
@@ -221,7 +248,7 @@
                 android:fillViewport="true"
                 android:paddingHorizontal="16dp"
                 android:paddingTop="12dp"
-                android:paddingBottom="24px"
+                android:paddingBottom="24dp"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -312,13 +339,11 @@
                             android:contentDescription="打开侧栏" />
 
                         <!-- Clickable Semester Selector -->
-                        <LinearLayout
+                        <androidx.constraintlayout.widget.ConstraintLayout
                             android:id="@+id/btnSelectGradeSemester"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical"
                             android:background="?attr/selectableItemBackground"
                             android:clickable="true"
                             android:focusable="true"
@@ -328,13 +353,20 @@
                                 android:id="@+id/tvGradeSemester"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:singleLine="true"
                                 android:text="全部学期"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14sp"
-                                android:singleLine="true"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                app:layout_constrainedWidth="true"
+                                app:layout_constraintBottom_toBottomOf="parent"
+                                app:layout_constraintEnd_toStartOf="@id/ivGradeSemesterDropdown"
+                                app:layout_constraintHorizontal_bias="0"
+                                app:layout_constraintHorizontal_chainStyle="packed"
+                                app:layout_constraintStart_toStartOf="parent"
+                                app:layout_constraintTop_toTopOf="parent" />
 
                             <ImageView
                                 android:id="@+id/ivGradeSemesterDropdown"
@@ -342,8 +374,12 @@
                                 android:layout_height="18dp"
                                 android:layout_marginStart="2dp"
                                 android:src="@drawable/ic_arrow_drop_down"
+                                app:layout_constraintBottom_toBottomOf="parent"
+                                app:layout_constraintEnd_toEndOf="parent"
+                                app:layout_constraintStart_toEndOf="@id/tvGradeSemester"
+                                app:layout_constraintTop_toTopOf="parent"
                                 app:tint="@color/text_secondary" />
-                        </LinearLayout>
+                        </androidx.constraintlayout.widget.ConstraintLayout>
 
                         <!-- Mode Switch Circular Toggle Button (Matches 36dp IconButton Style) -->
                         <com.google.android.material.button.MaterialButton

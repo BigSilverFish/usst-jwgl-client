@@ -12,6 +12,12 @@
     app:strokeColor="@color/border"
     app:strokeWidth="1dp">
 
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -101,4 +107,6 @@
             android:textStyle="bold" />
 
     </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
 </com.google.android.material.card.MaterialCardView>

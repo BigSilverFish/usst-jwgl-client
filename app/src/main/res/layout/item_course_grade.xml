@@ -38,13 +38,25 @@
                     android:textSize="15.5sp"
                     android:textStyle="bold" />
 
-                <!-- Badges Row: Code & Exam Type & Credit -->
-                <LinearLayout
-                    android:layout_width="wrap_content"
+                <!-- Badges Row: Code & Exam Type & Credit (auto-wraps on large font) -->
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:layout_marginTop="5dp">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:id="@+id/flowGradeBadges"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="tvCourseCode,tvExamType,tvCourseCredit"
+                        app:flow_horizontalBias="0"
+                        app:flow_horizontalGap="6dp"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="4dp"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
 
                     <TextView
                         android:id="@+id/tvCourseCode"
@@ -61,7 +73,6 @@
                         android:id="@+id/tvExamType"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
                         android:background="@drawable/chip_bg"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
@@ -74,11 +85,10 @@
                         android:id="@+id/tvCourseCredit"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
                         android:text="3.0 学分"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
-                </LinearLayout>
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <TextView
                     android:id="@+id/tvSemesterTitle"

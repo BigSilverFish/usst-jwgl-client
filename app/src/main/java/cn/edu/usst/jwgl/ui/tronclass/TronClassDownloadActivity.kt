@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -9,7 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import cn.edu.usst.jwgl.ui.MainActivity
 
-class TronClassDownloadActivity : AppCompatActivity() {
+class TronClassDownloadActivity : BaseActivity() {
 
     companion object {
         fun start(context: Context) {

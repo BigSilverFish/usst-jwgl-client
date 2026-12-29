@@ -34,6 +34,7 @@ import cn.edu.usst.jwgl.databinding.FragmentProfileSettingsBinding
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.ui.ai.AiSettingsBottomSheet
 import cn.edu.usst.livemedia.asr.AsrSettingsStore
+import cn.edu.usst.livemedia.ui.FontScaleConfig
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.NotificationDiagnosticHelper
 import cn.edu.usst.jwgl.util.RollcallPermissionGuide
@@ -388,6 +389,12 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val profileCount = aiStore.loadLlmProfiles().size
         val aiConfigured = aiStore.hasUsableLlmConfig()
 
+        val effectiveStartTab = TimetableSettingHelper.resolveEffectiveStartTab(
+            savedTabCode = TimetableSettingHelper.getDefaultStartTab(ctx),
+            isPhoneBottomBarMode = isBottomMode,
+            isGuestMode = isGuest
+        )
+
         val state = ProfileSettingsState(
             studentName = studentName,
             studentId = studentId,
@@ -404,6 +411,8 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
             isTabletLandscape = isTablet,
             isBottomBarMode = isBottomMode,
             darkModeLabel = ThemeManager.getThemeModeName(ThemeManager.getThemeMode(ctx)),
+            fontScaleModeLabel = FontScaleConfig.getModeLabel(FontScaleConfig.getMode(ctx)),
+            defaultStartTabLabel = TimetableSettingHelper.getStartTabLabel(effectiveStartTab),
             phoneNavModeLabel = phoneNavShortLabel,
             isGradesFoldedIntoMoreEnabled = TimetableSettingHelper.isGradesFoldedIntoMoreEnabled(ctx),
             isDoubleTapDrawerEnabled = TimetableSettingHelper.isDoubleTapOpenDrawerEnabled(ctx),
@@ -554,6 +563,8 @@ class ProfileSettingsFragment : Fragment(), ProfileSettingsAdapter.Listener {
         val act = activity as? MainActivity ?: return
         when (id) {
             SettingsItemId.DARK_MODE -> act.showDarkModeDialog()
+            SettingsItemId.FONT_SCALE_POLICY -> act.showFontScalePolicyDialog()
+            SettingsItemId.DEFAULT_START_TAB -> act.showDefaultStartTabDialog()
             SettingsItemId.PHONE_NAV_MODE -> act.showPhoneNavModeDialog()
             SettingsItemId.TIMETABLE_FONT_SIZE -> act.showFontSizeDialog()
             SettingsItemId.ROLLCALL_ALERT_MODE -> act.showRollcallAlertModeDialog()

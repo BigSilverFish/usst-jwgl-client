@@ -37,7 +37,7 @@
                 android:maxLines="1"
                 android:text="第三次实验报告提交"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -50,7 +50,7 @@
                 android:paddingVertical="2dp"
                 android:text="剩 18 小时"
                 android:textColor="@color/primary"
-                android:textSize="10sp"
+                android:textSize="10dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -71,7 +71,7 @@
                 android:paddingVertical="1dp"
                 android:text="畅课"
                 android:textColor="@color/badge_text"
-                android:textSize="9sp"
+                android:textSize="9dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -83,7 +83,7 @@
                 android:maxLines="1"
                 android:text="数据结构与算法"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="11dp" />
 
             <TextView
                 android:id="@+id/tvTodoDeadline"
@@ -92,7 +92,7 @@
                 android:layout_marginStart="6dp"
                 android:text="11/23 23:59"
                 android:textColor="@color/text_tertiary"
-                android:textSize="10sp" />
+                android:textSize="10dp" />
         </LinearLayout>
     </LinearLayout>
 

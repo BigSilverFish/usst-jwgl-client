@@ -60,14 +60,27 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- Quick info badges -->
-    <LinearLayout
+    <!-- Quick info badges (auto-wraps on large font) -->
+    <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/layoutBadges"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
         android:paddingHorizontal="20dp"
         android:paddingVertical="6dp">
+
+        <androidx.constraintlayout.helper.widget.Flow
+            android:id="@+id/flowSyllabusBadges"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            app:constraint_referenced_ids="badgeCredit,badgeHours,badgeNature"
+            app:flow_horizontalBias="0"
+            app:flow_horizontalGap="8dp"
+            app:flow_horizontalStyle="packed"
+            app:flow_verticalGap="6dp"
+            app:flow_wrapMode="chain"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <TextView
             android:id="@+id/badgeCredit"
@@ -85,7 +98,6 @@
             android:id="@+id/badgeHours"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:background="@drawable/badge_bg"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
@@ -97,14 +109,13 @@
             android:id="@+id/badgeNature"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:background="@drawable/badge_bg"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="通识必修"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
-    </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
 
     <View
         android:layout_width="match_parent"
@@ -230,7 +241,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnQuickOpen"
                             android:layout_width="match_parent"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
+                android:minHeight="44dp"
                             android:layout_marginTop="12dp"
                             android:backgroundTint="@color/primary"
                             android:text="立即下载并在手机中打开"
@@ -330,8 +342,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="课程代码"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -352,8 +367,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="课程名称"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -373,8 +391,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="英文名称"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -394,8 +415,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="开课学院"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -415,8 +439,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="学分 / 学时"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -436,8 +463,11 @@
                             android:orientation="horizontal"
                             android:paddingVertical="4dp">
                             <TextView
-                                android:layout_width="90dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:minWidth="90dp"
+                                android:layout_marginEnd="10dp"
+                                android:maxLines="1"
                                 android:text="课程性质"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="13sp" />
@@ -476,7 +506,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnDownloadSyllabus"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+                android:minHeight="48dp"
             android:backgroundTint="@color/primary"
             android:text="下载大纲文档到手机"
             android:textColor="@color/on_primary"

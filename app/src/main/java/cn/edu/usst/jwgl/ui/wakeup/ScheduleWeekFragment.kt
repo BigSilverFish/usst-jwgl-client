@@ -174,7 +174,9 @@ class ScheduleWeekFragment : Fragment() {
             emptyList()
         }
 
-        val itemHeightPx = dpToPx(table.itemHeight.toFloat())
+        val textScale = timetableTextScale()
+        val cellScale = textScale.coerceAtLeast(1.0f)
+        val itemHeightPx = dpToPx(table.itemHeight * cellScale)
         val marTopPx = dpToPx(2f)
 
         applyContentPadding()
@@ -234,7 +236,9 @@ class ScheduleWeekFragment : Fragment() {
 
                 val tvNode = TextView(context).apply {
                     text = "场次${session.index}"
-                    textSize = 10.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f * textScale)
+                    maxLines = 1
+                    includeFontPadding = false
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(ContextCompat.getColor(context, R.color.primary))
                     gravity = Gravity.CENTER
@@ -243,7 +247,9 @@ class ScheduleWeekFragment : Fragment() {
 
                 val tvTime = TextView(context).apply {
                     text = "${session.startTime}\n${session.endTime}"
-                    textSize = 9.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f * textScale)
+                    maxLines = 2
+                    includeFontPadding = false
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                     gravity = Gravity.CENTER
                     setLineSpacing(0f, 1.1f)
@@ -273,7 +279,9 @@ class ScheduleWeekFragment : Fragment() {
                     }
                     val tvTag = TextView(context).apply {
                         text = tagText
-                        textSize = 8f
+                        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8f * textScale)
+                        maxLines = 1
+                        includeFontPadding = false
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(ContextCompat.getColor(context, R.color.primary))
                         gravity = Gravity.CENTER
@@ -284,7 +292,10 @@ class ScheduleWeekFragment : Fragment() {
 
                 val tvNode = TextView(context).apply {
                     text = node.toString()
-                    textSize = if (showDayParts && (node == 1 || node == 6 || node == eveningStartNode)) 11f else 11.5f
+                    val baseNodeSize = if (showDayParts && (node == 1 || node == 6 || node == eveningStartNode)) 11f else 11.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseNodeSize * textScale)
+                    maxLines = 1
+                    includeFontPadding = false
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                     gravity = Gravity.CENTER
@@ -295,7 +306,9 @@ class ScheduleWeekFragment : Fragment() {
                     val timeItem = times[node - 1]
                     val tvTime = TextView(context).apply {
                         text = "${timeItem.startTime}\n${timeItem.endTime}"
-                        textSize = 8.5f
+                        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f * textScale)
+                        maxLines = 2
+                        includeFontPadding = false
                         setTextColor(ContextCompat.getColor(context, R.color.text_tertiary))
                         gravity = Gravity.CENTER
                         setLineSpacing(0f, 0.95f)
@@ -367,7 +380,7 @@ class ScheduleWeekFragment : Fragment() {
                         topMargin = dpToPx(90f)
                     }
                     text = "${resolved.holidayName}\n放假停课"
-                    textSize = 11.5f
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f * textScale)
                     gravity = Gravity.CENTER
                     setTextColor(0xFF888888.toInt())
                     setLineSpacing(0f, 1.2f)
@@ -392,7 +405,7 @@ class ScheduleWeekFragment : Fragment() {
                         ).apply {
                             topMargin = cardTopMargin
                         }
-                        textSize = table.itemTextSize.toFloat()
+                        setTextSize(TypedValue.COMPLEX_UNIT_DIP, table.itemTextSize.toFloat() * textScale)
                         typeface = Typeface.DEFAULT_BOLD
                         val hPad = dpToPx(4f)
                         val vPad = dpToPx(4f)
@@ -527,7 +540,8 @@ class ScheduleWeekFragment : Fragment() {
                         topMargin = cardTopMargin
                         leftMargin = initialLeftMargin
                     }
-                    textSize = if (isNarrow) 9.5f else table.itemTextSize.toFloat()
+                    val baseCardTextSize = if (isNarrow) 9.5f else table.itemTextSize.toFloat()
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseCardTextSize * textScale)
                     typeface = Typeface.DEFAULT_BOLD
                     val hPad = if (isNarrow) dpToPx(1.5f) else dpToPx(4f)
                     val vPad = if (isNarrow) dpToPx(2.5f) else dpToPx(4f)
@@ -734,6 +748,9 @@ class ScheduleWeekFragment : Fragment() {
             )
         }
     }
+
+    private fun timetableTextScale(): Float =
+        resources.configuration.fontScale.coerceIn(0.85f, 1.15f)
 
     private fun dpToPx(dp: Float): Int {
         val metrics = resources.displayMetrics

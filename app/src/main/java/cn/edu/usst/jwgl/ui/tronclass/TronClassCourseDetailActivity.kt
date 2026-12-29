@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -11,7 +13,7 @@ import cn.edu.usst.jwgl.data.model.TronClassCourse
 import cn.edu.usst.jwgl.data.model.UnifiedCourse
 import cn.edu.usst.jwgl.ui.MainActivity
 
-class TronClassCourseDetailActivity : AppCompatActivity() {
+class TronClassCourseDetailActivity : BaseActivity() {
 
     companion object {
         const val EXTRA_UNIFIED_COURSE = "extra_unified_course"

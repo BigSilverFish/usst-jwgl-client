@@ -16,12 +16,25 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Question Header: Type Badge, Question Number, Point & Subject Score Status -->
-        <LinearLayout
+        <!-- Question Header: Type Badge, Question Number, Point & Subject Score Status (auto-wraps) -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="wrap_content">
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:id="@+id/flowSubjectHeader"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="tvSubjectTypeTag,tvSubjectIndex,tvSubjectScoreStatus,tvSubjectPoint,btnSubjectAiHelp"
+                app:flow_horizontalBias="0"
+                app:flow_horizontalGap="6dp"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalAlign="center"
+                app:flow_verticalGap="4dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <TextView
                 android:id="@+id/tvSubjectTypeTag"
@@ -39,23 +52,16 @@
                 android:id="@+id/tvSubjectIndex"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:text="第 1 题"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
 
             <!-- Point and User Score Status -->
             <TextView
                 android:id="@+id/tvSubjectScoreStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_badge_rounded"
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="2dp"
@@ -77,7 +83,6 @@
                 android:id="@+id/btnSubjectAiHelp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_badge_rounded"
                 android:backgroundTint="@color/primary_container"
                 android:clickable="true"
@@ -94,7 +99,7 @@
                 app:drawableStartCompat="@drawable/ic_ai_sparkle"
                 app:drawableTint="@color/on_primary_container" />
 
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Question Title / Stem -->
         <TextView

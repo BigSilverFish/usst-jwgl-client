@@ -1,12 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/bg_sheet_dialog"
-    android:paddingBottom="24dp">
+    android:background="@drawable/bg_sheet_dialog">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
 
     <!-- Top Drag Handle -->
     <View
@@ -145,7 +157,8 @@
                 android:id="@+id/btnCancelCreateTopic"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
+                android:minHeight="42dp"
                 android:text="取消"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
@@ -154,7 +167,8 @@
                 android:id="@+id/btnSubmitNewTopic"
                 style="@style/Widget.MaterialComponents.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
+                android:minHeight="42dp"
                 android:layout_marginStart="12dp"
                 android:paddingHorizontal="24dp"
                 android:text="发布讨论"
@@ -165,5 +179,8 @@
         </LinearLayout>
 
     </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

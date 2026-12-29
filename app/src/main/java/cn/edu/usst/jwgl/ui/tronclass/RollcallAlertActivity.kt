@@ -1,5 +1,7 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
+import cn.edu.usst.jwgl.ui.BaseActivity
+
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -37,7 +39,7 @@ import kotlinx.coroutines.withContext
  * 课堂签到即时强弹窗 Activity
  * 支持锁屏直接唤醒点亮弹出、亮屏桌面顶层覆盖提醒，直接在弹窗内输入口令或选点完成签到。
  */
-class RollcallAlertActivity : AppCompatActivity() {
+class RollcallAlertActivity : BaseActivity() {
 
     private var rollcallId: Long = 0L
     private var courseName: String? = null

@@ -45,7 +45,7 @@
                 android:gravity="center"
                 android:text="理"
                 android:textColor="@color/primary"
-                android:textSize="22sp"
+                android:textSize="22dp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -120,7 +120,9 @@
             <LinearLayout
                 android:id="@+id/drawerNavTimetable"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -151,7 +153,9 @@
             <LinearLayout
                 android:id="@+id/drawerNavGrades"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -183,7 +187,9 @@
             <LinearLayout
                 android:id="@+id/drawerNavTronClass"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -214,7 +220,9 @@
             <LinearLayout
                 android:id="@+id/drawerNavProfile"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -611,7 +619,9 @@
             <LinearLayout
                 android:id="@+id/drawerItemJwglWeb"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -639,7 +649,9 @@
             <LinearLayout
                 android:id="@+id/drawerItemXgWeb"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -667,7 +679,9 @@
             <LinearLayout
                 android:id="@+id/drawerItemLiveWeb"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingVertical="10dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
@@ -723,8 +737,10 @@
             android:id="@+id/btnDrawerLogout"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
+            android:minHeight="36dp"
             android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"
             android:text="退出登录"
             android:textColor="@color/grade_red_text"
             android:textSize="12sp"

@@ -86,19 +86,22 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_search_input"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="10dp"
-                    android:paddingEnd="4dp">
+                    android:paddingEnd="4dp"
+                    android:paddingVertical="4dp">
 
                     <ImageView
                         android:layout_width="16dp"
@@ -109,7 +112,8 @@
                     <EditText
                         android:id="@+id/etLiveKeyword"
                         android:layout_width="0dp"
-                        android:layout_height="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="28dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:background="@null"
@@ -138,13 +142,15 @@
                 <TextView
                     android:id="@+id/chipLiveSeatsOnly"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/bg_search_input"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:paddingHorizontal="10dp"
+                    android:paddingVertical="6dp"
                     android:text="有余量"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
@@ -153,14 +159,16 @@
                 <LinearLayout
                     android:id="@+id/btnToggleLiveFilters"
                     android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_search_input"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="9dp">
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="6dp">
 
                     <ImageView
                         android:layout_width="15dp"
@@ -251,7 +259,8 @@
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabLayoutLiveCategories"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
+            android:minHeight="36dp"
             android:background="@color/surface"
             app:tabIndicatorColor="@color/primary"
             app:tabIndicatorFullWidth="false"
@@ -368,7 +377,9 @@
                     android:id="@+id/btnLiveEmptyRetry"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
+                    android:paddingVertical="4dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="重新检测"
@@ -379,7 +390,9 @@
                     android:id="@+id/btnLiveEmptyReturn"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
+                    android:paddingVertical="4dp"
                     android:layout_marginStart="10dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -446,10 +459,11 @@
                 android:id="@+id/btnLiveOpenDetails"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minHeight="36dp"
+                android:paddingVertical="4dp"
                 android:paddingHorizontal="16dp"
                 android:text="查看详情"
                 android:textSize="12.5sp"

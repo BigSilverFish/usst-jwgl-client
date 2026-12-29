@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-class ExcelCleanActivity : AppCompatActivity() {
+class ExcelCleanActivity : BaseActivity() {
     private lateinit var binding: ActivityExcelCleanBinding
     private var report: XlsxCleaner.Report? = null
     private var importPreview: LabReservationWorkbookImporter.ImportPreview? = null

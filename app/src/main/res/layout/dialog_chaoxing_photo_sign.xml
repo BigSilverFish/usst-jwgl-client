@@ -1,13 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bottom_sheet_bg"
-    android:orientation="vertical"
-    android:paddingHorizontal="24dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="28dp">
+    android:orientation="vertical">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="28dp">
+
 
     <!-- Bottom sheet drag handle -->
     <View
@@ -176,7 +188,8 @@
             android:id="@+id/btnTakePhoto"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
+                android:minHeight="46dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:text="现场拍摄"
@@ -189,7 +202,8 @@
             android:id="@+id/btnPickGallery"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
+                android:minHeight="46dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:text="从相册选择"
@@ -201,10 +215,14 @@
         android:id="@+id/btnSubmitPhotoSign"
         style="@style/Widget.Material3.Button"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+                android:minHeight="48dp"
         android:enabled="false"
         android:text="提交拍照签到"
         android:textSize="15sp"
         android:textStyle="bold" />
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>
