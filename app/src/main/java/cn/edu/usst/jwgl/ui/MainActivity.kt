@@ -25,7 +25,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
-import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -2011,9 +2010,23 @@ class MainActivity : BaseActivity() {
             arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
         }
 
-        val totalDays = 7
-        var childIndex = 0
-        for (i in 0 until totalDays) {
+        val density = resources.displayMetrics.density
+        val minColHeightPx = (36 * density).toInt()
+        val colVPadPx = (3 * density).toInt()
+        val dateTopMarginPx = (1 * density).toInt()
+
+        data class DayHeaderEntry(
+            val dayNameText: String,
+            val hasBadge: Boolean,
+            val isToday: Boolean,
+            val dayNameTypeface: android.graphics.Typeface,
+            val dayNameColor: Int,
+            val dayDateText: String,
+            val dayDateColor: Int
+        )
+
+        val entries = ArrayList<DayHeaderEntry>(7)
+        for (i in 0 until 7) {
             val dayNumber = if (table.sundayFirst) (if (i == 0) 7 else i) else (i + 1)
             val fullDateStr = CourseUtils.getFullDateForWeekDay(table.startDate, week, i, table.sundayFirst)
             val resolved = cn.edu.usst.jwgl.data.wakeup.CourseAdjustmentResolver.resolve(db, table.id, fullDateStr, week, dayNumber, allCourses)
@@ -2038,7 +2051,6 @@ class MainActivity : BaseActivity() {
             }
 
             val dayNameText = "${daysArray[i]}$badge"
-            val dayNameTextSize = if (badge.isNotEmpty()) 10.5f else 12f
             val dayNameTypeface = if (isToday) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
             val dayNameColor = if (isToday) {
                 if (isDark) Color.WHITE else androidx.core.content.ContextCompat.getColor(this, R.color.primary)
@@ -2056,12 +2068,33 @@ class MainActivity : BaseActivity() {
                 if (isDark) Color.parseColor("#64748B") else androidx.core.content.ContextCompat.getColor(this, R.color.text_secondary)
             }
 
+            entries.add(
+                DayHeaderEntry(
+                    dayNameText = dayNameText,
+                    hasBadge = badge.isNotEmpty(),
+                    isToday = isToday,
+                    dayNameTypeface = dayNameTypeface,
+                    dayNameColor = dayNameColor,
+                    dayDateText = dayDateText,
+                    dayDateColor = dayDateColor
+                )
+            )
+        }
+
+        val visibleDayCount = entries.size
+        var childIndex = 0
+        for (entry in entries) {
             val existingDayView = binding.llDayHeaderContainer.getChildAt(childIndex) as? android.widget.LinearLayout
             val dayView = if (existingDayView != null && existingDayView.childCount == 2) {
-                existingDayView
+                existingDayView.apply {
+                    val lp = layoutParams as? android.widget.LinearLayout.LayoutParams
+                    if (lp == null || lp.height != ViewGroup.LayoutParams.WRAP_CONTENT || lp.weight != 1f) {
+                        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                }
             } else {
                 android.widget.LinearLayout(this).apply {
-                    layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     orientation = android.widget.LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER
                     addView(android.widget.TextView(context).apply {
@@ -2072,7 +2105,9 @@ class MainActivity : BaseActivity() {
                         ellipsize = TextUtils.TruncateAt.END
                     })
                     addView(android.widget.TextView(context).apply {
-                        layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dateTopMarginPx
+                        }
                         gravity = android.view.Gravity.CENTER
                         maxLines = 1
                         includeFontPadding = false
@@ -2085,8 +2120,10 @@ class MainActivity : BaseActivity() {
                 }
             }
 
-            if (isToday) {
-                val density = resources.displayMetrics.density
+            dayView.minimumHeight = minColHeightPx
+            dayView.setPadding(0, colVPadPx, 0, colVPadPx)
+
+            if (entry.isToday) {
                 val shape = android.graphics.drawable.GradientDrawable().apply {
                     if (isDark) {
                         setColor(Color.parseColor("#661D24")) // 典雅的高对比暗红胶囊底色
@@ -2097,39 +2134,39 @@ class MainActivity : BaseActivity() {
                     cornerRadius = 10 * density
                 }
                 dayView.background = shape
-                val vPad = (2 * density).toInt()
-                dayView.setPadding(0, vPad, 0, vPad)
             } else {
                 dayView.background = null
-                dayView.setPadding(0, 0, 0, 0)
             }
 
+            val dayNameBaseDp = if (entry.hasBadge) {
+                if (visibleDayCount >= 7) 9.5f else 10.5f
+            } else {
+                if (visibleDayCount >= 7) 11.5f else 12f
+            }
+            val dayDateBaseDp = if (visibleDayCount >= 7) 9.5f else 10.5f
+
             val tvDayName = dayView.getChildAt(0) as android.widget.TextView
-            TextViewCompat.setAutoSizeTextTypeWithDefaults(tvDayName, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
             tvDayName.maxLines = 1
             tvDayName.includeFontPadding = false
             tvDayName.ellipsize = TextUtils.TruncateAt.END
-            val targetNameMaxDp = kotlin.math.round(dayNameTextSize * dayHeaderScale).toInt().coerceAtLeast(9)
-            tvDayName.text = dayNameText
-            tvDayName.setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetNameMaxDp.toFloat())
-            tvDayName.typeface = dayNameTypeface
-            tvDayName.setTextColor(dayNameColor)
-            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                tvDayName, 8, targetNameMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
-            )
+            tvDayName.text = entry.dayNameText
+            tvDayName.setTextSize(TypedValue.COMPLEX_UNIT_DIP, dayNameBaseDp * dayHeaderScale)
+            tvDayName.typeface = entry.dayNameTypeface
+            tvDayName.setTextColor(entry.dayNameColor)
 
             val tvDayDate = dayView.getChildAt(1) as android.widget.TextView
-            TextViewCompat.setAutoSizeTextTypeWithDefaults(tvDayDate, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
             tvDayDate.maxLines = 1
             tvDayDate.includeFontPadding = false
             tvDayDate.ellipsize = TextUtils.TruncateAt.END
-            val targetDateMaxDp = kotlin.math.round(10.5f * dayHeaderScale).toInt().coerceAtLeast(9)
-            tvDayDate.text = dayDateText
-            tvDayDate.setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetDateMaxDp.toFloat())
-            tvDayDate.setTextColor(dayDateColor)
-            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                tvDayDate, 8, targetDateMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
-            )
+            (tvDayDate.layoutParams as? android.widget.LinearLayout.LayoutParams)?.let { lp ->
+                if (lp.topMargin != dateTopMarginPx) {
+                    lp.topMargin = dateTopMarginPx
+                    tvDayDate.layoutParams = lp
+                }
+            }
+            tvDayDate.text = entry.dayDateText
+            tvDayDate.setTextSize(TypedValue.COMPLEX_UNIT_DIP, dayDateBaseDp * dayHeaderScale)
+            tvDayDate.setTextColor(entry.dayDateColor)
 
             childIndex++
         }

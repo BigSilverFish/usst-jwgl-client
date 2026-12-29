@@ -18,7 +18,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
-import androidx.core.widget.TextViewCompat
 import androidx.fragment.app.Fragment
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.CourseItem
@@ -409,46 +408,47 @@ class SandboxPreviewFragment : Fragment() {
         val night = isNightMode
         val dayNameColor = if (night) Color.parseColor("#CBD5E1") else ContextCompat.getColor(ctx, R.color.text_primary)
         val dayDateColor = if (night) Color.parseColor("#64748B") else ContextCompat.getColor(ctx, R.color.text_secondary)
-        val targetNameMaxDp = kotlin.math.round(12f * headerScale).toInt().coerceAtLeast(9)
-        val targetDateMaxDp = kotlin.math.round(10.5f * headerScale).toInt().coerceAtLeast(9)
+        val nameDp = (if (maxDay >= 7) 11.5f else 12f) * headerScale
+        val dateDp = (if (maxDay >= 7) 9.5f else 10.5f) * headerScale
+        val minColHeightPx = dpToPx(36f)
+        val colVPadPx = dpToPx(3f)
+        val dateTopMarginPx = dpToPx(1f)
 
         headerContainer.removeAllViews()
         for (i in 0 until maxDay) {
             val dayView = LinearLayout(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                minimumHeight = minColHeightPx
+                setPadding(0, colVPadPx, 0, colVPadPx)
             }
             val tvDayName = TextView(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 text = dayLabels[i]
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetNameMaxDp.toFloat())
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, nameDp)
                 typeface = Typeface.DEFAULT
                 setTextColor(dayNameColor)
                 gravity = Gravity.CENTER
                 maxLines = 1
                 includeFontPadding = false
                 ellipsize = TextUtils.TruncateAt.END
-                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                    this, 8, targetNameMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
-                )
             }
             dayView.addView(tvDayName)
 
             val dateStr = if (i + 1 < dateStrings.size) dateStrings[i + 1] else ""
             if (dateStr.isNotBlank()) {
                 val tvDayDate = TextView(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dateTopMarginPx
+                    }
                     text = "$dateStr 日"
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, targetDateMaxDp.toFloat())
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, dateDp)
                     setTextColor(dayDateColor)
                     gravity = Gravity.CENTER
                     maxLines = 1
                     includeFontPadding = false
                     ellipsize = TextUtils.TruncateAt.END
-                    TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                        this, 8, targetDateMaxDp, 1, TypedValue.COMPLEX_UNIT_DIP
-                    )
                 }
                 dayView.addView(tvDayDate)
             }
