@@ -15,6 +15,7 @@ import cn.edu.usst.jwgl.data.model.CategorizedPlanCourses
 import cn.edu.usst.jwgl.data.model.CreditCategory
 import cn.edu.usst.jwgl.data.model.ModuleGapProgress
 import cn.edu.usst.jwgl.data.model.PlanCourseViewItem
+import cn.edu.usst.jwgl.util.setStartVectorIcon
 import com.google.android.material.button.MaterialButton
 
 sealed class PlanBrowseRow {
@@ -310,11 +311,23 @@ class SandboxPlanBrowseAdapter(
                 tvSectionCount.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             }
 
-            tvSoftHint.text = when {
-                item.isPresetInTimetable -> "已预置在底图（可换班）"
-                item.isAlreadyInSandbox -> "✓ 已在沙盘"
-                item.softWarning.isNotBlank() -> "⚠️ ${item.softWarning}"
-                else -> ""
+            when {
+                item.isPresetInTimetable -> {
+                    tvSoftHint.text = "已预置在底图（可换班）"
+                    tvSoftHint.setStartVectorIcon(null)
+                }
+                item.isAlreadyInSandbox -> {
+                    tvSoftHint.text = "已在沙盘"
+                    tvSoftHint.setStartVectorIcon(R.drawable.ic_check_circle, 12f, 3f)
+                }
+                item.softWarning.isNotBlank() -> {
+                    tvSoftHint.text = item.softWarning
+                    tvSoftHint.setStartVectorIcon(R.drawable.ic_warning, 12f, 3f)
+                }
+                else -> {
+                    tvSoftHint.text = ""
+                    tvSoftHint.setStartVectorIcon(null)
+                }
             }
 
             btnPick.text = when {

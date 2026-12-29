@@ -22,6 +22,7 @@ import cn.edu.usst.jwgl.databinding.DialogTronclassCreateTopicBinding
 import cn.edu.usst.jwgl.databinding.DialogTronclassTopicDetailBinding
 import cn.edu.usst.jwgl.databinding.ItemTronclassDiscussionReplyBinding
 import cn.edu.usst.jwgl.ui.JwglWebActivity
+import cn.edu.usst.jwgl.util.buildIconText
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -85,7 +86,15 @@ internal class CourseDiscussionDialogHelper(
             }
 
         if (act != null && !isCompleted) {
-            builder.setNeutralButton("⚡ 标记已读并完成") { _, _ ->
+            builder.setNeutralButton(
+                buildIconText(
+                    ctx,
+                    R.drawable.ic_bolt,
+                    "标记已读并完成",
+                    iconSizeDp = 15f,
+                    tintColor = ContextCompat.getColor(ctx, R.color.primary)
+                )
+            ) { _, _ ->
                 fragment.viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     client.logActivityRead(act.id)
                     withContext(Dispatchers.Main) {

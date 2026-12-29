@@ -25,6 +25,8 @@ import cn.edu.usst.jwgl.data.model.StudentProfile
 import cn.edu.usst.jwgl.data.model.WarningLevel
 import cn.edu.usst.jwgl.data.sandbox.AcademicPlanClassificationIndex
 import cn.edu.usst.jwgl.data.sandbox.SandboxRuleEngine
+import cn.edu.usst.jwgl.util.buildIconLines
+import cn.edu.usst.jwgl.util.setStartVectorIcon
 import com.google.android.material.button.MaterialButton
 
 class SandboxSchoolCourseAdapter(
@@ -215,32 +217,39 @@ class SandboxSchoolCourseAdapter(
         val campusLabel = audit.inferredCampus.ifBlank { "校区待定" }
         when {
             audit.isCrossCampus -> {
-                holder.tvCampusTag.text = "⚠️ $campusLabel · 跨校区"
-                holder.tvCampusTag.setTextColor(ContextCompat.getColor(context, R.color.grade_orange_text))
+                val fg = ContextCompat.getColor(context, R.color.grade_orange_text)
+                holder.tvCampusTag.text = "$campusLabel · 跨校区"
+                holder.tvCampusTag.setTextColor(fg)
+                holder.tvCampusTag.setStartVectorIcon(R.drawable.ic_warning, 13f, 4f, fg)
             }
             audit.relation == CandidatePlanRelation.EXACT_ACTIVE -> {
-                holder.tvCampusTag.text = "✓ 已在当前方案 · $campusLabel"
-                holder.tvCampusTag.setTextColor(ContextCompat.getColor(context, R.color.grade_green_text))
+                val fg = ContextCompat.getColor(context, R.color.grade_green_text)
+                holder.tvCampusTag.text = "已在当前方案 · $campusLabel"
+                holder.tvCampusTag.setTextColor(fg)
+                holder.tvCampusTag.setStartVectorIcon(R.drawable.ic_check_circle, 13f, 4f, fg)
             }
             audit.relation == CandidatePlanRelation.PRESET_EXACT_KEEP -> {
-                holder.tvCampusTag.text = "● 官方预置原班 · $campusLabel"
-                holder.tvCampusTag.setTextColor(ContextCompat.getColor(context, R.color.grade_blue_text))
+                val fg = ContextCompat.getColor(context, R.color.grade_blue_text)
+                holder.tvCampusTag.text = "官方预置原班 · $campusLabel"
+                holder.tvCampusTag.setTextColor(fg)
+                holder.tvCampusTag.setStartVectorIcon(R.drawable.ic_school, 13f, 4f, fg)
             }
             else -> {
-                holder.tvCampusTag.text = "📍 $campusLabel"
-                holder.tvCampusTag.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                val fg = ContextCompat.getColor(context, R.color.text_secondary)
+                holder.tvCampusTag.text = campusLabel
+                holder.tvCampusTag.setTextColor(fg)
+                holder.tvCampusTag.setStartVectorIcon(R.drawable.ic_location, 13f, 4f, fg)
             }
         }
 
-        val bannerMessages = mutableListOf<String>()
-        audit.conflicts.forEach { bannerMessages.add("⚠️ ${it.formatSummary()}") }
+        val bannerItems = mutableListOf<Pair<Int?, CharSequence>>()
+        audit.conflicts.forEach { bannerItems.add(R.drawable.ic_warning to it.formatSummary()) }
         audit.warnings.forEach { w ->
-            val icon = if (w.level == WarningLevel.WARN) "⚠️ " else "💡 "
-            bannerMessages.add("$icon${w.message}")
+            val iconRes = if (w.level == WarningLevel.WARN) R.drawable.ic_warning else R.drawable.ic_ai_lightbulb
+            bannerItems.add(iconRes to w.message)
         }
-        if (bannerMessages.isNotEmpty()) {
+        if (bannerItems.isNotEmpty()) {
             holder.tvAuditBanner.visibility = View.VISIBLE
-            holder.tvAuditBanner.text = bannerMessages.joinToString("\n")
             val isBlocking = audit.hasBlockingConflict
             val hasWarn = audit.conflicts.isNotEmpty() || audit.warnings.any { it.level == WarningLevel.WARN }
             val (bgRes, fgRes) = when {
@@ -248,23 +257,29 @@ class SandboxSchoolCourseAdapter(
                 hasWarn -> R.color.grade_orange_bg to R.color.grade_orange_text
                 else -> R.color.surface_container to R.color.text_secondary
             }
+            val fgColor = ContextCompat.getColor(context, fgRes)
             holder.tvAuditBanner.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, bgRes))
-            holder.tvAuditBanner.setTextColor(ContextCompat.getColor(context, fgRes))
+            holder.tvAuditBanner.setTextColor(fgColor)
+            holder.tvAuditBanner.text = buildIconLines(context, bannerItems, iconSizeDp = 13f, defaultTint = fgColor)
         } else {
             holder.tvAuditBanner.visibility = View.GONE
         }
 
         when (audit.relation) {
             CandidatePlanRelation.EXACT_ACTIVE -> {
+                val fgColor = ContextCompat.getColor(context, R.color.grade_green_text)
                 holder.btnAddToSandbox.isEnabled = true
-                holder.btnAddToSandbox.text = "✓ 已在方案"
+                holder.btnAddToSandbox.text = "已在方案"
+                holder.btnAddToSandbox.setIconResource(R.drawable.ic_check_circle)
+                holder.btnAddToSandbox.iconTint = ColorStateList.valueOf(fgColor)
                 holder.btnAddToSandbox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.grade_green_bg))
-                holder.btnAddToSandbox.setTextColor(ContextCompat.getColor(context, R.color.grade_green_text))
+                holder.btnAddToSandbox.setTextColor(fgColor)
                 holder.btnAddToSandbox.setOnClickListener { onAddClicked(item, audit) }
             }
             CandidatePlanRelation.PRESET_EXACT_KEEP -> {
                 holder.btnAddToSandbox.isEnabled = false
                 holder.btnAddToSandbox.text = "当前预置"
+                holder.btnAddToSandbox.icon = null
                 holder.btnAddToSandbox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.grade_blue_bg))
                 holder.btnAddToSandbox.setTextColor(ContextCompat.getColor(context, R.color.grade_blue_text))
                 holder.btnAddToSandbox.setOnClickListener(null)
@@ -272,20 +287,25 @@ class SandboxSchoolCourseAdapter(
             CandidatePlanRelation.PRESET_REPLACED_OUT -> {
                 holder.btnAddToSandbox.isEnabled = true
                 holder.btnAddToSandbox.text = "恢复原班"
+                holder.btnAddToSandbox.icon = null
                 holder.btnAddToSandbox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.grade_orange_bg))
                 holder.btnAddToSandbox.setTextColor(ContextCompat.getColor(context, R.color.grade_orange_text))
                 holder.btnAddToSandbox.setOnClickListener { onAddClicked(item, audit) }
             }
             CandidatePlanRelation.PRESET_OTHER_SECTION -> {
+                val fgColor = ContextCompat.getColor(context, R.color.grade_orange_text)
                 holder.btnAddToSandbox.isEnabled = true
-                holder.btnAddToSandbox.text = "🔄 换选此班"
+                holder.btnAddToSandbox.text = "换选此班"
+                holder.btnAddToSandbox.setIconResource(R.drawable.ic_ai_swap)
+                holder.btnAddToSandbox.iconTint = ColorStateList.valueOf(fgColor)
                 holder.btnAddToSandbox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.grade_orange_bg))
-                holder.btnAddToSandbox.setTextColor(ContextCompat.getColor(context, R.color.grade_orange_text))
+                holder.btnAddToSandbox.setTextColor(fgColor)
                 holder.btnAddToSandbox.setOnClickListener { onAddClicked(item, audit) }
             }
             else -> {
                 holder.btnAddToSandbox.isEnabled = true
                 holder.btnAddToSandbox.text = if (audit.isFuzzyPeCandidate) "+ 意向占位" else "+ 加入"
+                holder.btnAddToSandbox.icon = null
                 holder.btnAddToSandbox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.primary_container))
                 holder.btnAddToSandbox.setTextColor(ContextCompat.getColor(context, R.color.on_primary_container))
                 holder.btnAddToSandbox.setOnClickListener { onAddClicked(item, audit) }

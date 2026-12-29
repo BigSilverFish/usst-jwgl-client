@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -23,6 +24,7 @@ import cn.edu.usst.jwgl.util.RollcallAlertMode
 import cn.edu.usst.jwgl.util.RollcallNotificationHelper
 import cn.edu.usst.jwgl.util.RollcallOverlayAlert
 import cn.edu.usst.jwgl.util.TabletLayoutHelper
+import cn.edu.usst.jwgl.util.buildIconText
 
 class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
 
@@ -278,7 +280,7 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
             }.getOrNull()
             Toast.makeText(
                 ctx,
-                "⏳ 倒计时 5 秒！请立即按下电源键关闭屏幕，测试锁屏直接唤醒弹窗",
+                "倒计时 5 秒！请立即按下电源键关闭屏幕，测试锁屏直接唤醒弹窗",
                 Toast.LENGTH_LONG
             ).show()
 
@@ -316,7 +318,7 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
             }.getOrNull()
             Toast.makeText(
                 ctx,
-                "⏳ 倒计时 5 秒！请切回桌面或锁屏，测试后台悬浮横幅提醒",
+                "倒计时 5 秒！请切回桌面或锁屏，测试后台悬浮横幅提醒",
                 Toast.LENGTH_LONG
             ).show()
 
@@ -332,19 +334,28 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun setStatusText(
+        tv: TextView,
+        @DrawableRes iconRes: Int,
+        colorHex: String,
+        message: String
+    ) {
+        val color = Color.parseColor(colorHex)
+        tv.setTextColor(color)
+        tv.text = buildIconText(tv.context, iconRes, message, iconSizeDp = 14f, tintColor = color)
+    }
+
     private fun runDiagnostic() {
         val context = context ?: return
 
         // 1. 系统通知总开关
         val notifEnabled = NotificationDiagnosticHelper.areNotificationsEnabled(context)
         if (notifEnabled) {
-            tvStatusNotifTotal.text = "✅ 已开启通知权限"
-            tvStatusNotifTotal.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(tvStatusNotifTotal, R.drawable.ic_check_circle, "#2E7D32", "已开启通知权限")
             btnSetNotifTotal.text = "已正常"
             btnSetNotifTotal.isEnabled = false
         } else {
-            tvStatusNotifTotal.text = "❌ 系统通知总开关已关闭，所有提醒将无法送达！"
-            tvStatusNotifTotal.setTextColor(Color.parseColor("#C62828"))
+            setStatusText(tvStatusNotifTotal, R.drawable.ic_error_circle, "#C62828", "系统通知总开关已关闭，所有提醒将无法送达！")
             btnSetNotifTotal.text = "去开启"
             btnSetNotifTotal.isEnabled = true
         }
@@ -356,33 +367,35 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
         )
         val isRollcallTarget = targetChannelId == NotificationDiagnosticHelper.CHANNEL_ROLLCALL_ALERT
         if (headsUpAllowed) {
-            tvStatusHeadsUp.text = if (isRollcallTarget) {
-                "✅ 签到通知渠道已开启横幅与高重要性"
-            } else {
-                "✅ 允许横幅悬浮与状态栏胶囊"
-            }
-            tvStatusHeadsUp.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(
+                tvStatusHeadsUp,
+                R.drawable.ic_check_circle,
+                "#2E7D32",
+                if (isRollcallTarget) "签到通知渠道已开启横幅与高重要性" else "允许横幅悬浮与状态栏胶囊"
+            )
             btnSetHeadsUp.text = "查看渠道"
         } else {
-            tvStatusHeadsUp.text = if (isRollcallTarget) {
-                "⚠️ 签到通知渠道未达高重要性或被渠道组屏蔽，请点击开启「悬浮通知」"
-            } else {
-                "⚠️ 当前渠道可能被静默或被渠道组屏蔽，建议点击开启「悬浮通知」"
-            }
-            tvStatusHeadsUp.setTextColor(Color.parseColor("#E65100"))
+            setStatusText(
+                tvStatusHeadsUp,
+                R.drawable.ic_warning,
+                "#E65100",
+                if (isRollcallTarget) {
+                    "签到通知渠道未达高重要性或被渠道组屏蔽，请点击开启「悬浮通知」"
+                } else {
+                    "当前渠道可能被静默或被渠道组屏蔽，建议点击开启「悬浮通知」"
+                }
+            )
             btnSetHeadsUp.text = "去设置"
         }
 
         // 3. 电池优化白名单
         val ignoringBattery = NotificationDiagnosticHelper.isIgnoringBatteryOptimizations(context)
         if (ignoringBattery) {
-            tvStatusBattery.text = "✅ 已加入电池无限制白名单 (灭屏不休眠)"
-            tvStatusBattery.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(tvStatusBattery, R.drawable.ic_check_circle, "#2E7D32", "已加入电池无限制白名单 (灭屏不休眠)")
             btnSetBattery.text = "已加白"
             btnSetBattery.isEnabled = false
         } else {
-            tvStatusBattery.text = "⚠️ 处于智能省电限制下，手机息屏可能导致提醒延迟"
-            tvStatusBattery.setTextColor(Color.parseColor("#E65100"))
+            setStatusText(tvStatusBattery, R.drawable.ic_warning, "#E65100", "处于智能省电限制下，手机息屏可能导致提醒延迟")
             btnSetBattery.text = "加白名单"
             btnSetBattery.isEnabled = true
         }
@@ -390,13 +403,11 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
         // 4. 精确闹钟权限
         val exactAlarm = NotificationDiagnosticHelper.canScheduleExactAlarms(context)
         if (exactAlarm) {
-            tvStatusExactAlarm.text = "✅ 精确闹钟权限已就绪 (准时唤醒)"
-            tvStatusExactAlarm.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(tvStatusExactAlarm, R.drawable.ic_check_circle, "#2E7D32", "精确闹钟权限已就绪 (准时唤醒)")
             btnSetExactAlarm.text = "已就绪"
             btnSetExactAlarm.isEnabled = false
         } else {
-            tvStatusExactAlarm.text = "⚠️ 缺少精确闹钟权限，上课/考试提醒可能产生误差"
-            tvStatusExactAlarm.setTextColor(Color.parseColor("#E65100"))
+            setStatusText(tvStatusExactAlarm, R.drawable.ic_warning, "#E65100", "缺少精确闹钟权限，上课/考试提醒可能产生误差")
             btnSetExactAlarm.text = "去授权"
             btnSetExactAlarm.isEnabled = true
         }
@@ -404,13 +415,11 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
         // 5. 显示在其他应用上层 (桌面悬浮权限)
         val overlayGranted = NotificationDiagnosticHelper.isOverlayPermissionGranted(context)
         if (overlayGranted) {
-            tvStatusOverlay.text = "✅ 允许显示在其他应用上层 (支持桌面居中弹出签到卡片)"
-            tvStatusOverlay.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(tvStatusOverlay, R.drawable.ic_check_circle, "#2E7D32", "允许显示在其他应用上层 (支持桌面居中弹出签到卡片)")
             btnSetOverlay.text = "已开启"
             btnSetOverlay.isEnabled = false
         } else {
-            tvStatusOverlay.text = "⚠️ 未授权悬浮窗，亮屏使用时将通过顶部横幅提醒"
-            tvStatusOverlay.setTextColor(Color.parseColor("#E65100"))
+            setStatusText(tvStatusOverlay, R.drawable.ic_warning, "#E65100", "未授权悬浮窗，亮屏使用时将通过顶部横幅提醒")
             btnSetOverlay.text = "去授权"
             btnSetOverlay.isEnabled = true
         }
@@ -418,13 +427,11 @@ class NotificationDiagnosticBottomSheet : BottomSheetDialogFragment() {
         // 6. 锁屏全屏弹窗权限 (Android 14+)
         val fullScreenGranted = NotificationDiagnosticHelper.canUseFullScreenIntent(context)
         if (fullScreenGranted) {
-            tvStatusFullScreenIntent.text = "✅ 允许锁屏全屏弹窗 (息屏可直接点亮弹出)"
-            tvStatusFullScreenIntent.setTextColor(Color.parseColor("#2E7D32"))
+            setStatusText(tvStatusFullScreenIntent, R.drawable.ic_check_circle, "#2E7D32", "允许锁屏全屏弹窗 (息屏可直接点亮弹出)")
             btnSetFullScreenIntent.text = "已开启"
             btnSetFullScreenIntent.isEnabled = false
         } else {
-            tvStatusFullScreenIntent.text = "❌ 未授权「全屏通知」，Android 14+ 锁屏弹窗将被系统静默拦截！"
-            tvStatusFullScreenIntent.setTextColor(Color.parseColor("#C62828"))
+            setStatusText(tvStatusFullScreenIntent, R.drawable.ic_error_circle, "#C62828", "未授权「全屏通知」，Android 14+ 锁屏弹窗将被系统静默拦截！")
             btnSetFullScreenIntent.text = "去授权"
             btnSetFullScreenIntent.isEnabled = true
         }

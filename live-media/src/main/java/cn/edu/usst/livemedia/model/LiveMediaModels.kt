@@ -2,6 +2,7 @@ package cn.edu.usst.livemedia.model
 
 import android.net.Uri
 import android.os.SystemClock
+import cn.edu.usst.livemedia.subtitle.TranscriptSanitizer
 import java.util.Locale
 
 enum class MediaKind {
@@ -317,6 +318,72 @@ fun cameraDescriptionForStream(stream: MediaStream): String {
     } else {
         "来源: ${stream.source} · ${stream.fullUrl.substringBefore('?')}"
     }
+}
+
+private val WEEK_TAG_RE = Regex("""第\s*(\d+(?:\s*[-~～至到]\s*\d+)?|[一二三四五六七八九十百]+)\s*周""")
+private val SECTION_TAG_RE = Regex("""第\s*(\d+(?:\s*[-~～至到]\s*\d+)?|[一二三四五六七八九十百]+)\s*节""")
+private val BARE_SECTION_RANGE_RE = Regex("""(?<!\d)(\d+\s*[-~～至到]\s*\d+)\s*节""")
+
+private fun normalizeRangeToken(raw: String): String =
+    raw.replace(Regex("""[\s~～至到]+"""), "-").trim()
+
+fun extractWeekSectionParts(vararg sources: String?): Pair<String, String> {
+    var week = ""
+    var section = ""
+    for (src in sources) {
+        val text = src?.trim().orEmpty()
+        if (text.isEmpty()) continue
+        if (week.isEmpty()) {
+            WEEK_TAG_RE.find(text)?.let { m ->
+                week = "第${normalizeRangeToken(m.groupValues[1])}周"
+            }
+        }
+        if (section.isEmpty()) {
+            val secMatch = SECTION_TAG_RE.find(text) ?: BARE_SECTION_RANGE_RE.find(text)
+            if (secMatch != null) {
+                section = "第${normalizeRangeToken(secMatch.groupValues[1])}节"
+            }
+        }
+        if (week.isNotEmpty() && section.isNotEmpty()) break
+    }
+    return week to section
+}
+
+fun extractWeekSectionTag(vararg sources: String?): String {
+    val (week, section) = extractWeekSectionParts(*sources)
+    return listOf(week, section).filter { it.isNotEmpty() }.joinToString("_")
+}
+
+fun buildLiveExportBaseName(
+    courseTitle: String?,
+    fallbackTitle: String,
+    vararg episodeHints: String?
+): String {
+    val cleanTitle = TranscriptSanitizer.cleanExportTitle(courseTitle).ifBlank { fallbackTitle }
+    val (week, section) = extractWeekSectionParts(*episodeHints)
+    val parts = mutableListOf(cleanTitle)
+    if (week.isNotEmpty() && !cleanTitle.contains(week)) {
+        parts.add(week)
+    }
+    if (section.isNotEmpty() && !cleanTitle.contains(section)) {
+        parts.add(section)
+    }
+    return sanitizeFilename(parts.joinToString("_"), maxLen = 68)
+}
+
+fun buildLiveExportFilename(
+    courseTitle: String?,
+    fallbackTitle: String,
+    suffix: String,
+    extension: String,
+    vararg episodeHints: String?
+): String {
+    val base = buildLiveExportBaseName(courseTitle, fallbackTitle, *episodeHints)
+    val cleanSuffix = suffix.trim().trimStart('_')
+    val cleanExt = extension.trim().trimStart('.').lowercase(Locale.ROOT)
+    val stem = if (cleanSuffix.isNotEmpty()) "${base}_${cleanSuffix}" else base
+    val safeStem = sanitizeFilename(stem, maxLen = 88)
+    return if (cleanExt.isNotEmpty()) "$safeStem.$cleanExt" else safeStem
 }
 
 fun sanitizeFilename(raw: String, maxLen: Int = 80): String {

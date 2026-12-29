@@ -52,17 +52,16 @@
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="4dp">
 
-                <TextView
+                <ImageView
                     android:id="@+id/btnPlayerBack"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
                     android:clickable="true"
+                    android:contentDescription="返回"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:text="←"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="18dp"
-                    android:textStyle="bold" />
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/live_media_ic_arrow_back" />
 
                 <TextView
                     android:id="@+id/tvPlayerTitle"
@@ -94,17 +93,16 @@
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/btnPlayerMore"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
                     android:clickable="true"
+                    android:contentDescription="更多选项"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:text="⋮"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="20dp"
-                    android:textStyle="bold" />
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/live_media_ic_more_vert" />
             </LinearLayout>
 
             <!-- Center Controls: -10s / Play-Pause / +10s (Direct single tap) -->
@@ -130,18 +128,17 @@
                     android:textSize="12dp"
                     android:textStyle="bold" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/btnPlayerPlayPause"
                     android:layout_width="56dp"
                     android:layout_height="56dp"
                     android:background="@drawable/live_media_bg_float_window"
                     android:clickable="true"
+                    android:contentDescription="暂停"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:text="⏸"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="22dp"
-                    android:textStyle="bold" />
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/live_media_ic_pause" />
 
                 <TextView
                     android:id="@+id/btnPlayerForward10"

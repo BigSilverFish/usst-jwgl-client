@@ -8,6 +8,7 @@ import kotlin.math.max
 
 data class TranscriptMeta(
     val title: String = "",
+    val episode: String = "",
     val teacher: String = "",
     val classroom: String = "",
     val exportedAt: String = ""
@@ -77,6 +78,7 @@ object SubtitleExporter {
         val lines = mutableListOf<String>()
         val safeTitle = TranscriptSanitizer.cleanExportTitle(meta.title)
         if (safeTitle.isNotBlank()) lines.add("课程: $safeTitle")
+        if (meta.episode.isNotBlank()) lines.add("课节: ${meta.episode.trim()}")
         if (meta.teacher.isNotBlank()) lines.add("教师: ${meta.teacher}")
         if (meta.exportedAt.isNotBlank()) lines.add("导出时间: ${meta.exportedAt}")
         if (lines.isNotEmpty()) lines.add("")
@@ -91,6 +93,7 @@ object SubtitleExporter {
         val safeTitle = TranscriptSanitizer.cleanExportTitle(meta.title).ifBlank { "课程逐字稿笔记" }
         val lines = mutableListOf("# $safeTitle")
         val metaParts = mutableListOf<String>()
+        if (meta.episode.isNotBlank()) metaParts.add("**课节**: ${meta.episode.trim()}")
         if (meta.teacher.isNotBlank()) metaParts.add("**授课教师**: ${meta.teacher}")
         if (meta.classroom.isNotBlank()) metaParts.add("**教室**: ${meta.classroom}")
         if (meta.exportedAt.isNotBlank()) metaParts.add("**导出时间**: ${meta.exportedAt}")

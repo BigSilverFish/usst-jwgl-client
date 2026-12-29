@@ -188,12 +188,12 @@ class CourseSyllabusBottomSheet : BottomSheetDialogFragment() {
                 } else {
                     badgeOfficialTag.text = "PDF 原件"
                 }
-                btnDownload.text = "📥 下载官方大纲原件 (${if (isDocx) "DOCX" else "PDF"})"
+                btnDownload.text = "下载官方大纲原件 (${if (isDocx) "DOCX" else "PDF"})"
             } else {
                 hasAttachment = false
                 cardAttachment.visibility = View.GONE
                 cardNoAttachment.visibility = View.VISIBLE
-                btnDownload.text = "📥 导出课程基本规范到手机"
+                btnDownload.text = "导出课程基本规范到手机"
             }
         }
 
@@ -215,8 +215,10 @@ class CourseSyllabusBottomSheet : BottomSheetDialogFragment() {
             btnDownload?.isEnabled = false
             btnQuickOpen?.isEnabled = false
             val originalText = btnDownload?.text ?: ""
-            btnDownload?.text = "⏳ 正在下载官方原件..."
-            btnQuickOpen?.text = "⏳ 正在下载中..."
+            btnDownload?.setIconResource(R.drawable.ic_hourglass_empty)
+            btnQuickOpen?.setIconResource(R.drawable.ic_hourglass_empty)
+            btnDownload?.text = "正在下载官方原件..."
+            btnQuickOpen?.text = "正在下载中..."
 
             try {
                 val downloadDir = File(
@@ -263,6 +265,8 @@ class CourseSyllabusBottomSheet : BottomSheetDialogFragment() {
             } finally {
                 btnDownload?.isEnabled = true
                 btnQuickOpen?.isEnabled = true
+                btnDownload?.setIconResource(R.drawable.ic_download)
+                btnQuickOpen?.setIconResource(R.drawable.ic_download)
                 btnDownload?.text = originalText
                 btnQuickOpen?.text = "立即下载并在手机中打开"
             }

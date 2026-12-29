@@ -17,7 +17,8 @@ data class LivePlayerLaunchPayload(
     val streams: List<MediaStream>,
     val initialPositionMs: Long = 0L,
     val initialCues: List<TranscriptCue> = emptyList(),
-    val preferredStreamKey: String? = null
+    val preferredStreamKey: String? = null,
+    val episodeLabel: String = ""
 )
 
 data class SubtitleOverlayState(
@@ -49,6 +50,9 @@ object LivePlaybackSessionHub {
     private val _courseTitle = MutableStateFlow("")
     val courseTitle: StateFlow<String> = _courseTitle.asStateFlow()
 
+    private val _episodeLabel = MutableStateFlow("")
+    val episodeLabel: StateFlow<String> = _episodeLabel.asStateFlow()
+
     private val _nativePlayerActive = MutableStateFlow(false)
     val nativePlayerActive: StateFlow<Boolean> = _nativePlayerActive.asStateFlow()
 
@@ -71,16 +75,20 @@ object LivePlaybackSessionHub {
         _launchPayload.value = payload
         _liveStreams.value = payload.streams
         if (payload.courseTitle.isNotBlank()) _courseTitle.value = payload.courseTitle
+        _episodeLabel.value = payload.episodeLabel
     }
 
     fun updateSessionStreamsAndEpisodes(
         streams: List<MediaStream>,
         episodes: List<CourseEpisode>,
-        courseTitle: String
+        courseTitle: String,
+        episodeLabel: String = ""
     ) {
         _liveStreams.value = streams
         _episodes.value = episodes
         if (courseTitle.isNotBlank()) _courseTitle.value = courseTitle
+        val activeEpTitle = episodes.firstOrNull { it.isActive }?.title?.trim().orEmpty()
+        _episodeLabel.value = activeEpTitle.ifEmpty { episodeLabel.trim() }
     }
 
     fun bumpEpisodeSwitchGeneration() {

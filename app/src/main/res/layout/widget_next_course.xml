@@ -150,10 +150,21 @@
             android:paddingVertical="3dp"
             android:visibility="gone">
 
+            <ImageView
+                android:id="@+id/ivNextTodoIcon"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginEnd="4dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_homework"
+                android:tint="#B91C1C"
+                tools:ignore="UseAppTint" />
+
             <TextView
                 android:id="@+id/tvNextTodo"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="待办: 实验四 · 还有 5小时截止"
@@ -202,19 +213,39 @@
             android:textSize="11dp" />
 
         <!-- 空状态下的临近待办提示 -->
-        <TextView
-            android:id="@+id/tvNextEmptyTodo"
+        <LinearLayout
+            android:id="@+id/llNextEmptyTodoRow"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_widget_urgent_badge"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:paddingHorizontal="6dp"
             android:paddingVertical="2dp"
-            android:text="提示: 近期有 1 项待交作业截止"
-            android:textColor="#B91C1C"
-            android:textSize="10dp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ivNextEmptyTodoIcon"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginEnd="4dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_warning"
+                android:tint="#B91C1C"
+                tools:ignore="UseAppTint" />
+
+            <TextView
+                android:id="@+id/tvNextEmptyTodo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="提示: 近期有 1 项待交作业截止"
+                android:textColor="#B91C1C"
+                android:textSize="10dp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
     </LinearLayout>
 

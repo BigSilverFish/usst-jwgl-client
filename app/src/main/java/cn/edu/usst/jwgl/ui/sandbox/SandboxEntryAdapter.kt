@@ -7,6 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.annotation.ColorRes
+import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import cn.edu.usst.jwgl.R
@@ -17,6 +19,8 @@ import cn.edu.usst.jwgl.data.model.SandboxPlan
 import cn.edu.usst.jwgl.data.model.SelectedCourseItem
 import cn.edu.usst.jwgl.data.sandbox.SandboxRuleEngine
 import cn.edu.usst.jwgl.util.SelectionScheduleFormatter
+import cn.edu.usst.jwgl.util.buildIconLines
+import cn.edu.usst.jwgl.util.setStartVectorIcon
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 
@@ -211,15 +215,17 @@ class SandboxEntryAdapter(
                 card.setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.live_card_preswitch_bg))
                 card.strokeColor = ContextCompat.getColor(ctx, R.color.live_card_preswitch_stroke)
                 card.strokeWidth = strokePx
-                tvBadge.text = "⇄ 拟换出"
+                val fgColor = ContextCompat.getColor(ctx, R.color.grade_orange_text)
+                tvBadge.text = "拟换出"
                 tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.grade_orange_bg))
-                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.grade_orange_text))
+                tvBadge.setTextColor(fgColor)
+                tvBadge.setStartVectorIcon(R.drawable.ic_ai_swap, 12f, 3f, fgColor)
                 tvHint.visibility = View.VISIBLE
                 val targetName = row.linkedSwitchEntry?.let {
                     "${it.lsmc.ifBlank { "目标新班" }} · ${SelectionScheduleFormatter.formatScheduleForDisplay(it.scheduleTimeText, it.bjdm)}"
                 }.orEmpty()
                 tvHint.text = if (targetName.isNotBlank()) "已预约换班至【$targetName】，待提交生效" else "已有待提交换班任务指向此课程"
-                tvHint.setTextColor(ContextCompat.getColor(ctx, R.color.grade_orange_text))
+                tvHint.setTextColor(fgColor)
 
                 btnAction.visibility = View.VISIBLE
                 btnAction.text = "撤销换班"
@@ -230,9 +236,11 @@ class SandboxEntryAdapter(
                 card.setCardBackgroundColor(ContextCompat.getColor(ctx, R.color.live_card_selected_bg))
                 card.strokeColor = ContextCompat.getColor(ctx, R.color.live_card_selected_stroke)
                 card.strokeWidth = strokePx
-                tvBadge.text = "✓ 已选"
+                val fgColor = ContextCompat.getColor(ctx, R.color.grade_green_text)
+                tvBadge.text = "已选"
                 tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.grade_green_bg))
-                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.grade_green_text))
+                tvBadge.setTextColor(fgColor)
+                tvBadge.setStartVectorIcon(R.drawable.ic_check_circle, 12f, 3f, fgColor)
                 tvHint.visibility = View.GONE
 
                 btnAction.visibility = View.VISIBLE
@@ -288,10 +296,12 @@ class SandboxEntryAdapter(
             )
 
             if (entry.actionType == EntryActionType.SWITCH) {
-                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(entry)
-                tvBadge.text = label
-                tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, bgCol))
-                tvBadge.setTextColor(ContextCompat.getColor(ctx, fgCol))
+                val style = resolveTaskBadgeStyle(entry)
+                val fgColor = ContextCompat.getColor(ctx, style.fgRes)
+                tvBadge.text = style.text
+                tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, style.bgRes))
+                tvBadge.setTextColor(fgColor)
+                tvBadge.setStartVectorIcon(style.iconRes, 12f, 3f, fgColor)
                 if (entry.status in setOf(EntryStatus.FAILED, EntryStatus.MISMATCH, EntryStatus.CONFLICT, EntryStatus.ROLLED_BACK)) {
                     btnAction.visibility = View.VISIBLE
                     btnAction.text = "重置待提"
@@ -305,10 +315,12 @@ class SandboxEntryAdapter(
                     if (entry.status == EntryStatus.SUCCESS) onRemoveEntry(entry) else onRevertSwitch(entry)
                 }
             } else {
-                val (label, bgCol, fgCol) = resolveTaskBadgeStyle(entry)
-                tvBadge.text = label
-                tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, bgCol))
-                tvBadge.setTextColor(ContextCompat.getColor(ctx, fgCol))
+                val style = resolveTaskBadgeStyle(entry)
+                val fgColor = ContextCompat.getColor(ctx, style.fgRes)
+                tvBadge.text = style.text
+                tvBadge.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, style.bgRes))
+                tvBadge.setTextColor(fgColor)
+                tvBadge.setStartVectorIcon(style.iconRes, 12f, 3f, fgColor)
                 if (entry.status in setOf(EntryStatus.FAILED, EntryStatus.MISMATCH, EntryStatus.CONFLICT)) {
                     btnAction.visibility = View.VISIBLE
                     btnAction.text = "重置待提"
@@ -321,29 +333,30 @@ class SandboxEntryAdapter(
                 btnRemove.setOnClickListener { onRemoveEntry(entry) }
             }
 
-            val hintLines = mutableListOf<String>()
+            val hintLines = mutableListOf<Pair<Int?, CharSequence>>()
             if (!entry.submitResult.isNullOrBlank() && entry.status != EntryStatus.PENDING) {
-                hintLines.add("提交回执：${entry.submitResult}")
+                hintLines.add(null to "提交回执：${entry.submitResult}")
             }
             if (entry.actionType == EntryActionType.SWITCH && entry.replaceTargetBjdm.isNotBlank() && entry.status != EntryStatus.SUCCESS) {
-                hintLines.add("将退掉原班【${entry.replaceTargetBjdm}】并改选此班（高风险护栏）")
+                hintLines.add(null to "将退掉原班【${entry.replaceTargetBjdm}】并改选此班（高风险护栏）")
             }
             if (entry.isFuzzyIntent && entry.status != EntryStatus.SUCCESS) {
-                hintLines.add("体育意向占位：开放时将按【${entry.lsmc} + 时段】自动匹配本性别合法班")
+                hintLines.add(null to "体育意向占位：开放时将按【${entry.lsmc} + 时段】自动匹配本性别合法班")
             }
             if (entry.status != EntryStatus.SUCCESS) {
-                conflicts.forEach { hintLines.add("⚠️ ${it.formatSummary()}") }
+                conflicts.forEach { hintLines.add(R.drawable.ic_warning to it.formatSummary()) }
             }
 
             if (hintLines.isNotEmpty()) {
                 tvHint.visibility = View.VISIBLE
-                tvHint.text = hintLines.joinToString("\n")
                 val hintColor = when {
                     entry.status == EntryStatus.SUCCESS -> R.color.grade_green_text
                     entry.status == EntryStatus.FAILED || conflicts.any { !it.isConditionalRelease } -> R.color.grade_red_text
                     else -> R.color.grade_orange_text
                 }
-                tvHint.setTextColor(ContextCompat.getColor(ctx, hintColor))
+                val hintColorInt = ContextCompat.getColor(ctx, hintColor)
+                tvHint.setTextColor(hintColorInt)
+                tvHint.text = buildIconLines(ctx, hintLines, iconSizeDp = 13f, defaultTint = hintColorInt)
             } else {
                 tvHint.visibility = View.GONE
             }
@@ -356,24 +369,32 @@ class SandboxEntryAdapter(
             return if (parts.size >= 2) parts[1].ifBlank { parts[0] } else trimmed
         }
 
-        private fun resolveTaskBadgeStyle(entry: SandboxEntry): Triple<String, Int, Int> {
+        private fun resolveTaskBadgeStyle(entry: SandboxEntry): BadgeStyle {
             val actPrefix = when {
                 entry.actionType == EntryActionType.SWITCH -> "预换"
                 entry.isFuzzyIntent -> "意向"
                 else -> "预选"
             }
             return when (entry.status) {
-                EntryStatus.SUCCESS -> Triple("✓ 已成功 · $actPrefix", R.color.grade_green_bg, R.color.grade_green_text)
-                EntryStatus.ROLLED_BACK -> Triple("⚠️ 已回滚保底", R.color.grade_orange_bg, R.color.grade_orange_text)
-                EntryStatus.MISMATCH -> Triple("⚠️ 未匹配 · $actPrefix", R.color.grade_orange_bg, R.color.grade_orange_text)
-                EntryStatus.CONFLICT -> Triple("⏭️ 冲突跳过", R.color.surface_container, R.color.text_secondary)
-                EntryStatus.FAILED -> Triple("✕ 失败 · $actPrefix", R.color.grade_red_bg, R.color.grade_red_text)
-                else -> Triple(
+                EntryStatus.SUCCESS -> BadgeStyle("已成功 · $actPrefix", R.drawable.ic_check_circle, R.color.grade_green_bg, R.color.grade_green_text)
+                EntryStatus.ROLLED_BACK -> BadgeStyle("已回滚保底", R.drawable.ic_warning, R.color.grade_orange_bg, R.color.grade_orange_text)
+                EntryStatus.MISMATCH -> BadgeStyle("未匹配 · $actPrefix", R.drawable.ic_warning, R.color.grade_orange_bg, R.color.grade_orange_text)
+                EntryStatus.CONFLICT -> BadgeStyle("冲突跳过", R.drawable.ic_skip_next, R.color.surface_container, R.color.text_secondary)
+                EntryStatus.FAILED -> BadgeStyle("失败 · $actPrefix", R.drawable.ic_error_circle, R.color.grade_red_bg, R.color.grade_red_text)
+                else -> BadgeStyle(
                     actPrefix,
+                    if (entry.actionType == EntryActionType.SWITCH) R.drawable.ic_ai_swap else null,
                     if (entry.actionType == EntryActionType.SWITCH) R.color.grade_orange_bg else R.color.grade_blue_bg,
                     if (entry.actionType == EntryActionType.SWITCH) R.color.grade_orange_text else R.color.grade_blue_text
                 )
             }
         }
     }
+
+    private data class BadgeStyle(
+        val text: String,
+        @DrawableRes val iconRes: Int?,
+        @ColorRes val bgRes: Int,
+        @ColorRes val fgRes: Int
+    )
 }

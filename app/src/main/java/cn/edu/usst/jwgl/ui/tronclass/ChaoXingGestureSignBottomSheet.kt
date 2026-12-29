@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.databinding.DialogChaoxingGestureSignBinding
+import cn.edu.usst.jwgl.util.buildIconText
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.launch
 
@@ -211,8 +212,9 @@ class ChaoXingGestureSignBottomSheet : BottomSheetDialogFragment() {
                 onSignSuccessListener?.invoke(result.message)
             } else {
                 val errMsg = result?.message ?: res.exceptionOrNull()?.message ?: "手势密码错误或签到已截止"
-                binding.tvGesturePath.text = "❌ $errMsg"
-                binding.tvGesturePath.setTextColor(ContextCompat.getColor(requireContext(), R.color.grade_red_text))
+                val errColor = ContextCompat.getColor(requireContext(), R.color.grade_red_text)
+                binding.tvGesturePath.setTextColor(errColor)
+                binding.tvGesturePath.text = buildIconText(requireContext(), R.drawable.ic_error_circle, errMsg, iconSizeDp = 15f, tintColor = errColor)
                 view?.performHapticFeedback(HapticFeedbackConstants.REJECT)
             }
         }

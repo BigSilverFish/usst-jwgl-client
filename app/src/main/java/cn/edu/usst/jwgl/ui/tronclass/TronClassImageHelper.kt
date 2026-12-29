@@ -38,6 +38,7 @@ import androidx.core.content.FileProvider
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.local.TronClassDownloadManager
 import cn.edu.usst.jwgl.data.local.TronClassDownloadedItem
+import cn.edu.usst.jwgl.util.buildIconText
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -304,7 +305,12 @@ object TronClassImageHelper {
         courseName: String = "",
         onPreview: (() -> Unit)? = null
     ) {
-        val items = arrayOf("📥 保存图片到相册", "🔗 分享图片", "🔍 查看高清大图")
+        val iconTint = ContextCompat.getColor(context, R.color.text_primary)
+        val items = arrayOf<CharSequence>(
+            buildIconText(context, R.drawable.ic_download, "保存图片到相册", iconSizeDp = 18f, tintColor = iconTint, gapSpaces = "  "),
+            buildIconText(context, R.drawable.ic_share, "分享图片", iconSizeDp = 18f, tintColor = iconTint, gapSpaces = "  "),
+            buildIconText(context, R.drawable.ic_search, "查看高清大图", iconSizeDp = 18f, tintColor = iconTint, gapSpaces = "  ")
+        )
         MaterialAlertDialogBuilder(context)
             .setTitle(title?.ifBlank { "图片选项" } ?: "图片选项")
             .setItems(items) { _, which ->

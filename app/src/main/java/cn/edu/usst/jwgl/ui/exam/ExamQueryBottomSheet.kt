@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -21,6 +22,7 @@ import cn.edu.usst.jwgl.data.model.ExamItem
 import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.util.CourseReminderManager
 import cn.edu.usst.jwgl.util.SemesterHelper
+import cn.edu.usst.jwgl.util.setStartVectorIcon
 import kotlinx.coroutines.launch
 
 class ExamQueryBottomSheet : BottomSheetDialogFragment() {
@@ -194,8 +196,15 @@ class ExamQueryBottomSheet : BottomSheetDialogFragment() {
                 }
             }
 
+            val context = itemView.context
             val sessionStr = if (exam.session.isNotEmpty()) " (${exam.session})" else " (第${exam.getSessionIndex()}场)"
-            tvTime.text = "📅 ${exam.examTime}$sessionStr"
+            tvTime.text = "${exam.examTime}$sessionStr"
+            tvTime.setStartVectorIcon(
+                R.drawable.ic_calendar_export,
+                sizeDp = 14f,
+                paddingDp = 5f,
+                tintColor = ContextCompat.getColor(context, R.color.text_secondary)
+            )
 
             val countdown = exam.getCountdownString()
             tvCountdown.text = countdown
@@ -203,28 +212,34 @@ class ExamQueryBottomSheet : BottomSheetDialogFragment() {
                 tvCountdown.setTextColor(Color.parseColor("#98A2B3"))
                 tvReminderStatus.text = "已结束"
                 tvReminderStatus.setTextColor(Color.parseColor("#98A2B3"))
+                tvReminderStatus.setStartVectorIcon(null)
             } else {
                 tvCountdown.setTextColor(Color.parseColor("#8C1D27"))
-                val context = itemView.context
                 if (CourseReminderManager.isExamReminderEnabled(context)) {
                     val adv = CourseReminderManager.formatAdvanceMinutes(CourseReminderManager.getExamReminderAdvanceMinutes(context))
-                    tvReminderStatus.text = "🔔 考前 $adv 已设提醒"
-                    tvReminderStatus.setTextColor(Color.parseColor("#14532D"))
+                    val color = Color.parseColor("#14532D")
+                    tvReminderStatus.text = "考前 $adv 已设提醒"
+                    tvReminderStatus.setTextColor(color)
+                    tvReminderStatus.setStartVectorIcon(R.drawable.ic_notifications, sizeDp = 13f, paddingDp = 4f, tintColor = color)
                 } else {
-                    tvReminderStatus.text = "🔕 考前提醒未开启"
-                    tvReminderStatus.setTextColor(Color.parseColor("#667085"))
+                    val color = Color.parseColor("#667085")
+                    tvReminderStatus.text = "考前提醒未开启"
+                    tvReminderStatus.setTextColor(color)
+                    tvReminderStatus.setStartVectorIcon(R.drawable.ic_notifications_off, sizeDp = 13f, paddingDp = 4f, tintColor = color)
                 }
             }
 
             val locText = if (exam.building.isNotEmpty() || exam.location.isNotEmpty()) {
-                "📍 考场：${exam.building} ${exam.location}".trim()
+                "考场：${exam.building} ${exam.location}".trim()
             } else {
-                "📍 考场：待教务处排定"
+                "考场：待教务处排定"
             }
             tvLocation.text = locText
+            tvLocation.setStartVectorIcon(R.drawable.ic_location, sizeDp = 14f, paddingDp = 4f)
 
-            val seatText = if (exam.seatNumber.isNotEmpty()) "💺 座位号: ${exam.seatNumber}" else "💺 座位待定"
+            val seatText = if (exam.seatNumber.isNotEmpty()) "座位号: ${exam.seatNumber}" else "座位待定"
             tvSeat.text = seatText
+            tvSeat.setStartVectorIcon(R.drawable.ic_event_seat, sizeDp = 14f, paddingDp = 4f)
 
             val methodText = buildString {
                 if (exam.examMethod.isNotEmpty()) append(exam.examMethod)

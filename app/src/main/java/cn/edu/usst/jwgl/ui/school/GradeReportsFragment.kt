@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -280,11 +281,13 @@ class GradeReportsFragment : Fragment() {
                     setPadding(pad, pad, pad, pad)
                 }
 
-                val tvIcon = TextView(context).apply {
-                    text = "📕"
-                    textSize = 20f
+                val ivIcon = ImageView(context).apply {
+                    val iconSize = (28 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+                    setImageResource(R.drawable.ic_file_pdf)
+                    contentDescription = "PDF"
                 }
-                row.addView(tvIcon)
+                row.addView(ivIcon)
 
                 val textContainer = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL

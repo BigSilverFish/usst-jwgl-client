@@ -48,6 +48,7 @@
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_badge_rounded"
                     android:backgroundTint="@color/grade_green_bg"
+                    android:gravity="center_vertical"
                     android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
                     android:text="预选"

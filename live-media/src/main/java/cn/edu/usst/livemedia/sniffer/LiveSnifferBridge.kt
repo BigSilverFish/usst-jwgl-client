@@ -64,6 +64,7 @@ class LiveSnifferBridge(
                 "META_UPDATE" -> {
                     stateStore.updateMeta(
                         courseTitle = payload.optString("courseTitle").takeIf { it.isNotBlank() },
+                        episodeLabel = payload.optString("episodeLabel").takeIf { it.isNotBlank() },
                         teacher = payload.optString("teacher").takeIf { it.isNotBlank() },
                         classroom = payload.optString("classroom").takeIf { it.isNotBlank() }
                     )
@@ -97,6 +98,7 @@ class LiveSnifferBridge(
                         ?: payload.optString("documentTitle").takeIf { it.isNotBlank() }
                     stateStore.updateMeta(
                         courseTitle = courseTitle,
+                        episodeLabel = payload.optString("episodeLabel").takeIf { it.isNotBlank() },
                         pageMode = payload.optString("mode").takeIf { it.isNotBlank() },
                         pageUrl = payload.optString("url").takeIf { it.isNotBlank() }
                     )

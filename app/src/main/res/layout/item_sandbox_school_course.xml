@@ -94,7 +94,7 @@
             android:backgroundTint="@color/surface_container"
             android:paddingHorizontal="8dp"
             android:paddingVertical="4dp"
-            android:text="⚠️ 提示信息"
+            android:text="提示信息"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:visibility="gone" />
@@ -112,8 +112,9 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:gravity="center_vertical"
                 android:maxLines="1"
-                android:text="📍 校区待定"
+                android:text="校区待定"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
@@ -128,6 +129,9 @@
                 android:paddingHorizontal="12dp"
                 android:text="+ 加入"
                 android:textSize="11.5sp"
+                app:iconGravity="textStart"
+                app:iconPadding="4dp"
+                app:iconSize="14dp"
                 app:cornerRadius="16dp" />
         </LinearLayout>
 

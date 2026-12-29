@@ -1,6 +1,8 @@
 package cn.edu.usst.livemedia
 
 import cn.edu.usst.livemedia.model.TranscriptCue
+import cn.edu.usst.livemedia.model.buildLiveExportFilename
+import cn.edu.usst.livemedia.model.extractWeekSectionTag
 import cn.edu.usst.livemedia.model.normalizeMediaKeyJvmSafe
 import cn.edu.usst.livemedia.subtitle.SubtitleCacheStore
 import cn.edu.usst.livemedia.subtitle.SubtitleExporter
@@ -95,5 +97,67 @@ class SubtitleExporterAndCacheTest {
             TranscriptMeta(title = "资源管理")
         )
         assertTrue(md.startsWith("# 课程逐字稿笔记"))
+    }
+
+    @Test
+    fun extractWeekSectionAndBuildExportFilenames() {
+        assertEquals(
+            "第3周_第8节",
+            extractWeekSectionTag("第3周-周一 第8节 2026-09-21 14:45 一教213")
+        )
+        assertEquals(
+            "第12周_第8-9节",
+            extractWeekSectionTag("第12周 周三 第8~9节")
+        )
+        assertEquals(
+            "第8-9节",
+            extractWeekSectionTag("周三 8-9节 一教201")
+        )
+        assertEquals("第5周", extractWeekSectionTag("第5周 补课"))
+        assertEquals("第10节", extractWeekSectionTag("第10节"))
+        assertEquals("", extractWeekSectionTag("2026-09-21 14:45 一教213"))
+
+        val ep = "第3周-周一 第8节 2026-09-21 14:45 一教213"
+        assertEquals(
+            "数字图像处理A_第3周_第8节_字幕.srt",
+            buildLiveExportFilename("数字图像处理A", "课程逐字稿", "字幕", "srt", ep)
+        )
+        assertEquals(
+            "数字图像处理A_第3周_第8节_字幕.vtt",
+            buildLiveExportFilename("数字图像处理A", "课程逐字稿", "字幕", "vtt", ep)
+        )
+        assertEquals(
+            "数字图像处理A_第3周_第8节_字幕.txt",
+            buildLiveExportFilename("数字图像处理A", "课程逐字稿", "字幕", "txt", ep)
+        )
+        assertEquals(
+            "数字图像处理A_第3周_第8节_课堂笔记.md",
+            buildLiveExportFilename("数字图像处理A", "课程逐字稿", "课堂笔记", "md", ep)
+        )
+        assertEquals(
+            "数字图像处理A_第3周_第8节_课堂讲义.md",
+            buildLiveExportFilename("数字图像处理A", "课程笔记", "课堂讲义", "md", ep)
+        )
+        // Deduplicates week & section when title already contains them
+        assertEquals(
+            "数字图像处理A 第3周 第8节_课堂讲义.md",
+            buildLiveExportFilename("数字图像处理A 第3周 第8节", "课程笔记", "课堂讲义", "md", ep)
+        )
+        // Placeholder title falls back cleanly
+        assertEquals(
+            "课程逐字稿_第3周_第8节_字幕.srt",
+            buildLiveExportFilename("资源管理", "课程逐字稿", "字幕", "srt", ep)
+        )
+        // Long title truncates stem but preserves extension
+        val longTitle = "非常长的课程名称".repeat(15)
+        val longName = buildLiveExportFilename(longTitle, "课程笔记", "课堂讲义", "md", ep)
+        assertTrue(longName.endsWith(".md"))
+
+        // Export headers include episode metadata
+        val cues = listOf(TranscriptCue("1", 0L, 1000L, "同学们好"))
+        val txt = SubtitleExporter.exportToTxt(cues, TranscriptMeta(title = "数字图像处理A", episode = ep))
+        assertTrue(txt.contains("课节: $ep"))
+        val md = SubtitleExporter.exportToMarkdown(cues, TranscriptMeta(title = "数字图像处理A", episode = ep))
+        assertTrue(md.contains("**课节**: $ep"))
     }
 }

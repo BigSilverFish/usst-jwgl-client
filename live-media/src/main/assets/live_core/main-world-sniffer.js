@@ -257,6 +257,82 @@
     }
   }
 
+  function formatWeekToken(raw) {
+    if (raw === null || raw === undefined) return '';
+    var s = String(raw).trim();
+    if (!s) return '';
+    if (/第\s*\d+(?:\s*[-~～至到]\s*\d+)?\s*周/.test(s)) return s;
+    if (/^\d+(?:\s*[-~～至到]\s*\d+)?$/.test(s)) return '第' + s.replace(/[\s~～至到]+/g, '-') + '周';
+    return '';
+  }
+
+  function formatSectionToken(raw) {
+    if (raw === null || raw === undefined) return '';
+    var s = String(raw).trim();
+    if (!s) return '';
+    if (/第\s*\d+(?:\s*[-~～至到]\s*\d+)?\s*节/.test(s)) return s;
+    if (/^\d+(?:\s*[-~～至到]\s*\d+)?$/.test(s)) return '第' + s.replace(/[\s~～至到]+/g, '-') + '节';
+    if (/^\d+\s*[-~～至到]\s*\d+\s*节$/.test(s)) return '第' + s.replace(/[\s~～至到]+/g, '-');
+    return '';
+  }
+
+  function extractWeekSectionLabelFromNode(node) {
+    if (!node || typeof node !== 'object') return '';
+    var combinedFields = [
+      node.teclTitle,
+      node.episodeTitle,
+      node.courseTime,
+      node.classTimeStr,
+      node.sectionTime,
+      node.scheduleTitle,
+    ];
+    for (var i = 0; i < combinedFields.length; i++) {
+      var val = combinedFields[i];
+      if (typeof val === 'string' && /第\s*\d+.*(?:周|节)/.test(val)) {
+        return val.trim();
+      }
+    }
+    var weekRaw = node.weekNum ?? node.teclWeek ?? node.teachWeek ?? node.weekName ?? node.week;
+    var secRaw = node.section ?? node.teclSection ?? node.sectionName ?? node.lessonOrder ?? node.teclLessonOrder ?? node.classOrder ?? node.nodeOrder ?? node.jieci ?? node.jc ?? node.period;
+    var weekTok = formatWeekToken(weekRaw);
+    var secTok = formatSectionToken(secRaw);
+    if (weekTok && secTok) return weekTok + ' ' + secTok;
+    if (weekTok) return weekTok;
+    if (secTok) return secTok;
+    return '';
+  }
+
+  function readDomEpisodeLabel() {
+    try {
+      var activeCard = document.querySelector('.selection-card.active, .selection-card.selected, .selection-card.current, .selection-card.playing');
+      if (activeCard) {
+        var cardTxt = (activeCard.innerText || activeCard.textContent || '').replace(/\s+/g, ' ').trim();
+        if (cardTxt && /第\s*\d+.*(?:周|节)/.test(cardTxt)) return cardTxt;
+      }
+      var selectors = ['.title-box', '.vod-item-info', '.live-item-info', '.course-info', '.video-info'];
+      var bothRe = /第\s*\d+(?:\s*[-~～]\s*\d+)?\s*周[^\n]{0,28}第\s*\d+(?:\s*[-~～]\s*\d+)?\s*节/;
+      var weekRe = /第\s*\d+(?:\s*[-~～]\s*\d+)?\s*周/;
+      var secRe = /第\s*\d+(?:\s*[-~～]\s*\d+)?\s*节/;
+      for (var i = 0; i < selectors.length; i++) {
+        var els = document.querySelectorAll(selectors[i]);
+        for (var j = 0; j < els.length; j++) {
+          var el = els[j];
+          if (!el || (el.offsetParent === null && window.getComputedStyle(el).position !== 'fixed')) continue;
+          var txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt || txt.length > 200) continue;
+          var mBoth = txt.match(bothRe);
+          if (mBoth) return mBoth[0];
+          var mW = txt.match(weekRe);
+          var mS = txt.match(secRe);
+          if (mW && mS) return mW[0] + ' ' + mS[0];
+          if (mW) return mW[0];
+          if (mS) return mS[0];
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function readPageMeta() {
     var titleEl =
       document.querySelector('.vod-item-title') ||
@@ -307,6 +383,7 @@
       hash: hash,
       documentTitle: docTitle,
       courseTitle: domTitle || docTitle,
+      episodeLabel: readDomEpisodeLabel(),
       mode: mode,
       videoCount: videos.length,
       currentTime: primary ? Number(primary.currentTime || 0) : 0,
@@ -504,6 +581,8 @@
     if (Array.isArray(node.teclTeacNames) && node.teclTeacNames.length) metaPatch.teacher = node.teclTeacNames.join('、');
     else if (typeof node.teacherName === 'string' && node.teacherName.trim()) metaPatch.teacher = node.teacherName.trim();
     if (typeof node.clroName === 'string' && node.clroName.trim()) metaPatch.classroom = node.clroName.trim();
+    var epLabel = extractWeekSectionLabelFromNode(node);
+    if (epLabel) metaPatch.episodeLabel = epLabel;
     if (Object.keys(metaPatch).length > 0) {
       emit('META_UPDATE', metaPatch);
     }
@@ -821,13 +900,22 @@
         var rawText = (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim();
         if (!rawText) continue;
         var cls = typeof c.className === 'string' ? c.className : '';
-        var isActive = /active|selected|current|\bcur\b/i.test(cls) || c.getAttribute('aria-selected') === 'true';
+        var isActive = /active|selected|current|\bcur\b|playing/i.test(cls) ||
+          c.getAttribute('aria-selected') === 'true' ||
+          Boolean(c.querySelector && c.querySelector('.active, .selected, .current, .playing, [aria-selected="true"]'));
         list.push({ index: i, title: rawText, isActive: isActive });
+      }
+      if (list.length === 1 && !list[0].isActive) {
+        list[0].isActive = true;
       }
       var serialized = JSON.stringify(list);
       if (serialized !== state.lastEpisodesJson) {
         state.lastEpisodesJson = serialized;
         emit('EPISODES_UPDATED', { episodes: list });
+        var activeEp = list.find(function (ep) { return ep.isActive; });
+        if (activeEp && activeEp.title) {
+          emit('META_UPDATE', { episodeLabel: activeEp.title });
+        }
       }
     } catch (_) {}
   }

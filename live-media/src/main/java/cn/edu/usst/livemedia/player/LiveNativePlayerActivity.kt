@@ -89,7 +89,8 @@ import cn.edu.usst.livemedia.model.MediaKind
 import cn.edu.usst.livemedia.model.MediaStream
 import cn.edu.usst.livemedia.model.SubtitleJobMode
 import cn.edu.usst.livemedia.model.TranscriptCue
-import cn.edu.usst.livemedia.model.sanitizeFilename
+import cn.edu.usst.livemedia.model.buildLiveExportBaseName
+import cn.edu.usst.livemedia.model.buildLiveExportFilename
 import cn.edu.usst.livemedia.subtitle.FlvAudioDemuxer
 import cn.edu.usst.livemedia.subtitle.LectureNotesGenerator
 import cn.edu.usst.livemedia.subtitle.LectureNotesMeta
@@ -149,11 +150,13 @@ class LiveNativePlayerActivity : FontScaleActivity() {
     private var stayOnWebOnClose = false
     private var closeNotified = false
     private var awaitingEpisodeSwitch = false
+    private var selectedEpisodeTitle: String = ""
     private var mergedFallbackAttemptedForOptionId: String? = null
     private var selectedPresetIdx = 0
     private var selectedLlmPresetIdx = 0
     private var statusBarTopInsetPx = 0
     private var controlsVisible = true
+    private var playPauseIconShowsPause: Boolean? = null
     private var isUserScrubbingSeekBar = false
     private val controlsHideRunnable = Runnable { setControlsVisible(false, autoHide = false) }
 
@@ -347,6 +350,7 @@ class LiveNativePlayerActivity : FontScaleActivity() {
                 return@EpisodeAdapter
             }
             awaitingEpisodeSwitch = true
+            selectedEpisodeTitle = ep.title
             binding.tvPlayerSubStatus.text = "正在切换选集：${ep.title}..."
             Toast.makeText(this, "正在切换至：${ep.title}", Toast.LENGTH_SHORT).show()
             LivePlaybackSessionHub.requestSelectEpisode(ep.index)
@@ -379,12 +383,20 @@ class LiveNativePlayerActivity : FontScaleActivity() {
         streamAdapter.submitList(p.streams)
     }
 
+    private fun resolveActiveEpisodeLabel(): String =
+        LivePlaybackSessionHub.episodes.value.firstOrNull { it.isActive }?.title?.takeIf { it.isNotBlank() }
+            ?: selectedEpisodeTitle.takeIf { it.isNotBlank() }
+            ?: LivePlaybackSessionHub.episodeLabel.value.takeIf { it.isNotBlank() }
+            ?: payload?.episodeLabel?.takeIf { it.isNotBlank() }
+            ?: LivePlaybackSessionHub.episodes.value.singleOrNull()?.title.orEmpty()
+
     private fun startExportFromPlayer(p: LivePlayerLaunchPayload, stream: MediaStream, kind: ExportKind) {
-        val curTitle = LivePlaybackSessionHub.courseTitle.value.ifBlank { p.courseTitle }.ifBlank { "USST_Course" }
+        val curTitle = LivePlaybackSessionHub.courseTitle.value.ifBlank { p.courseTitle }
+        val base = buildLiveExportBaseName(curTitle, "USST_Course", resolveActiveEpisodeLabel())
         LiveExportService.startExport(
             context = applicationContext,
             url = stream.fullUrl,
-            title = "${curTitle}_${stream.viewName.substringBefore(" (")}",
+            title = "${base}_${stream.viewName.substringBefore(" (")}",
             kind = kind,
             cookie = p.cookie,
             referer = p.pageUrl.ifBlank { "https://live.usst.edu.cn/" }
@@ -418,11 +430,11 @@ class LiveNativePlayerActivity : FontScaleActivity() {
             val p = exoPlayer ?: return@setOnClickListener
             if (p.isPlaying) {
                 p.pause()
-                binding.btnPlayerPlayPause.text = "▶"
+                updatePlayPauseIcon(false)
                 setControlsVisible(true, autoHide = false)
             } else {
                 p.play()
-                binding.btnPlayerPlayPause.text = "⏸"
+                updatePlayPauseIcon(true)
                 setControlsVisible(true, autoHide = true)
             }
         }
@@ -692,6 +704,9 @@ class LiveNativePlayerActivity : FontScaleActivity() {
 
         lifecycleScope.launch {
             LivePlaybackSessionHub.episodes.collect { eps ->
+                eps.firstOrNull { it.isActive }?.title?.takeIf { it.isNotBlank() }?.let {
+                    selectedEpisodeTitle = it
+                }
                 episodeAdapter.submitList(eps)
                 val hasEps = eps.isNotEmpty()
                 binding.tvPlayerEpisodesEmpty.visibility = if (hasEps) View.GONE else View.VISIBLE
@@ -812,7 +827,7 @@ class LiveNativePlayerActivity : FontScaleActivity() {
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                binding.btnPlayerPlayPause.text = if (isPlaying) "⏸" else "▶"
+                updatePlayPauseIcon(isPlaying)
                 if (isPlaying) {
                     scheduleAutoHideControls()
                 } else if (controlsVisible) {
@@ -942,11 +957,11 @@ class LiveNativePlayerActivity : FontScaleActivity() {
                 val p = exoPlayer ?: return true
                 if (p.isPlaying) {
                     p.pause()
-                    binding.btnPlayerPlayPause.text = "▶"
+                    updatePlayPauseIcon(false)
                     showGestureHint("已暂停")
                 } else {
                     p.play()
-                    binding.btnPlayerPlayPause.text = "⏸"
+                    updatePlayPauseIcon(true)
                     showGestureHint("继续播放")
                 }
                 return true
@@ -1317,10 +1332,7 @@ class LiveNativePlayerActivity : FontScaleActivity() {
                         binding.seekBarPlayer.progress = ((posMs * 1000L) / durMs).toInt().coerceIn(0, 1000)
                     }
                 }
-                val expectedPlayIcon = if (isPlaying) "⏸" else "▶"
-                if (binding.btnPlayerPlayPause.text.toString() != expectedPlayIcon) {
-                    binding.btnPlayerPlayPause.text = expectedPlayIcon
-                }
+                updatePlayPauseIcon(isPlaying)
                 val isLive = trackOptions.getOrNull(activeOptionIndex)?.primaryAudioStream?.kind == MediaKind.FLV
                 val badge = if (isLive) "LIVE" else "SRT"
 
@@ -1580,7 +1592,7 @@ class LiveNativePlayerActivity : FontScaleActivity() {
         val sourceCues = allCues.toList()
         val asr = settingsStore.loadAsrSettings()
         val courseTitle = LivePlaybackSessionHub.courseTitle.value.ifBlank { p.courseTitle }
-        val activeEpisode = LivePlaybackSessionHub.episodes.value.firstOrNull { it.isActive }?.title.orEmpty()
+        val activeEpisode = resolveActiveEpisodeLabel()
         val rawDurMs = exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET }
             ?: sourceCues.lastOrNull()?.endMs
             ?: 0L
@@ -1707,8 +1719,7 @@ class LiveNativePlayerActivity : FontScaleActivity() {
             val res = runCatching {
                 val p = payload!!
                 val rawTitle = LivePlaybackSessionHub.courseTitle.value.ifBlank { p.courseTitle }
-                val title = TranscriptSanitizer.cleanExportTitle(rawTitle).ifBlank { "课程笔记" }
-                val name = sanitizeFilename("${title}_课堂讲义.md")
+                val name = buildLiveExportFilename(rawTitle, "课程笔记", "课堂讲义", "md", resolveActiveEpisodeLabel())
                 val target = MediaStoreSaver.openTarget(applicationContext, MediaBucket.DOCUMENT, name, "text/markdown")
                 target.outputStream.write(markdown.toByteArray(Charsets.UTF_8))
                 target.commit().displayPath
@@ -1729,9 +1740,11 @@ class LiveNativePlayerActivity : FontScaleActivity() {
             val res = runCatching {
                 val p = payload!!
                 val rawTitle = LivePlaybackSessionHub.courseTitle.value.ifBlank { p.courseTitle }
+                val activeEpisode = resolveActiveEpisodeLabel()
                 val title = TranscriptSanitizer.cleanExportTitle(rawTitle).ifBlank { "课程逐字稿" }
                 val meta = TranscriptMeta(
                     title = title,
+                    episode = activeEpisode,
                     teacher = p.teacher,
                     classroom = p.classroom,
                     exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
@@ -1742,7 +1755,8 @@ class LiveNativePlayerActivity : FontScaleActivity() {
                     "md" -> SubtitleExporter.exportToMarkdown(allCues, meta)
                     else -> SubtitleExporter.exportToSrt(allCues)
                 }
-                val name = sanitizeFilename("${meta.title}_字幕.$fmt")
+                val suffix = if (fmt.equals("md", ignoreCase = true)) "课堂笔记" else "字幕"
+                val name = buildLiveExportFilename(rawTitle, "课程逐字稿", suffix, fmt, activeEpisode)
                 val mime = when (fmt.lowercase(Locale.ROOT)) {
                     "md" -> "text/markdown"
                     "vtt" -> "text/vtt"
@@ -1794,13 +1808,22 @@ class LiveNativePlayerActivity : FontScaleActivity() {
         }
     }
 
+    private fun updatePlayPauseIcon(isPlaying: Boolean) {
+        if (playPauseIconShowsPause == isPlaying) return
+        playPauseIconShowsPause = isPlaying
+        binding.btnPlayerPlayPause.setImageResource(
+            if (isPlaying) R.drawable.live_media_ic_pause else R.drawable.live_media_ic_play_arrow
+        )
+        binding.btnPlayerPlayPause.contentDescription = if (isPlaying) "暂停" else "播放"
+    }
+
     private fun pausePlaybackForStop() {
         exoPlayer?.let { player ->
             player.playWhenReady = false
             player.pause()
         }
         if (::binding.isInitialized) {
-            binding.btnPlayerPlayPause.text = "▶"
+            updatePlayPauseIcon(false)
         }
     }
 

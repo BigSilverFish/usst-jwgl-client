@@ -22,6 +22,7 @@ import java.util.Locale
 data class LiveSessionSnapshot(
     val pageMode: String = "unknown",
     val courseTitle: String = "",
+    val episodeLabel: String = "",
     val teacher: String = "",
     val classroom: String = "",
     val pageUrl: String = "",
@@ -29,7 +30,12 @@ data class LiveSessionSnapshot(
     val episodes: List<CourseEpisode> = emptyList(),
     val platformCaptions: List<PlatformCaptionItem> = emptyList(),
     val playbackClock: PlaybackClock? = null
-)
+) {
+    fun resolvedEpisodeLabel(): String =
+        episodes.firstOrNull { it.isActive }?.title?.takeIf { it.isNotBlank() }
+            ?: episodeLabel.takeIf { it.isNotBlank() }
+            ?: episodes.singleOrNull()?.title.orEmpty()
+}
 
 class LiveSessionStateStore {
     private val _snapshot = MutableStateFlow(LiveSessionSnapshot())
@@ -53,6 +59,7 @@ class LiveSessionStateStore {
             if (enteringPlaybackFromNonPlayback) {
                 prev.copy(
                     pageUrl = cleanNew,
+                    episodeLabel = "",
                     episodes = emptyList(),
                     platformCaptions = emptyList(),
                     playbackClock = null
@@ -64,15 +71,28 @@ class LiveSessionStateStore {
     }
 
     fun updateEpisodes(episodes: List<CourseEpisode>) {
-        _snapshot.update { it.copy(episodes = episodes) }
+        val activeTitle = episodes.firstOrNull { it.isActive }?.title?.trim().orEmpty()
+        _snapshot.update { cur ->
+            cur.copy(
+                episodes = episodes,
+                episodeLabel = activeTitle.ifEmpty { cur.episodeLabel }
+            )
+        }
     }
 
-    fun clearStreamsForEpisodeSwitch() {
-        _snapshot.update { it.copy(streams = emptyList(), playbackClock = null) }
+    fun clearStreamsForEpisodeSwitch(nextEpisodeLabel: String = "") {
+        _snapshot.update { cur ->
+            cur.copy(
+                streams = emptyList(),
+                playbackClock = null,
+                episodeLabel = nextEpisodeLabel.trim()
+            )
+        }
     }
 
     fun updateMeta(
         courseTitle: String? = null,
+        episodeLabel: String? = null,
         teacher: String? = null,
         classroom: String? = null,
         pageMode: String? = null,
@@ -86,9 +106,21 @@ class LiveSessionStateStore {
                     !title.equals("资源管理", ignoreCase = true) &&
                     !title.endsWith(" - 资源管理")
             } ?: cur.courseTitle
+            val incomingEp = episodeLabel?.trim().orEmpty()
+            val curEp = cur.episodeLabel
+            val incomingHasBoth = incomingEp.contains("周") && incomingEp.contains("节")
+            val curHasBoth = curEp.contains("周") && curEp.contains("节")
+            val nextEpisodeLabel = when {
+                incomingEp.isEmpty() -> curEp
+                curEp.isEmpty() -> incomingEp
+                incomingHasBoth -> incomingEp
+                !curHasBoth -> incomingEp
+                else -> curEp
+            }
             cur.copy(
                 pageMode = nextMode,
                 courseTitle = nextTitle,
+                episodeLabel = nextEpisodeLabel,
                 teacher = teacher?.trim()?.takeIf { it.isNotEmpty() } ?: cur.teacher,
                 classroom = classroom?.trim()?.takeIf { it.isNotEmpty() } ?: cur.classroom,
                 pageUrl = pageUrl?.takeIf { it.isNotBlank() } ?: cur.pageUrl

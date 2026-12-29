@@ -26,11 +26,12 @@ import cn.edu.usst.livemedia.model.OverlayStyle
 import cn.edu.usst.livemedia.model.SubtitleJobMode
 import cn.edu.usst.livemedia.model.SubtitleJobState
 import cn.edu.usst.livemedia.model.TranscriptCue
+import cn.edu.usst.livemedia.model.buildLiveExportBaseName
+import cn.edu.usst.livemedia.model.buildLiveExportFilename
 import cn.edu.usst.livemedia.model.computeStepsBackToLiveResourceHome
 import cn.edu.usst.livemedia.model.isPlaybackRoute
 import cn.edu.usst.livemedia.model.normalizeRouteKey
 import cn.edu.usst.livemedia.model.resolveLiveResourceHomeUrl
-import cn.edu.usst.livemedia.model.sanitizeFilename
 import cn.edu.usst.livemedia.player.GlobalSubtitleOverlayService
 import cn.edu.usst.livemedia.player.LiveNativePlayerActivity
 import cn.edu.usst.livemedia.player.LivePlaybackSessionHub
@@ -129,7 +130,8 @@ class LiveMediaController(
 
     init {
         LivePlaybackSessionHub.onSelectEpisodeRequested = { episodeIdx ->
-            stateStore.clearStreamsForEpisodeSwitch()
+            val clickedTitle = stateStore.snapshot.value.episodes.firstOrNull { it.index == episodeIdx }?.title.orEmpty()
+            stateStore.clearStreamsForEpisodeSwitch(clickedTitle)
             LivePlaybackSessionHub.bumpEpisodeSwitchGeneration()
             postCommandToWebView("SELECT_EPISODE", """{"index":$episodeIdx}""")
         }
@@ -164,7 +166,8 @@ class LiveMediaController(
                 LivePlaybackSessionHub.updateSessionStreamsAndEpisodes(
                     streams = snap.streams,
                     episodes = snap.episodes,
-                    courseTitle = snap.courseTitle
+                    courseTitle = snap.courseTitle,
+                    episodeLabel = snap.resolvedEpisodeLabel()
                 )
 
                 val audioStream = stateStore.preferredAudioStream(MediaKind.MP4)
@@ -332,7 +335,8 @@ class LiveMediaController(
             streams = snap.streams,
             initialPositionMs = snap.playbackClock?.currentTimeMs ?: 0L,
             initialCues = subtitleRunner.cues.value,
-            preferredStreamKey = preferredStream?.normalizedKey
+            preferredStreamKey = preferredStream?.normalizedKey,
+            episodeLabel = snap.resolvedEpisodeLabel()
         )
         LivePlaybackSessionHub.setLaunchPayload(payload)
         LiveNativePlayerActivity.launch(context)
@@ -391,8 +395,9 @@ class LiveMediaController(
     }
 
     fun startExport(stream: MediaStream, kind: ExportKind) {
+        val snap = stateStore.snapshot.value
         val title = buildString {
-            val base = stateStore.snapshot.value.courseTitle.ifBlank { "USST_Course" }
+            val base = buildLiveExportBaseName(snap.courseTitle, "USST_Course", snap.resolvedEpisodeLabel())
             append(base)
             if (stream.viewName.isNotBlank()) {
                 append("_")
@@ -503,9 +508,11 @@ class LiveMediaController(
             val cues = subtitleRunner.cues.value
             require(cues.isNotEmpty()) { "当前没有可导出的字幕内容" }
             val snap = stateStore.snapshot.value
+            val activeEpisode = snap.resolvedEpisodeLabel()
             val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
             val meta = TranscriptMeta(
                 title = snap.courseTitle.ifBlank { "课程逐字稿" },
+                episode = activeEpisode,
                 teacher = snap.teacher,
                 classroom = snap.classroom,
                 exportedAt = dateStr
@@ -517,7 +524,8 @@ class LiveMediaController(
                 "md" -> SubtitleExporter.exportToMarkdown(cues, meta)
                 else -> SubtitleExporter.exportToSrt(cues)
             }
-            val safeName = sanitizeFilename("${meta.title}_字幕.$format")
+            val suffix = if (format.equals("md", ignoreCase = true)) "课堂笔记" else "字幕"
+            val safeName = buildLiveExportFilename(snap.courseTitle, "课程逐字稿", suffix, format, activeEpisode)
             val mime = when (format.lowercase(Locale.ROOT)) {
                 "md" -> "text/markdown"
                 "vtt" -> "text/vtt"

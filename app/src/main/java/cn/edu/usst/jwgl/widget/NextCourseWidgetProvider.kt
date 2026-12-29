@@ -183,8 +183,10 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
 
             val urgentTodoStyle = WidgetFeedItemBinder.resolveTodoRemainingStyle(urgent = true, isDark = isDark)
             views.setInt(R.id.llNextTodoRow, "setBackgroundResource", urgentTodoStyle.bgResId)
+            views.setInt(R.id.ivNextTodoIcon, "setColorFilter", urgentTodoStyle.textColor)
             views.setTextColor(R.id.tvNextTodo, urgentTodoStyle.textColor)
-            views.setInt(R.id.tvNextEmptyTodo, "setBackgroundResource", urgentTodoStyle.bgResId)
+            views.setInt(R.id.llNextEmptyTodoRow, "setBackgroundResource", urgentTodoStyle.bgResId)
+            views.setInt(R.id.ivNextEmptyTodoIcon, "setColorFilter", urgentTodoStyle.textColor)
             views.setTextColor(R.id.tvNextEmptyTodo, urgentTodoStyle.textColor)
 
             val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -232,7 +234,7 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
 
                 if (matchedTodo != null) {
                     val remainingStr = matchedTodo.getRemainingTimeText()
-                    views.setTextViewText(R.id.tvNextTodo, "📝 待办: ${matchedTodo.cleanTitle} · $remainingStr")
+                    views.setTextViewText(R.id.tvNextTodo, "待办: ${matchedTodo.cleanTitle} · $remainingStr")
                     views.setViewVisibility(R.id.llNextTodoRow, View.VISIBLE)
 
                     // 点击待办行直达课程门户页面
@@ -257,14 +259,20 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.llNextEmptyState, View.VISIBLE)
 
                 if (isHoliday) {
+                    views.setImageViewResource(R.id.ivNextEmptyIcon, R.drawable.ic_empty_courses)
+                    views.setInt(R.id.ivNextEmptyIcon, "setColorFilter", tertiaryTextColor)
                     views.setTextViewText(R.id.tvNextBadge, "放假休息")
                     views.setTextViewText(R.id.tvNextEmptyTitle, "今日放假 ($holidayName)")
                     views.setTextViewText(R.id.tvNextEmptySubtitle, "假期愉快，尽情享受悠闲时光吧~")
                 } else if (allCoursesPassed) {
+                    views.setImageViewResource(R.id.ivNextEmptyIcon, R.drawable.ic_celebration)
+                    views.setInt(R.id.ivNextEmptyIcon, "setColorFilter", accentTextColor)
                     views.setTextViewText(R.id.tvNextBadge, "今日课程已结")
-                    views.setTextViewText(R.id.tvNextEmptyTitle, "🎉 今日课程已全部结束")
+                    views.setTextViewText(R.id.tvNextEmptyTitle, "今日课程已全部结束")
                     views.setTextViewText(R.id.tvNextEmptySubtitle, "好好休息，享受美好的大学时光~")
                 } else {
+                    views.setImageViewResource(R.id.ivNextEmptyIcon, R.drawable.ic_empty_courses)
+                    views.setInt(R.id.ivNextEmptyIcon, "setColorFilter", tertiaryTextColor)
                     views.setTextViewText(R.id.tvNextBadge, "今日无课")
                     views.setTextViewText(R.id.tvNextEmptyTitle, "今天没有课程安排")
                     views.setTextViewText(R.id.tvNextEmptySubtitle, "自由学习或休息放松一下吧~")
@@ -276,8 +284,8 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                 } else null
 
                 if (urgentTodo != null) {
-                    views.setTextViewText(R.id.tvNextEmptyTodo, "⚠️ 待办: 【${urgentTodo.cleanCourseName}】${urgentTodo.cleanTitle} · ${urgentTodo.getRemainingTimeText()}")
-                    views.setViewVisibility(R.id.tvNextEmptyTodo, View.VISIBLE)
+                    views.setTextViewText(R.id.tvNextEmptyTodo, "待办: 【${urgentTodo.cleanCourseName}】${urgentTodo.cleanTitle} · ${urgentTodo.getRemainingTimeText()}")
+                    views.setViewVisibility(R.id.llNextEmptyTodoRow, View.VISIBLE)
                     val emptyTodoIntent = Intent(context, MainActivity::class.java).apply {
                         putExtra(MainActivity.EXTRA_TAB, 8)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -288,9 +296,9 @@ class NextCourseWidgetProvider : AppWidgetProvider() {
                         emptyTodoIntent,
                         pendingFlags
                     )
-                    views.setOnClickPendingIntent(R.id.tvNextEmptyTodo, emptyTodoPi)
+                    views.setOnClickPendingIntent(R.id.llNextEmptyTodoRow, emptyTodoPi)
                 } else {
-                    views.setViewVisibility(R.id.tvNextEmptyTodo, View.GONE)
+                    views.setViewVisibility(R.id.llNextEmptyTodoRow, View.GONE)
                 }
             }
 
