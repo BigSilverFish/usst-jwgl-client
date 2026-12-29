@@ -360,8 +360,7 @@ object ProfileSettingsListBuilder {
                 subtitle = "BigSilverFish/usst-jwgl-client",
                 valueText = "GitHub",
                 iconRes = R.drawable.ic_globe,
-                iconTone = IconTone.NEUTRAL,
-                isExternalLink = true
+                iconTone = IconTone.NEUTRAL
             ),
             SettingsRowModel.ActionRow(
                 id = SettingsItemId.DISCLAIMER,
