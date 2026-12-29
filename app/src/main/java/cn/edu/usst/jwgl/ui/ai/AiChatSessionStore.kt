@@ -1,6 +1,8 @@
 package cn.edu.usst.jwgl.ui.ai
 
 import android.content.Context
+import android.content.SharedPreferences
+import cn.edu.usst.jwgl.data.local.AuthPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -36,7 +38,10 @@ sealed class SessionListRow {
  * Local lightweight conversation history store for standalone AI chat sessions.
  * Keeps up to 50 most recent sessions in private SharedPreferences.
  */
-class AiChatSessionStore(context: Context) {
+class AiChatSessionStore internal constructor(account: String?, storage: () -> SharedPreferences) {
+    constructor(context: Context) : this(aiAccountKey(context), {
+        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    })
 
     companion object {
         private const val PREF_NAME = "usst_ai_chat_sessions_v1"
@@ -187,10 +192,12 @@ class AiChatSessionStore(context: Context) {
         }
     }
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    // The legacy unscoped key has no reliable owner. Never assign it to the next login.
+    private val prefs = if (account == null) AuthPreferences.InMemorySharedPreferences() else storage()
+    private val sessionKey = "$KEY_SESSIONS_JSON.$account"
 
     fun listSessions(): List<StoredChatSession> =
-        parseSessions(prefs.getString(KEY_SESSIONS_JSON, null))
+        parseSessions(prefs.getString(sessionKey, null))
 
     fun getSession(sessionId: String): StoredChatSession? =
         listSessions().firstOrNull { it.id == sessionId }
@@ -203,7 +210,7 @@ class AiChatSessionStore(context: Context) {
         )
         existing.add(0, normalized)
         val trimmed = existing.sortedByDescending { it.updatedAtMs }.take(MAX_SESSIONS)
-        prefs.edit().putString(KEY_SESSIONS_JSON, serializeSessions(trimmed)).apply()
+        prefs.edit().putString(sessionKey, serializeSessions(trimmed)).apply()
     }
 
     fun renameSession(sessionId: String, newTitle: String) {
@@ -212,15 +219,15 @@ class AiChatSessionStore(context: Context) {
         val updated = listSessions().map { s ->
             if (s.id == sessionId) s.copy(title = clean) else s
         }
-        prefs.edit().putString(KEY_SESSIONS_JSON, serializeSessions(updated)).apply()
+        prefs.edit().putString(sessionKey, serializeSessions(updated)).apply()
     }
 
     fun deleteSession(sessionId: String) {
         val filtered = listSessions().filterNot { it.id == sessionId }
-        prefs.edit().putString(KEY_SESSIONS_JSON, serializeSessions(filtered)).apply()
+        prefs.edit().putString(sessionKey, serializeSessions(filtered)).apply()
     }
 
     fun clearAll() {
-        prefs.edit().remove(KEY_SESSIONS_JSON).apply()
+        prefs.edit().remove(sessionKey).apply()
     }
 }

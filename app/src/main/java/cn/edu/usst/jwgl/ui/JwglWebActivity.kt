@@ -246,6 +246,8 @@ class JwglWebActivity : BaseActivity() {
 
     private lateinit var binding: ActivityWebViewBinding
     private var customVideoView: View? = null
+    // WebView.getWebChromeClient() is unavailable on Android 7.
+    private lateinit var videoChromeClient: WebChromeClient
     private var customVideoCallback: WebChromeClient.CustomViewCallback? = null
     private var casAttemptCount = 0
     private var searchQuery: String? = null
@@ -497,7 +499,7 @@ class JwglWebActivity : BaseActivity() {
 
         binding.toolbar.setNavigationOnClickListener {
             if (customVideoView != null) {
-                binding.webView.webChromeClient?.onHideCustomView()
+                videoChromeClient.onHideCustomView()
                 return@setNavigationOnClickListener
             }
             performSafeBack()
@@ -611,7 +613,7 @@ class JwglWebActivity : BaseActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (customVideoView != null) {
-                    binding.webView.webChromeClient?.onHideCustomView()
+                    videoChromeClient.onHideCustomView()
                     return
                 }
                 performSafeBack()
@@ -682,7 +684,7 @@ class JwglWebActivity : BaseActivity() {
 
         binding.webView.addJavascriptInterface(LiveNavInterface(), "AndroidLiveNav")
 
-        binding.webView.webChromeClient = object : WebChromeClient() {
+        videoChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 val resources = request.resources
@@ -846,9 +848,10 @@ class JwglWebActivity : BaseActivity() {
                     binding.fabNumberRollcall.bringToFront()
                 }
 
-                customVideoCallback?.onCustomViewHidden()
+                val callback = customVideoCallback
                 customVideoView = null
                 customVideoCallback = null
+                callback?.onCustomViewHidden()
 
                 // Restore status bar and normal orientation
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -859,6 +862,7 @@ class JwglWebActivity : BaseActivity() {
             }
         }
 
+        binding.webView.webChromeClient = videoChromeClient
         binding.webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 liveMediaController?.onPassiveRequestSniffed(request)
@@ -1619,7 +1623,7 @@ class JwglWebActivity : BaseActivity() {
         liveMediaController?.release()
         liveMediaController = null
         if (customVideoView != null) {
-            binding.webView.webChromeClient?.onHideCustomView()
+            videoChromeClient.onHideCustomView()
         }
         binding.webView.stopLoading()
         (binding.webView.parent as? ViewGroup)?.removeView(binding.webView)

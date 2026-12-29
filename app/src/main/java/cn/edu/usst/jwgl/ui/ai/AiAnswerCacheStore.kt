@@ -5,7 +5,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.io.File
 
-class AiAnswerCacheStore(context: Context) {
+class AiAnswerCacheStore internal constructor(account: String?, filesDir: File) {
+    constructor(context: Context) : this(aiAccountKey(context), context.applicationContext.filesDir)
 
     data class CacheEntry(
         val key: String,
@@ -13,7 +14,8 @@ class AiAnswerCacheStore(context: Context) {
         val updatedAtMs: Long
     )
 
-    private val cacheFile = File(context.applicationContext.filesDir, "ai_question_cache.json")
+    private val cacheFile = account?.let { File(filesDir, "ai_question_cache_$it.json") }
+    private var memoryOnly = emptyList<CacheEntry>()
     private val gson = Gson()
     private val lock = Any()
 
@@ -39,15 +41,18 @@ class AiAnswerCacheStore(context: Context) {
             while (entries.size > MAX_ENTRIES) {
                 entries.removeAt(entries.lastIndex)
             }
-            runCatching { cacheFile.writeText(gson.toJson(entries), Charsets.UTF_8) }
+            val file = cacheFile
+            if (file == null) memoryOnly = entries
+            else runCatching { file.writeText(gson.toJson(entries), Charsets.UTF_8) }
         }
     }
 
     private fun loadLocked(): List<CacheEntry> {
-        if (!cacheFile.exists()) return emptyList()
+        val file = cacheFile ?: return memoryOnly
+        if (!file.exists()) return emptyList()
         return runCatching {
             val type = object : TypeToken<List<CacheEntry>>() {}.type
-            gson.fromJson<List<CacheEntry>>(cacheFile.readText(Charsets.UTF_8), type).orEmpty()
+            gson.fromJson<List<CacheEntry>>(file.readText(Charsets.UTF_8), type).orEmpty()
         }.getOrDefault(emptyList())
     }
 }

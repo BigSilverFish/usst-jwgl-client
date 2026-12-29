@@ -117,9 +117,9 @@ class AiQuestionTutorActivity : BaseActivity() {
         }
     }
 
-    private inner class ViewerBridge {
+    private inner class ViewerBridge : AiChatUiHelper.ChatActions {
         @JavascriptInterface
-        fun onCopy(turnIndex: Int) {
+        override fun onCopy(turnIndex: Int) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val text = uiTurns.getOrNull(turnIndex)?.markdown?.takeIf { it.isNotBlank() }
@@ -132,7 +132,7 @@ class AiQuestionTutorActivity : BaseActivity() {
         }
 
         @JavascriptInterface
-        fun onRegenerate() {
+        override fun onRegenerate() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 startInitialGeneration(forceRefresh = true)
@@ -140,7 +140,7 @@ class AiQuestionTutorActivity : BaseActivity() {
         }
 
         @JavascriptInterface
-        fun onSuggestionClick(label: String, prompt: String) {
+        override fun onSuggestionClick(label: String, prompt: String) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 sendFollowUp(userBubbleText = label, promptText = prompt)
@@ -705,6 +705,7 @@ class AiQuestionTutorActivity : BaseActivity() {
     }
 
     private fun startInitialGeneration(forceRefresh: Boolean) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         activeJob?.cancel()
         uiTurns.clear()
         if (!hasInitializedAttachments) {
@@ -919,6 +920,7 @@ class AiQuestionTutorActivity : BaseActivity() {
     }
 
     private fun sendFollowUp(userBubbleText: String, promptText: String) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (activeJob?.isActive == true || !settingsStore.hasUsableLlmConfig()) return
         val llm = settingsStore.loadLlmSettings().copy(model = activeModelName())
         val modelLabel = LlmChatClient.displayModelName(llm.model)

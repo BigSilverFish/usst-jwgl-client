@@ -44,6 +44,7 @@ object MediaStoreSaver {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun openMediaStoreQTarget(
         context: Context,
         bucket: MediaBucket,

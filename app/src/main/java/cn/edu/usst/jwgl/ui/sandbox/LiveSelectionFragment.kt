@@ -42,6 +42,7 @@ import cn.edu.usst.jwgl.data.model.TeachingClass
 import cn.edu.usst.jwgl.data.network.CourseCatalogService
 import cn.edu.usst.jwgl.data.network.CourseSelectionService
 import cn.edu.usst.jwgl.data.sandbox.LiveSelectionStatusResolver
+import cn.edu.usst.jwgl.data.sandbox.ClassSwitchGuard
 import cn.edu.usst.jwgl.data.sandbox.ManualClassSwitchExecutor
 import cn.edu.usst.jwgl.data.sandbox.SandboxRuleEngine
 import cn.edu.usst.jwgl.data.sandbox.SelectionChannelStateResolver
@@ -53,7 +54,8 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -479,11 +481,19 @@ class LiveSelectionFragment : Fragment() {
                 courseAdapter.invalidateAndCollapseAll()
             }
 
-            val selectedDeferred = async {
-                CourseSelectionService.querySelectedCourses(selCtx, context = appCtx).getOrDefault(emptyList())
+            val guard = ClassSwitchGuard.forAccount(appCtx, AuthPreferences.currentStudentId(appCtx), selCtx)
+            val (selectedResult, recovery) = withContext(Dispatchers.IO) {
+                guard.readSelected { CourseSelectionService.querySelectedCourses(selCtx, context = appCtx) }
             }
-            selectedCourses = selectedDeferred.await()
             if (!isAdded) return@launch
+            if (recovery != null) {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("核对上次换班结果")
+                    .setMessage(recovery)
+                    .setPositiveButton("知道了") { _, _ -> if (selectedResult.isSuccess) guard.acknowledge() }
+                    .show()
+            }
+            selectedCourses = selectedResult.getOrDefault(emptyList())
             host?.recordSnapshotSelectedCourses(selectedCourses)
             host?.updateLiveSelectedCourses(selectedCourses, isOfflineSnapshot = false)
             updateBottomSummaryBar()
@@ -807,7 +817,8 @@ class LiveSelectionFragment : Fragment() {
             creditCheck.moduleExcess?.let { mw ->
                 append("\n\n⚠️ ${mw.formatSummary()}")
             }
-            if (tc.remainingCapacity <= 0) append("\n⚠️ 当前显示余量为 0，是否仍向教务系统尝试提交？")
+            if (!tc.hasSeatData) append("\n当前余量未知，是否仍向教务系统尝试提交？")
+            else if (tc.remainingCapacity <= 0) append("\n⚠️ 当前显示余量为 0，是否仍向教务系统尝试提交？")
             if (channelState == SelectionChannelState.DROP_ONLY) {
                 append("\n⚠️ 当前可能处于「只退不选」时段（退选可用，新增选课可能被教务拦截），是否仍试选？")
             }
@@ -937,47 +948,44 @@ class LiveSelectionFragment : Fragment() {
         }
         val selCtx = selectionContext ?: return
         val tab = selCtx.categories.firstOrNull { it.id == course.categoryCode } ?: currentCategoryTab() ?: return
-        if (newTc.remainingCapacity <= 0) {
+        if (!newTc.hasSeatData || newTc.remainingCapacity <= 0) {
             MaterialAlertDialogBuilder(requireContext())
-                .setTitle("目标新班已满员")
-                .setMessage("新班余量为 0/${newTc.capacity}。为防止两头空，系统已保护原班【${oldSelected.className.ifBlank { oldSelected.courseName }}】未作退选。")
+                .setTitle(if (newTc.hasSeatData) "目标新班已满员" else "目标班余量未知")
+                .setMessage("无法确认目标班有余量，未退选原班。")
                 .setPositiveButton("知道了", null)
                 .show()
             return
         }
 
+        val owner = AuthPreferences.currentStudentId(requireContext())
+        val rules = (parentFragment as? SandboxFragment)?.sandboxRules
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("确认安全换班")
+            .setTitle("确认换班")
             .setMessage(
                 "退【${oldSelected.className.ifBlank { oldSelected.courseName }}】 ➔ 抢【${newTc.getFormattedClassCode()}】（余量 ${newTc.remainingCapacity}/${newTc.capacity}）\n\n" +
-                    "护栏：0 延迟背靠背执行；若新班在毫秒间被抢满，将自动抢回原班兜底。"
+                    "将刷新目标班余量，确认有余量后先退原班再选新班。失败时会尝试选回原班，但无法保证保留原名额。"
             )
             .setPositiveButton("确认换班") { _, _ ->
                 val appCtx = (context ?: return@setPositiveButton).applicationContext
+                if (SelectionChannelStateResolver.resolveChannelState(selCtx, rules = rules) != SelectionChannelState.OPEN_SELECTABLE) {
+                    Toast.makeText(appCtx, "当前不支持选入新班，未退选原班", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 srlCourses?.isRefreshing = true
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val freshClasses = CourseSelectionService.queryTeachingClasses(tab, selCtx, course, forceRefresh = true, context = appCtx)
-                        .getOrDefault(listOf(newTc))
-                    val liveNew = freshClasses.firstOrNull { it.jxbId == newTc.jxbId } ?: newTc
                     val startMs = System.currentTimeMillis()
-                    val result = ManualClassSwitchExecutor.executeAtomicClassSwitch(
-                        context = appCtx,
-                        oldSelected = oldSelected,
-                        tab = tab,
-                        selCtx = selCtx,
-                        course = course,
-                        newSec = liveNew,
-                        allClasses = freshClasses,
-                        sessionRefresh = { CourseSelectionService.recoverSelectionSession(appCtx, warmIndex = true) }
-                    )
+                    val result = try {
+                        ManualClassSwitchExecutor.switchClass(appCtx, owner, oldSelected, tab, selCtx, course, newTc.jxbId)
+                    } finally {
+                        if (view != null) srlCourses?.isRefreshing = false
+                    }
+                    if (!isAdded || AuthPreferences.currentStudentId(appCtx) != owner) return@launch
                     val costMs = System.currentTimeMillis() - startMs
                     cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
                         appCtx,
                         "MANUAL",
-                        "手动换班 《${course.courseName}》(${course.courseId}) -> ${liveNew.getFormattedClassCode()} costMs=$costMs status=${result.outcomeStatus} msg=${result.message}"
+                        "手动换班 《${course.courseName}》(${course.courseId}) -> ${newTc.getFormattedClassCode()} costMs=$costMs status=${result.outcomeStatus} msg=${result.message}"
                     )
-                    if (!isAdded) return@launch
-                    srlCourses?.isRefreshing = false
                     if (result.isHighAlertRollbackFailure) {
                         MaterialAlertDialogBuilder(requireContext())
                             .setTitle("⚠️ 高危告警：请立即手动抢回")

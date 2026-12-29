@@ -64,8 +64,7 @@ class SsoLoginActivity : BaseActivity() {
     private var passedStudentId: String = ""
     private var passedPassword: String = ""
     private var passedAutoLogin: Boolean = true
-    private var capturedUsername: String = ""
-    private var capturedPassword: String = ""
+    @Volatile private var submittedCredentials = "" to ""
 
     private var isLoginCompleted = false
 
@@ -155,13 +154,7 @@ class SsoLoginActivity : BaseActivity() {
         binding.webView.addJavascriptInterface(object {
             @JavascriptInterface
             fun onCredentialsSubmitted(username: String?, password: String?) {
-                if (!username.isNullOrBlank()) {
-                    capturedUsername = username.trim()
-                }
-                if (!password.isNullOrBlank()) {
-                    capturedPassword = password.trim()
-                }
-                Log.d(TAG, "Captured credentials from SSO web form: username=$capturedUsername, pwdLength=${capturedPassword.length}")
+                if (!username.isNullOrBlank()) submittedCredentials = username.trim() to password.orEmpty()
             }
         }, "AndroidSSO")
 
@@ -228,7 +221,7 @@ class SsoLoginActivity : BaseActivity() {
     }
 
     private fun injectCasAssistScript(view: WebView?) {
-        val studentId = capturedUsername.ifEmpty { passedStudentId }
+        val studentId = submittedCredentials.first.ifEmpty { passedStudentId }
         val quotedStudentId = JSONObject.quote(studentId)
 
         // 安全合规加固：严禁向 WebView DOM 中注入明文密码（NFR-SEC-06）；仅对空学号框做辅助填充
@@ -327,8 +320,8 @@ class SsoLoginActivity : BaseActivity() {
                 CookieManager.getInstance().flush()
                 CookieSyncHelper.syncWebViewCookiesToJwgl()
 
-                val targetStudentId = capturedUsername.ifEmpty { passedStudentId }
-                Log.d(TAG, "Fetching student profile with studentId=$targetStudentId...")
+                val submitted = submittedCredentials
+                val targetStudentId = submitted.first.ifEmpty { passedStudentId }
 
                 var profile: StudentProfile? = null
                 var lastErr: Exception? = null
@@ -337,8 +330,7 @@ class SsoLoginActivity : BaseActivity() {
                 for (attempt in 1..3) {
                     try {
                         profile = JwglClient.fetchStudentProfile(
-                            fallbackStudentId = targetStudentId,
-                            context = this@SsoLoginActivity
+                            fallbackStudentId = targetStudentId
                         )
                         if (profile.studentId.isNotEmpty() || profile.name.isNotEmpty()) {
                             Log.d(TAG, "Fetched profile successfully on attempt $attempt: name=${profile.name}")
@@ -355,19 +347,19 @@ class SsoLoginActivity : BaseActivity() {
                     throw lastErr ?: IOException("未能解析到学生学籍信息")
                 }
 
-                val finalStudentId = profile.studentId.ifEmpty { targetStudentId }
-                if (finalStudentId.isNotEmpty()) {
-                    JwglClient.markSessionOwner(finalStudentId)
-                }
-                val finalPassword = capturedPassword.ifEmpty { passedPassword }
+                val finalStudentId = profile.studentId.ifBlank { targetStudentId }.trim()
+                if (finalStudentId.isBlank()) throw IOException("无法确认登录学号，请重新登录")
+                JwglClient.markSessionOwner(finalStudentId)
+                val finalPassword = matchingPassword(
+                    finalStudentId,
+                    submitted,
+                    passedStudentId to passedPassword,
+                    authPrefs.getStudentId() to authPrefs.getPassword()
+                )
 
                 // 3. 保存凭证与学籍信息（尊重用户在登录界面的记住密码/自动登录选择）
-                if (finalStudentId.isNotEmpty() && finalPassword.isNotEmpty()) {
-                    authPrefs.saveCredentials(finalStudentId, finalPassword, autoLogin = passedAutoLogin)
-                } else if (finalStudentId.isNotEmpty()) {
-                    authPrefs.saveCredentials(finalStudentId, authPrefs.getPassword(), autoLogin = passedAutoLogin)
-                }
-                cacheManager.saveProfile(profile)
+                authPrefs.saveCredentials(finalStudentId, finalPassword, autoLogin = passedAutoLogin)
+                cacheManager.saveProfile(profile, finalStudentId)
 
                 // 4. 若为初次登录，执行全校与个人课表初始化
                 if (!authPrefs.hasInitialSyncCompleted(finalStudentId)) {

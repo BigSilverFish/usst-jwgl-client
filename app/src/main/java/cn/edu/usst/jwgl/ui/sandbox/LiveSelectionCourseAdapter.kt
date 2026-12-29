@@ -273,8 +273,8 @@ class LiveSelectionCourseAdapter(
             tvTitle.text = "$clsCode · ${formatTeacherDisplay(tc.teacherInfo)}"
 
             when {
-                tc.capacity <= 0 && tc.teachingMode == "全校课表补充" -> {
-                    tvSeats.text = "全校参考"
+                !tc.hasSeatData -> {
+                    tvSeats.text = if (tc.teachingMode == "全校课表补充") "全校参考" else "余量未知"
                     tvSeats.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.surface_variant))
                     tvSeats.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
                 }

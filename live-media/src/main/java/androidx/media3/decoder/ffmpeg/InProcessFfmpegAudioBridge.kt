@@ -2,6 +2,7 @@ package androidx.media3.decoder.ffmpeg
 
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -89,10 +90,8 @@ object InProcessFfmpegAudioBridge {
                         val inBuf = decoder.dequeueInputBuffer() ?: break
                         madeProgress = true
                         inBuf.clear()
-                        val estSampleSize = extractor.sampleSize
-                            .takeIf { it > 0L && it <= 1_048_576L }
-                            ?.toInt()
-                            ?: 65536
+                        val sampleSize = if (Build.VERSION.SDK_INT >= 28) extractor.sampleSize else -1L
+                        val estSampleSize = sampleSize.takeIf { it in 1L..1_048_576L }?.toInt() ?: 65536
                         inBuf.ensureSpaceForWrite(estSampleSize.coerceAtLeast(16384))
                         val bufData = inBuf.data ?: error("DecoderInputBuffer has null data")
                         bufData.clear()

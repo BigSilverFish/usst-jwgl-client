@@ -9,9 +9,12 @@ import cn.edu.usst.jwgl.data.model.SelectionCourse
 import cn.edu.usst.jwgl.data.model.SelectionOperationResult
 import cn.edu.usst.jwgl.data.model.TeachingClass
 import cn.edu.usst.jwgl.data.network.CourseSelectionService
+import cn.edu.usst.jwgl.data.network.JwglClient
 import cn.edu.usst.jwgl.util.SelectionDiagnosticLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 实时手动单门课程安全换班事务执行器（无批量提交、无定时或后台蹲守）。
@@ -150,7 +153,31 @@ object ManualClassSwitchExecutor {
         return lastResult ?: Result.failure(IllegalStateException("查询已选课程失败"))
     }
 
-    suspend fun executeAtomicClassSwitch(
+    internal suspend fun switchClass(
+        context: Context,
+        owner: String,
+        oldSelected: SelectedCourseItem,
+        tab: SelectionCategoryTab,
+        selCtx: SelectionContext,
+        course: SelectionCourse,
+        targetId: String
+    ): AtomicSwitchResult = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val guard = ClassSwitchGuard.forAccount(app, owner, selCtx)
+        fun sessionMatches() = guard.stillOwner() && JwglClient.getSessionOwnerStudentId() == owner
+        guard.run(oldSelected.jxbId, targetId, refresh = {
+            if (!JwglClient.ensureSelectionSessionMatchesActiveAccount(app) || !sessionMatches()) {
+                return@run Result.failure(IllegalStateException("无法确认登录账号"))
+            }
+            CourseSelectionService.queryTeachingClasses(tab, selCtx, course, context = app, forceRefresh = true)
+        }) { target, classes, mark ->
+            executeAtomicClassSwitch(app, oldSelected, tab, selCtx, course, target, classes, mark, ::sessionMatches) {
+                guard.stillOwner() && CourseSelectionService.recoverSelectionSession(app, warmIndex = true)
+            }
+        }
+    }
+
+    private suspend fun executeAtomicClassSwitch(
         context: Context,
         oldSelected: SelectedCourseItem,
         tab: SelectionCategoryTab,
@@ -158,6 +185,8 @@ object ManualClassSwitchExecutor {
         course: SelectionCourse,
         newSec: TeachingClass,
         allClasses: List<TeachingClass>,
+        mark: (String) -> Unit,
+        stillOwner: () -> Boolean,
         sessionRefresh: (suspend () -> Boolean)? = null
     ): AtomicSwitchResult {
         val appCtx = context.applicationContext
@@ -171,8 +200,7 @@ object ManualClassSwitchExecutor {
         }
 
         val rollbackSection = allClasses.firstOrNull {
-            (oldSelected.jxbId.isNotBlank() && it.jxbId == oldSelected.jxbId) ||
-                (oldSelected.className.isNotBlank() && it.className.equals(oldSelected.className, ignoreCase = true))
+            it.jxbId == oldSelected.jxbId && it.doJxbId.isNotBlank()
         } ?: TeachingClass(
             jxbId = oldSelected.jxbId,
             doJxbId = oldSelected.doJxbId.ifBlank { oldSelected.jxbId },
@@ -190,7 +218,8 @@ object ManualClassSwitchExecutor {
         )
 
         suspend fun dropOld(): Result<SelectionOperationResult> = try {
-            CourseSelectionService.dropCourse(oldSelected, appCtx)
+            if (!stillOwner()) throw CancellationException("账号已切换")
+            CourseSelectionService.dropCourse(oldSelected, appCtx, stillOwner)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -198,7 +227,8 @@ object ManualClassSwitchExecutor {
         }
 
         suspend fun selectSec(sec: TeachingClass): Result<SelectionOperationResult> = try {
-            CourseSelectionService.selectCourse(tab, selCtx, course, sec, appCtx)
+            if (!stillOwner()) throw CancellationException("账号已切换")
+            CourseSelectionService.selectCourse(tab, selCtx, course, sec, appCtx, stillOwner)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -276,6 +306,7 @@ object ManualClassSwitchExecutor {
         }
 
         // Step 2: Select new class
+        mark("选入新班")
         var newFailMsg = "名额已满"
         var hadUncertainNewSelect = false
         for (attempt in 1..SWITCH_NEW_SELECT_MAX_ATTEMPTS) {
@@ -329,6 +360,7 @@ object ManualClassSwitchExecutor {
         }
 
         // Step 3: Roll back to original class
+        mark("恢复原班")
         var rbFailMsg = "回滚响应失败"
         var hadUncertainRollback = false
         for (rbAttempt in 1..ROLLBACK_MAX_ATTEMPTS) {

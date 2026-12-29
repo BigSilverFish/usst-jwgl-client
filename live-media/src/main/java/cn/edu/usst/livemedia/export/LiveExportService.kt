@@ -22,13 +22,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,15 +40,39 @@ object LiveExportRepository {
 
     internal val stopRecordingSignal = AtomicBoolean(false)
 
-    internal fun updateState(newState: ExportTaskState) {
+    private var committing = false
+
+    @Synchronized internal fun begin(newState: ExportTaskState) {
+        committing = false
         _state.value = newState
+    }
+
+    @Synchronized internal fun updateState(newState: ExportTaskState): Boolean {
+        val current = _state.value
+        if (newState.taskId != current.taskId || current.status != ExportStatus.RUNNING) return false
+        _state.value = newState
+        return true
+    }
+
+    // Claim the file before publishing it. Cancellation and commit are mutually exclusive.
+    @Synchronized internal fun beginCommit(taskId: String) {
+        val current = _state.value
+        if (current.taskId != taskId || current.status != ExportStatus.RUNNING || committing) {
+            throw CancellationException("导出已取消")
+        }
+        committing = true
+    }
+
+    @Synchronized internal fun cancelRunning(): Boolean {
+        if (committing) return false
+        return updateState(_state.value.copy(status = ExportStatus.CANCELLED, detailMessage = "已取消导出"))
     }
 
     fun requestStopLiveRecording() {
         stopRecordingSignal.set(true)
     }
 
-    fun resetIdle() {
+    @Synchronized fun resetIdle() {
         if (_state.value.status != ExportStatus.RUNNING) {
             _state.value = ExportTaskState()
         }
@@ -127,14 +152,11 @@ class LiveExportService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL_EXPORT -> {
-                activeJob?.cancel()
-                LiveExportRepository.updateState(
-                    LiveExportRepository.state.value.copy(
-                        status = ExportStatus.CANCELLED,
-                        detailMessage = "已取消导出"
-                    )
-                )
-                stopSelf()
+                if (LiveExportRepository.cancelRunning()) activeJob?.cancel()
+                if (activeJob?.isActive != true) {
+                    stopForegroundCompat()
+                    stopSelf()
+                }
             }
 
             ACTION_STOP_RECORDING -> {
@@ -178,7 +200,7 @@ class LiveExportService : Service() {
             put("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
         }
 
-        LiveExportRepository.updateState(
+        LiveExportRepository.begin(
             ExportTaskState(
                 taskId = taskId,
                 title = title,
@@ -190,12 +212,17 @@ class LiveExportService : Service() {
 
         activeJob = serviceScope.launch {
             var target: PendingMediaTarget? = null
+            fun commit(file: PendingMediaTarget): SavedFileResult {
+                ensureActive()
+                LiveExportRepository.beginCommit(taskId)
+                return file.commit()
+            }
             try {
                 val safeTitle = sanitizeFilename(title)
                 val savedResult = when (kind) {
                     ExportKind.MP4 -> {
                         target = MediaStoreSaver.openTarget(this@LiveExportService, MediaBucket.VIDEO, "$safeTitle.mp4", "video/mp4")
-                        downloadDirectMp4(url, headers, target) { pct, loaded, total ->
+                        downloadDirectMp4(okHttpClient, url, headers, target.outputStream) { pct, loaded, total ->
                             val detail = if (pct != null) {
                                 "正在下载原画 MP4 ($pct% · ${formatMb(loaded)}/${formatMb(total)} MB)"
                             } else {
@@ -203,7 +230,7 @@ class LiveExportService : Service() {
                             }
                             publishProgress(taskId, title, kind, pct, loaded, total, detail)
                         }
-                        target.commit()
+                        commit(target)
                     }
 
                     ExportKind.M4A -> {
@@ -216,9 +243,9 @@ class LiveExportService : Service() {
                         ) { prog ->
                             publishProgress(taskId, title, kind, prog.percent, prog.loadedBytes, prog.totalBytes, prog.message)
                         }
-                        val saved = target.commit()
+                        val saved = commit(target)
                         val summary = "音频已保存 (${formatMb(res.audioBytes)} MB · ${res.strategy} · 仅下 ${formatMb(res.downloadedBytes)} MB)"
-                        LiveExportRepository.updateState(
+                        val published = LiveExportRepository.updateState(
                             ExportTaskState(
                                 taskId = taskId,
                                 title = title,
@@ -231,7 +258,7 @@ class LiveExportService : Service() {
                                 outputUriString = saved.uri.toString()
                             )
                         )
-                        showCompletionNotification("纯音频导出完成", "${saved.displayName} (${saved.displayPath})")
+                        if (published) showCompletionNotification("纯音频导出完成", "${saved.displayName} (${saved.displayPath})")
                         return@launch
                     }
 
@@ -255,7 +282,7 @@ class LiveExportService : Service() {
                                 "正在录制直播 FLV (${sec}s · ${formatMb(prog.bytesWritten)} MB)..."
                             )
                         }
-                        target.commit()
+                        commit(target)
                     }
 
                     ExportKind.HLS -> {
@@ -263,11 +290,11 @@ class LiveExportService : Service() {
                         HlsStreamExporter.exportToStream(okHttpClient, url, headers, target.outputStream) { pct, bytes, msg ->
                             publishProgress(taskId, title, kind, pct, bytes, 0L, msg)
                         }
-                        target.commit()
+                        commit(target)
                     }
                 }
 
-                LiveExportRepository.updateState(
+                val published = LiveExportRepository.updateState(
                     ExportTaskState(
                         taskId = taskId,
                         title = title,
@@ -278,7 +305,7 @@ class LiveExportService : Service() {
                         outputUriString = savedResult.uri.toString()
                     )
                 )
-                showCompletionNotification("导出完成", "${savedResult.displayName} -> ${savedResult.displayPath}")
+                if (published) showCompletionNotification("导出完成", "${savedResult.displayName} -> ${savedResult.displayPath}")
             } catch (_: CancellationException) {
                 target?.abort()
                 LiveExportRepository.updateState(
@@ -292,7 +319,7 @@ class LiveExportService : Service() {
                 )
             } catch (t: Throwable) {
                 target?.abort()
-                LiveExportRepository.updateState(
+                val published = LiveExportRepository.updateState(
                     ExportTaskState(
                         taskId = taskId,
                         title = title,
@@ -301,46 +328,15 @@ class LiveExportService : Service() {
                         detailMessage = t.message ?: "导出失败"
                     )
                 )
-                showCompletionNotification("导出失败", t.message ?: "未知错误")
+                if (published) showCompletionNotification("导出失败", t.message ?: "未知错误")
             } finally {
-                stopForegroundCompat()
-                stopSelf()
-            }
-        }
-    }
-
-    private fun downloadDirectMp4(
-        url: String,
-        headers: Map<String, String>,
-        target: PendingMediaTarget,
-        onProgress: (Int?, Long, Long) -> Unit
-    ) {
-        val builder = Request.Builder().url(url)
-        headers.forEach { (k, v) -> if (v.isNotBlank()) builder.header(k, v) }
-        okHttpClient.newCall(builder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("下载失败 (HTTP ${resp.code})")
-            val body = resp.body ?: throw IOException("响应体为空")
-            val total = body.contentLength().coerceAtLeast(0L)
-            val input = body.byteStream()
-            val buf = ByteArray(64 * 1024)
-            var loaded = 0L
-            var lastNotify = 0L
-            while (true) {
-                val read = input.read(buf)
-                if (read == -1) break
-                if (read > 0) {
-                    target.outputStream.write(buf, 0, read)
-                    loaded += read
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotify >= 300L) {
-                        lastNotify = now
-                        val pct = if (total > 0L) ((loaded * 100L) / total).toInt().coerceIn(0, 99) else null
-                        onProgress(pct, loaded, total)
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    if (LiveExportRepository.state.value.taskId == taskId) {
+                        stopForegroundCompat()
+                        stopSelf()
                     }
                 }
             }
-            target.outputStream.flush()
-            onProgress(100, loaded, total)
         }
     }
 
@@ -353,7 +349,7 @@ class LiveExportService : Service() {
         total: Long,
         detail: String
     ) {
-        LiveExportRepository.updateState(
+        val published = LiveExportRepository.updateState(
             ExportTaskState(
                 taskId = taskId,
                 title = title,
@@ -365,6 +361,7 @@ class LiveExportService : Service() {
                 detailMessage = detail
             )
         )
+        if (!published) return
         val nm = getSystemService(NotificationManager::class.java)
         nm.notify(NOTIFICATION_ID, buildNotification(title, detail, percent, kind == ExportKind.FLV))
     }
@@ -383,7 +380,7 @@ class LiveExportService : Service() {
     }
 
     private fun stopForegroundCompat() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     private fun buildNotification(

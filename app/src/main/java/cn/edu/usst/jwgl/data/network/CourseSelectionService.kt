@@ -183,8 +183,10 @@ object CourseSelectionService {
     private suspend fun executeWithSessionRecovery(
         req: Request,
         context: Context?,
-        warmIndexOnRecover: Boolean = true
+        warmIndexOnRecover: Boolean = true,
+        stillOwner: () -> Boolean = { true }
     ): Quad<Int, Boolean, String, String> {
+        check(stillOwner()) { "账号已变更，已停止提交" }
         val first = JwglClient.selectionClient.newCall(req).execute().use { resp ->
             Quad(resp.code, resp.isSuccessful, resp.request.url.toString(), resp.body?.string() ?: "")
         }
@@ -195,7 +197,7 @@ object CourseSelectionService {
             cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(
                 context, "SESSION_DROP", "检测到掉登录 path=$path code=${first.first}，触发自动续签"
             )
-            if (recoverSelectionSession(context, warmIndex = warmIndexOnRecover)) {
+            if (stillOwner() && recoverSelectionSession(context, warmIndex = warmIndexOnRecover) && stillOwner()) {
                 return JwglClient.selectionClient.newCall(req).execute().use { resp ->
                     Quad(resp.code, resp.isSuccessful, resp.request.url.toString(), resp.body?.string() ?: "")
                 }
@@ -1045,7 +1047,7 @@ object CourseSelectionService {
         }
     }
 
-    private fun parseTeachingClass(item: JSONObject, course: SelectionCourse): TeachingClass {
+    internal fun parseTeachingClass(item: JSONObject, course: SelectionCourse): TeachingClass {
         Log.d(TAG, "TeachingClass raw JSON: $item")
         val jxbId = item.optString("jxb_id", "")
         val doJxbId = item.optString("do_jxb_id", jxbId)
@@ -1069,8 +1071,8 @@ object CourseSelectionService {
         val location = SelectionScheduleFormatter.sanitizeLocation(item.optString("jxdd", ""))
         val campus = item.optString("xqumc", "")
         val capacity = item.optInt("jxbrl", 0)
-        val selectedCount = item.optInt("yxzrs", 0)
-        val remaining = (capacity - selectedCount).coerceAtLeast(0)
+        val selectedCount = item.optString("yxzrs").trim().toIntOrNull()?.takeIf { it >= 0 } ?: -1
+        val remaining = if (capacity > 0 && selectedCount >= 0) (capacity - selectedCount).coerceAtLeast(0) else 0
         val credit = item.optDouble("xf", course.credit)
         val college = item.optString("kkxymc", "")
         val mode = item.optString("jxms", "")
@@ -1107,7 +1109,8 @@ object CourseSelectionService {
         selectionContext: SelectionContext,
         course: SelectionCourse,
         section: TeachingClass,
-        context: Context? = null
+        context: Context? = null,
+        stillOwner: () -> Boolean = { true }
     ): Result<SelectionOperationResult> = withContext(Dispatchers.IO) {
         if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
             return@withContext Result.success(
@@ -1154,7 +1157,7 @@ object CourseSelectionService {
                 .build()
 
             val startMs = System.currentTimeMillis()
-            val (respCode, isSuccessful, finalUrl, body) = executeWithSessionRecovery(req, context, warmIndexOnRecover = true)
+            val (respCode, isSuccessful, finalUrl, body) = executeWithSessionRecovery(req, context, stillOwner = stillOwner)
             val costMs = System.currentTimeMillis() - startMs
             Log.d(TAG, "selectCourse: code=$respCode, len=${body.length}, costMs=$costMs")
 
@@ -1376,7 +1379,8 @@ object CourseSelectionService {
      */
     suspend fun dropCourse(
         item: SelectedCourseItem,
-        context: Context? = null
+        context: Context? = null,
+        stillOwner: () -> Boolean = { true }
     ): Result<SelectionOperationResult> = withContext(Dispatchers.IO) {
         if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
             return@withContext Result.success(
@@ -1403,7 +1407,7 @@ object CourseSelectionService {
                 .build()
 
             val startMs = System.currentTimeMillis()
-            val (respCode, isSuccessful, finalUrl, body) = executeWithSessionRecovery(req, context, warmIndexOnRecover = true)
+            val (respCode, isSuccessful, finalUrl, body) = executeWithSessionRecovery(req, context, stillOwner = stillOwner)
             val costMs = System.currentTimeMillis() - startMs
             Log.d(TAG, "dropCourse: code=$respCode, len=${body.length}, costMs=$costMs")
             cn.edu.usst.jwgl.util.SelectionDiagnosticLogger.record(

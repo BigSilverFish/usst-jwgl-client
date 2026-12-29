@@ -79,7 +79,7 @@ class AuthPreferences(private val context: Context) {
      * Volatile RAM-only SharedPreferences used only when Android Keystore is permanently broken on the device.
      * Ensures credentials are NEVER written to disk in plaintext.
      */
-    private class InMemorySharedPreferences : SharedPreferences {
+    internal class InMemorySharedPreferences : SharedPreferences {
         private val map = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
         override fun getAll(): MutableMap<String, *> = HashMap(map)

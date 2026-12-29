@@ -55,7 +55,6 @@ sealed class HeroCourseStatus {
 object NextCourseResolver {
 
     private const val DAY_MS = 24L * 3600L * 1000L
-    private const val EXAM_DURATION_FALLBACK_MS = 2L * 3600L * 1000L
 
     fun resolve(
         context: Context,
@@ -226,11 +225,13 @@ object NextCourseResolver {
         val exams = cache.getExams(xnm, xqmParam).ifEmpty {
             cache.getExams(xnm, parsedSem.second)
         }
-        if (exams.isEmpty()) return null
+        return nextExam(exams, nowMs)
+    }
 
+    internal fun nextExam(exams: List<ExamItem>, nowMs: Long): HeroCourseStatus.ExamCountdown? {
         val upcoming = exams.mapNotNull { exam ->
             val startMs = exam.getExamStartTimeMillis() ?: return@mapNotNull null
-            if (startMs + EXAM_DURATION_FALLBACK_MS < nowMs) return@mapNotNull null
+            if (nowMs >= exam.getExamEndTimeMillis(startMs)) return@mapNotNull null
             exam to startMs
         }.minByOrNull { it.second } ?: return null
 

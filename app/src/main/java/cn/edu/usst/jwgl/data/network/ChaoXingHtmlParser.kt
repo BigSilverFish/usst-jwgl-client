@@ -7,6 +7,7 @@ import cn.edu.usst.jwgl.data.model.ChaoXingExam
 import cn.edu.usst.jwgl.data.model.ChaoXingWork
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import okio.ByteString.Companion.encodeUtf8
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 import java.util.Locale
@@ -676,21 +677,7 @@ object ChaoXingHtmlParser {
      * 兼容 Base64 编码 (兼容 Android 运行期与 JVM 单元测试)
      */
     fun encodeAttachmentName(jsonStr: String): String {
-        val urlEncoded = URLEncoder.encode(jsonStr, "UTF-8")
-        val bytes = urlEncoded.toByteArray(Charsets.UTF_8)
-        val androidB64 = try {
-            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            null
-        }
-        if (!androidB64.isNullOrBlank()) {
-            return androidB64
-        }
-        return try {
-            java.util.Base64.getEncoder().encodeToString(bytes)
-        } catch (_: Throwable) {
-            ""
-        }
+        return URLEncoder.encode(jsonStr, "UTF-8").encodeUtf8().base64()
     }
 
     /**

@@ -42,6 +42,11 @@ import kotlin.math.max
  * Shared UI building blocks for standalone AI chat and tutor activities.
  */
 object AiChatUiHelper {
+    interface ChatActions {
+        @android.webkit.JavascriptInterface fun onCopy(turnIndex: Int)
+        @android.webkit.JavascriptInterface fun onRegenerate()
+        @android.webkit.JavascriptInterface fun onSuggestionClick(label: String, prompt: String)
+    }
 
     const val VIEWER_ASSET_URL = "file:///android_asset/ai_viewer/viewer.html"
     const val STREAM_RENDER_INTERVAL_MS = 140L
@@ -443,7 +448,7 @@ object AiChatUiHelper {
     fun configureChatWebView(
         webView: WebView,
         surfaceColor: Int,
-        bridge: Any,
+        bridge: ChatActions,
         onPageReady: () -> Unit
     ) {
         webView.apply {

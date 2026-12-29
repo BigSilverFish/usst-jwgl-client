@@ -291,7 +291,7 @@ object CalendarExportHelper {
 
             for (exam in list) {
                 val startMillis = exam.getExamStartTimeMillis() ?: continue
-                val endMillis = parseExamEndTimeMillis(exam, startMillis)
+                val endMillis = exam.getExamEndTimeMillis(startMillis)
 
                 val locationText = if (exam.seatNumber.isNotBlank()) {
                     "${exam.location} (座位号: ${exam.seatNumber})"
@@ -478,7 +478,7 @@ object CalendarExportHelper {
 
             for (exam in exams) {
                 val startMillis = exam.getExamStartTimeMillis() ?: continue
-                val endMillis = parseExamEndTimeMillis(exam, startMillis)
+                val endMillis = exam.getExamEndTimeMillis(startMillis)
 
                 val startDt = sdfIcs.format(Date(startMillis))
                 val endDt = sdfIcs.format(Date(endMillis))
@@ -522,32 +522,6 @@ object CalendarExportHelper {
 
             appendLine("END:VCALENDAR")
         }
-    }
-
-    private fun parseExamEndTimeMillis(exam: ExamItem, startMillis: Long): Long {
-        val rangeStr = exam.getTimeRangeString()
-        val parts = rangeStr.split("-", "~", "至")
-        if (parts.size >= 2) {
-            val endStr = parts[1].trim()
-            val timeParts = endStr.split(":")
-            if (timeParts.size >= 2) {
-                val hour = timeParts[0].toIntOrNull()
-                val min = timeParts[1].toIntOrNull()
-                if (hour != null && min != null) {
-                    val cal = Calendar.getInstance(Locale.CHINA).apply {
-                        timeInMillis = startMillis
-                        set(Calendar.HOUR_OF_DAY, hour)
-                        set(Calendar.MINUTE, min)
-                        set(Calendar.SECOND, 0)
-                    }
-                    if (cal.timeInMillis > startMillis) {
-                        return cal.timeInMillis
-                    }
-                }
-            }
-        }
-        // Fallback: 2 hours standard duration
-        return startMillis + (2 * 3600 * 1000L)
     }
 
     private fun escapeIcs(text: String): String {

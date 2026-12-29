@@ -137,9 +137,9 @@ class AiChatActivity : BaseActivity() {
         }
     }
 
-    private inner class ChatBridge {
+    private inner class ChatBridge : AiChatUiHelper.ChatActions {
         @JavascriptInterface
-        fun onCopy(turnIndex: Int) {
+        override fun onCopy(turnIndex: Int) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val text = uiTurns.getOrNull(turnIndex)?.markdown?.takeIf { it.isNotBlank() } ?: return@runOnUiThread
@@ -150,7 +150,7 @@ class AiChatActivity : BaseActivity() {
         }
 
         @JavascriptInterface
-        fun onRegenerate() {
+        override fun onRegenerate() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 regenerateLastReply()
@@ -158,7 +158,7 @@ class AiChatActivity : BaseActivity() {
         }
 
         @JavascriptInterface
-        fun onSuggestionClick(label: String, prompt: String) {
+        override fun onSuggestionClick(label: String, prompt: String) {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) {
@@ -561,6 +561,7 @@ class AiChatActivity : BaseActivity() {
     }
 
     private fun sendMessage(userText: String, images: List<String>) {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (activeJob?.isActive == true || !settingsStore.hasUsableLlmConfig()) return
         if (currentSessionTitle.isBlank()) {
             currentSessionTitle = AiChatSessionStore.deriveTitle(userText, images.size)
@@ -587,6 +588,7 @@ class AiChatActivity : BaseActivity() {
     }
 
     private fun regenerateLastReply() {
+        if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (activeJob?.isActive == true || !settingsStore.hasUsableLlmConfig()) return
         if (uiTurns.isEmpty()) return
         if (uiTurns.last().role == "assistant") {

@@ -21,6 +21,9 @@ data class ExamItem(
     val semesterTitle: String = "",    // 学年学期综合标题
     val remarks: String = ""           // 备注 (bz)
 ) : Serializable {
+    private companion object {
+        val explicitRange = Regex("""(\d{1,2}:\d{2})(?::\d{2})?\s*([-~至～–—])\s*(\d{1,2}):(\d{2})""")
+    }
 
     /**
      * 从 examTime (如 "2027-01-18 09:00-11:00" 或 "2027-01-18(09:00-11:00)") 提取日期 yyyy-MM-dd
@@ -60,9 +63,10 @@ data class ExamItem(
     }
 
     fun getTimeRangeString(): String {
-        val timeMatch = Regex("(\\d{1,2}:\\d{2}\\s*[-~至]\\s*\\d{1,2}:\\d{2})").find(examTime)
+        val timeMatch = explicitRange.find(examTime)
         if (timeMatch != null) {
-            return timeMatch.value.replace(" ", "")
+            val (start, separator, hour, minute) = timeMatch.destructured
+            return "$start$separator$hour:$minute"
         }
         return when (getSessionIndex()) {
             1 -> "09:00-11:00"
@@ -106,19 +110,25 @@ data class ExamItem(
         }
     }
 
-    /**
-     * 获取距离开考的倒计时展示文本
-     */
-    fun getCountdownString(): String {
+    /** Only use an explicit, valid end time. The session display defaults are not exam data. */
+    fun getExamEndTimeMillis(startMillis: Long): Long {
+        val fallback = startMillis + 2 * 3_600_000L
+        val match = explicitRange.find(examTime) ?: return fallback
+        val hour = match.groupValues[3].toInt()
+        val minute = match.groupValues[4].toInt()
+        if (hour !in 0..23 || minute !in 0..59) return fallback
+        val end = java.util.Calendar.getInstance(Locale.CHINA).apply {
+            timeInMillis = startMillis
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+        }.timeInMillis
+        return if (end > startMillis) end else fallback
+    }
+
+    fun getCountdownString(now: Long = System.currentTimeMillis()): String {
         val startMillis = getExamStartTimeMillis() ?: return ""
-        val now = System.currentTimeMillis()
         val diff = startMillis - now
-        if (diff < 0) {
-            if (diff > -2 * 3600 * 1000L) {
-                return "考试进行中"
-            }
-            return "已结束"
-        }
+        if (diff <= 0) return if (now < getExamEndTimeMillis(startMillis)) "考试进行中" else "已结束"
         val days = (diff / (1000 * 60 * 60 * 24)).toInt()
         val hours = ((diff / (1000 * 60 * 60)) % 24).toInt()
         val minutes = ((diff / (1000 * 60)) % 60).toInt()

@@ -18,6 +18,7 @@ import cn.edu.usst.jwgl.util.InitialSyncHelper
 import cn.edu.usst.jwgl.util.UpdateDialogHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LoginActivity : BaseActivity() {
 
@@ -148,9 +149,7 @@ class LoginActivity : BaseActivity() {
             }
 
             val autoLogin = binding.cbAutoLogin.isChecked
-            authPrefs.saveCredentials(studentId, password, autoLogin)
-
-            performLogin(studentId, password, isAuto = false)
+            performLogin(studentId, password, isAuto = false, autoLogin = autoLogin)
         }
 
         binding.btnSsoLogin.setOnClickListener {
@@ -196,14 +195,18 @@ class LoginActivity : BaseActivity() {
         finish()
     }
 
-    private fun performLogin(studentId: String, password: String, isAuto: Boolean = false) {
+    private fun performLogin(studentId: String, password: String, isAuto: Boolean, autoLogin: Boolean = isAuto) {
         setLoadingState(true, isAuto)
 
         lifecycleScope.launch {
-            val result = JwglClient.login(studentId, password)
+            val result = withContext(Dispatchers.IO) {
+                loginAndCommit(studentId, authenticate = { JwglClient.login(studentId, password) }) { profile ->
+                    if (!isAuto) authPrefs.saveCredentials(studentId, password, autoLogin)
+                    cacheManager.saveProfile(profile, studentId)
+                }
+            }
 
             result.onSuccess { profile ->
-                cacheManager.saveProfile(profile)
                 if (!authPrefs.hasInitialSyncCompleted(studentId)) {
                     InitialSyncHelper.performInitialSync(this@LoginActivity, studentId) { statusMsg ->
                         binding.tvLoadingStatus.text = statusMsg

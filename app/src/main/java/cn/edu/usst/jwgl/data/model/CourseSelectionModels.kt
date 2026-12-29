@@ -263,13 +263,14 @@ data class TeachingClass(
     val location: String,        // jxdd (如 一教506)
     val campus: String,          // xqumc
     val capacity: Int,           // jxbrl (容量)
-    val selectedCount: Int,      // yxzrs (已选人数)
+    val selectedCount: Int,      // yxzrs (已选人数，-1 表示未知)
     val remainingCapacity: Int,  // 余量 (max(0, capacity - selectedCount))
     val credit: Double,          // xf
     val collegeName: String,     // kkxymc (开课学院)
     val teachingMode: String,    // jxms
     var isChosenByStudent: Boolean = false // 当前学生是否已选该班
 ) : Serializable {
+    val hasSeatData: Boolean get() = capacity > 0 && selectedCount >= 0
 
     /**
      * 格式化为规范的“教学班01”、“教学班02”等显示名称
