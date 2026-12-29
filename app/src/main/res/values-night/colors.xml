@@ -51,6 +51,12 @@
     <color name="grade_orange_text">#FDE047</color>
     <color name="grade_red_bg">#421619</color>
     <color name="grade_red_text">#FCA5A5</color>
+    <color name="grade_progress_track">#2E333D</color>
+    <color name="grade_green_bar">#4ADE80</color>
+    <color name="grade_blue_bar">#60A5FA</color>
+    <color name="grade_purple_bar">#C084FC</color>
+    <color name="grade_orange_bar">#FBBF24</color>
+    <color name="grade_red_bar">#F87171</color>
 
     <color name="color_today_bg">#4A1B20</color>
     <color name="color_today_text">#FFB4AB</color>
