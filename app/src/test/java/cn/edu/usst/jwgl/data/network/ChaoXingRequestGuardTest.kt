@@ -1,6 +1,5 @@
 package cn.edu.usst.jwgl.data.network
 
-import cn.edu.usst.jwgl.ui.tronclass.DualPlatformRiskGate
 import cn.edu.usst.jwgl.util.ChaoXingRiskControlException
 import cn.edu.usst.jwgl.util.getFriendlyErrorMessage
 import okhttp3.Request
@@ -123,16 +122,6 @@ class ChaoXingRequestGuardTest {
             .build()
         val defaulted = ChaoXingRequestGuard.applyDefaultHeaders(withoutUa)
         assertEquals(ChaoXingRequestGuard.DEFAULT_MOBILE_WEB_UA, defaulted.header("User-Agent"))
-    }
-
-    @Test
-    fun dualPlatformRiskGate_requiresExactAckText() {
-        assertTrue(DualPlatformRiskGate.isAckTextValid("我已知晓"))
-        assertTrue(DualPlatformRiskGate.isAckTextValid("  我已知晓  "))
-        assertFalse(DualPlatformRiskGate.isAckTextValid(""))
-        assertFalse(DualPlatformRiskGate.isAckTextValid(null))
-        assertFalse(DualPlatformRiskGate.isAckTextValid("已知晓"))
-        assertFalse(DualPlatformRiskGate.isAckTextValid("我已知晓风险"))
     }
 
     @Test

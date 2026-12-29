@@ -1,9 +1,5 @@
 package cn.edu.usst.jwgl.ui.tronclass
 
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -58,28 +54,32 @@ class TronClassBulletinAdapter(
         fun bind(b: UnifiedBulletin, multiPlatform: Boolean) {
             val context = binding.root.context
 
-            // 1. 课程名外标签 (有课程名时显示，无时隐藏)
+            // 1. 方案一：左侧平台细色条 + 顶部独立 meta 行（胶囊徽标 + 课程名外标签）
+            LearningPlatformBadgeHelper.applyLeftAccentBar(
+                barView = binding.viewBulletinPlatformBar,
+                platform = b.platform,
+                isMultiPlatformMode = multiPlatform,
+                showInSinglePlatform = false
+            )
+            LearningPlatformBadgeHelper.applyPlatformPills(
+                tcBadge = binding.tvBulletinPlatformTc,
+                cxBadge = binding.tvBulletinPlatformCx,
+                platform = b.platform,
+                isMultiPlatformMode = multiPlatform
+            )
+
             val cName = b.courseName.trim()
-            if (cName.isNotBlank() && cName != "全校通知") {
+            val hasCourseTag = cName.isNotBlank() && cName != "全校通知"
+            if (hasCourseTag) {
                 binding.layoutBulletinCourseTag.visibility = View.VISIBLE
                 binding.tvBulletinCourseName.text = cName
             } else {
                 binding.layoutBulletinCourseTag.visibility = View.GONE
             }
+            binding.layoutBulletinMetaRow.visibility = if (multiPlatform || hasCourseTag) View.VISIBLE else View.GONE
 
-            // 2. 标题行与平台微徽标
-            if (multiPlatform) {
-                val badgeText = if (b.platform.isChaoXing) "【学习通】" else "【畅课】"
-                val badgeColor = b.platform.getBrandColor()
-                val ssb = SpannableStringBuilder(badgeText).apply {
-                    setSpan(ForegroundColorSpan(badgeColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                ssb.append(b.title.ifBlank { "课程通知" })
-                binding.tvBulletinTitle.text = ssb
-            } else {
-                binding.tvBulletinTitle.text = b.title.ifBlank { "课程通知" }
-            }
+            // 2. 纯净标题（不再拼接【畅课】/【学习通】文字括号）
+            binding.tvBulletinTitle.text = b.title.ifBlank { "课程通知" }
 
             binding.tvBulletinDate.text = b.publishTimeText ?: ""
 

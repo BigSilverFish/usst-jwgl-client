@@ -2,10 +2,6 @@ package cn.edu.usst.jwgl.ui.tronclass
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
@@ -65,19 +61,20 @@ class TronClassTodoAdapter(
         fun bind(todo: UnifiedTodo, multiPlatform: Boolean) {
             val context = binding.root.context
 
-            // 1. 课程名称与平台徽章 (支持双轨模式动态徽标)
-            if (multiPlatform) {
-                val badgeText = if (todo.platform.isChaoXing) "【学习通】" else "【畅课】"
-                val badgeColor = todo.platform.getBrandColor()
-                val ssb = SpannableStringBuilder(badgeText).apply {
-                    setSpan(ForegroundColorSpan(badgeColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                ssb.append(todo.cleanCourseName)
-                binding.tvCourseName.text = ssb
-            } else {
-                binding.tvCourseName.text = todo.cleanCourseName
-            }
+            // 1. 方案一：左侧平台细色条 + 胶囊微徽标 + 纯净课程名（去除【畅课】/【学习通】文字括号）
+            LearningPlatformBadgeHelper.applyLeftAccentBar(
+                barView = binding.viewTodoPlatformBar,
+                platform = todo.platform,
+                isMultiPlatformMode = multiPlatform,
+                showInSinglePlatform = false
+            )
+            LearningPlatformBadgeHelper.applyPlatformPills(
+                tcBadge = binding.tvTodoPlatformTc,
+                cxBadge = binding.tvTodoPlatformCx,
+                platform = todo.platform,
+                isMultiPlatformMode = multiPlatform
+            )
+            binding.tvCourseName.text = todo.cleanCourseName
 
             binding.tvTodoTitle.text = todo.cleanTitle
             binding.tvDeadline.text = "截止: ${todo.getFormattedDeadline()}"

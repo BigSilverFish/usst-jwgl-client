@@ -65,7 +65,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="20dp">
+                        android:paddingHorizontal="20dp"
+                        android:paddingVertical="18dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -79,21 +80,68 @@
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
-                                <TextView
-                                    android:id="@+id/tvTronClassUserName"
+                                <LinearLayout
+                                    android:id="@+id/llTronClassHeroStatus"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="同学"
+                                    android:layout_marginBottom="4dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <View
+                                        android:id="@+id/viewTronClassHeroDot"
+                                        android:layout_width="6dp"
+                                        android:layout_height="6dp"
+                                        android:layout_marginEnd="6dp"
+                                        android:background="@drawable/bg_badge_rounded"
+                                        android:backgroundTint="#86EFAC" />
+
+                                    <TextView
+                                        android:id="@+id/tvTronClassHeroStatus"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:ellipsize="end"
+                                        android:maxLines="1"
+                                        android:text="课程门户"
+                                        android:textColor="#D9FFFFFF"
+                                        android:textSize="12sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tvTronClassHeroPlatformPill"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="6dp"
+                                        android:background="@drawable/bg_hero_platform_pill"
+                                        android:paddingHorizontal="6dp"
+                                        android:paddingVertical="1.5dp"
+                                        android:text="畅课"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="10.5sp"
+                                        android:textStyle="bold"
+                                        android:visibility="gone" />
+
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/tvTronClassHeroTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="今日暂无课程"
                                     android:textColor="#FFFFFF"
                                     android:textSize="20sp"
                                     android:textStyle="bold" />
 
                                 <TextView
-                                    android:id="@+id/tvTronClassUserNo"
-                                    android:layout_width="wrap_content"
+                                    android:id="@+id/tvTronClassHeroSubtitle"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="3dp"
-                                    android:text="学号: --"
+                                    android:layout_marginTop="4dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="正在读取课表状态..."
                                     android:textColor="#E0FFFFFF"
                                     android:textSize="13sp" />
 
@@ -102,16 +150,19 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnTronClassSmartSign"
                                 android:layout_width="wrap_content"
-                                android:layout_height="36dp"
+                                android:layout_height="wrap_content"
+                                android:minHeight="36dp"
+                                android:layout_marginStart="12dp"
                                 android:backgroundTint="#FFFFFF"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
                                 android:paddingHorizontal="12dp"
-                                android:paddingVertical="0dp"
-                                android:text="课堂签到"
+                                android:paddingVertical="4dp"
+                                android:text="口令签到"
                                 android:textColor="@color/primary"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
+                                android:visibility="gone"
                                 app:cornerRadius="18dp"
                                 app:icon="@drawable/ic_location"
                                 app:iconGravity="textStart"
@@ -123,60 +174,12 @@
 
                         </LinearLayout>
 
-                        <!-- Active Rollcall Ongoing Course Banner inside Hero Card -->
-                        <LinearLayout
-                            android:id="@+id/llTronClassHeroRollcall"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="14dp"
-                            android:background="@drawable/bg_badge_rounded"
-                            android:backgroundTint="#25FFFFFF"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackground"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="9dp"
-                            android:visibility="gone">
-
-                            <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:src="@drawable/ic_location"
-                                app:tint="#FFFFFF" />
-
-                            <TextView
-                                android:id="@+id/tvTronClassHeroRollcallCourse"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:text="当前签到：【畅课】课程名称"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12.5sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvTronClassHeroRollcallAction"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:text="已签到 ✓"
-                                android:textColor="#E0FFFFFF"
-                                android:textSize="12sp"
-                                android:textStyle="bold"
-                                android:visibility="gone" />
-
-                        </LinearLayout>
-
                         <!-- Login Prompt Button (visible if not logged in) -->
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTronClassLoginPrompt"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginTop="16dp"
                             android:backgroundTint="#FFFFFF"
                             android:text="统一身份认证授权登录"
@@ -224,7 +227,8 @@
                 <com.google.android.material.tabs.TabLayout
                     android:id="@+id/tabLayoutTronClass"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
                     android:layout_marginHorizontal="16dp"
                     android:layout_marginTop="2dp"
                     android:layout_marginBottom="8dp"
@@ -434,11 +438,13 @@
                     <LinearLayout
                         android:id="@+id/llTronClassCourseSearch"
                         android:layout_width="match_parent"
-                        android:layout_height="38dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="38dp"
+                        android:paddingVertical="6dp"
                         android:layout_marginHorizontal="16dp"
                         android:layout_marginTop="4dp"
                         android:layout_marginBottom="8dp"
-                        android:background="@drawable/bg_badge_rounded"
+                        android:background="@drawable/bg_tronclass_search_neutral"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingHorizontal="10dp">
@@ -452,7 +458,8 @@
                         <EditText
                             android:id="@+id/etTronClassCourseSearch"
                             android:layout_width="0dp"
-                            android:layout_height="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="24dp"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:background="@null"
@@ -543,7 +550,9 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:paddingVertical="5dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="14dp">
@@ -573,6 +582,21 @@
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTronClassQuickScan"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="手动扫码或课堂签到"
+                android:padding="0dp"
+                android:visibility="gone"
+                app:icon="@drawable/ic_qr_scan"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/primary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTogglePlatformMode"

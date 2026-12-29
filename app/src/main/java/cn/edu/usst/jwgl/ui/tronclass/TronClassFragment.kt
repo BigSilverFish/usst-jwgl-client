@@ -15,7 +15,6 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,12 +64,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal object DualPlatformRiskGate {
-    const val REQUIRED_ACK_TEXT = "我已知晓"
-
-    fun isAckTextValid(input: String?): Boolean = input?.trim() == REQUIRED_ACK_TEXT
-}
 
 internal object TronClassHomePerfHelper {
     data class SemesterChipsSignature(
@@ -129,6 +122,10 @@ class TronClassFragment : Fragment() {
     private var unverifiedRecheckKey: String? = null
     private var dualTodosRefreshJob: kotlinx.coroutines.Job? = null
     private var initialLoadJob: kotlinx.coroutines.Job? = null
+    private var heroCourseResolveJob: kotlinx.coroutines.Job? = null
+    private var heroMinuteTickerJob: kotlinx.coroutines.Job? = null
+    private var currentHeroCourseStatus: cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus =
+        cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.NoTerm
     private var appliedTabletLandscapeLayout: Boolean? = null
     private var lastSemesterChipsSignature: TronClassHomePerfHelper.SemesterChipsSignature? = null
     private var lastHeaderHeightPx: Int = 0
@@ -287,6 +284,8 @@ class TronClassFragment : Fragment() {
         refreshDualPlatformTodosFromCacheAsync()
         applyAdaptiveLayout()
         checkAndRefreshHeaderSpacing()
+        refreshHeroCourseStatusAsync()
+        startHeroMinuteTicker()
         val ctx = context ?: return
         val tcLogged = isTronClassLoggedInCached
             ?: TronClassPreferences.getInstance(ctx).getSessionMetaFast()?.isLoggedIn
@@ -297,6 +296,36 @@ class TronClassFragment : Fragment() {
             )
         ) {
             refreshActiveRollcallsSilently()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        heroMinuteTickerJob?.cancel()
+        heroMinuteTickerJob = null
+    }
+
+    private fun startHeroMinuteTicker() {
+        heroMinuteTickerJob?.cancel()
+        heroMinuteTickerJob = viewLifecycleOwner.lifecycleScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                if (!isAdded || _binding == null) break
+                refreshHeroCourseStatusAsync()
+            }
+        }
+    }
+
+    private fun refreshHeroCourseStatusAsync() {
+        val ctx = context?.applicationContext ?: return
+        heroCourseResolveJob?.cancel()
+        heroCourseResolveJob = viewLifecycleOwner.lifecycleScope.launch {
+            val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                cn.edu.usst.jwgl.data.wakeup.NextCourseResolver.resolve(ctx)
+            }
+            if (!isAdded || _binding == null) return@launch
+            currentHeroCourseStatus = status
+            updateHeroCardAndSignButtonState()
         }
     }
 
@@ -327,8 +356,10 @@ class TronClassFragment : Fragment() {
                         }
                         allUnifiedActiveRollcalls = nonTc + newTc
                         updateHeroCardAndSignButtonState()
+                        renderUnifiedData()
                     } else if (ongoing.isNotEmpty()) {
                         updateHeroCardAndSignButtonState()
+                        renderUnifiedData()
                     }
                 }
             } catch (e: Exception) {
@@ -744,7 +775,13 @@ class TronClassFragment : Fragment() {
             }
         }
 
-        tronClassCourseAdapter.updateUnifiedData(courses, multiPlatform = isDual)
+        val enrichedCourses = enrichCoursesWithStatus(courses, activeAllTodos)
+        val activeRollcallCourseIds = resolveActiveRollcallCourseIds(enrichedCourses)
+        tronClassCourseAdapter.updateUnifiedData(
+            enrichedCourses,
+            multiPlatform = isDual,
+            activeRollcallCourseIds = activeRollcallCourseIds
+        )
         b.tvTronClassCourseBadge.text = "${courses.size} 门"
         updateCourseTabBadge(courses.size)
         b.tvTronClassEmptyCourses.visibility = if (courses.isEmpty()) View.VISIBLE else View.GONE
@@ -763,6 +800,86 @@ class TronClassFragment : Fragment() {
         } else {
             b.tvTronClassCourseSectionTitle.text = "在读课程 ($selectedSem)"
         }
+    }
+
+    private fun normalizeCourseMatchKey(raw: String): String {
+        return raw.replace(Regex("\\([^)]*\\)|（[^）]*）"), "")
+            .replace(Regex("[\\s·•\\-_]"), "")
+            .lowercase()
+            .trim()
+    }
+
+    private fun enrichCoursesWithStatus(
+        courses: List<UnifiedCourse>,
+        activeTodos: List<UnifiedTodo>
+    ): List<UnifiedCourse> {
+        if (courses.isEmpty()) return courses
+        return courses.map { course ->
+            val courseKey = normalizeCourseMatchKey(course.cleanName)
+            val tcId = course.rawTronClassCourse?.id?.toString()
+            val cxId = course.rawChaoXingCourse?.courseId
+            val todoCount = activeTodos.count { todo ->
+                val todoCid = todo.originalCourseId.trim()
+                val hasValidId = todoCid.isNotEmpty() && todoCid != "0"
+                val idMatch = hasValidId && (
+                    (todo.platform.isTronClass && tcId != null && tcId == todoCid) ||
+                        (todo.platform.isChaoXing && cxId != null && cxId == todoCid)
+                    )
+                if (idMatch) {
+                    true
+                } else if (!hasValidId && courseKey.isNotEmpty()) {
+                    val todoKey = normalizeCourseMatchKey(todo.cleanCourseName)
+                    todoKey.isNotEmpty() && (todoKey == courseKey || todoKey.contains(courseKey) || courseKey.contains(todoKey))
+                } else {
+                    false
+                }
+            }
+            if (course.uncompletedTodoCount == todoCount) course else course.copy(uncompletedTodoCount = todoCount)
+        }
+    }
+
+    private fun resolveActiveRollcallCourseIds(courses: List<UnifiedCourse>): Set<String> {
+        val ctx = context ?: return emptySet()
+        if (courses.isEmpty() || allUnifiedActiveRollcalls.isEmpty()) return emptySet()
+        val currentStudentId = AuthPreferences.currentStudentId(ctx)
+        val unsignedRollcalls = allUnifiedActiveRollcalls.filter { active ->
+            val localConfirmedState = if (currentStudentId.isNotBlank()) {
+                val platformKey = if (active.platform.isChaoXing) "chaoxing" else "tronclass"
+                cn.edu.usst.jwgl.data.local.RollcallSubmissionStore(ctx, platformKey)
+                    .state(currentStudentId, active.effectiveId)
+            } else null
+            val statsMyStatus = if (currentStudentId.isNotBlank()) {
+                latestRollcallMyStatus["$currentStudentId|${active.effectiveId}"]
+            } else null
+            val cardState = resolveHeroCardState(
+                active = active,
+                currentStudentId = currentStudentId,
+                localConfirmedState = localConfirmedState,
+                inMemorySignedKeys = signedRollcallKeys,
+                latestStatsMyStatus = statsMyStatus
+            )
+            cardState != RollcallHeroCardState.NO_ROLLCALL && cardState != RollcallHeroCardState.ACTIVE_SIGNED
+        }
+        if (unsignedRollcalls.isEmpty()) return emptySet()
+        return courses.mapNotNull { course ->
+            val tcId = course.rawTronClassCourse?.id
+            val cxId = course.rawChaoXingCourse?.courseId
+            val courseKey = normalizeCourseMatchKey(course.cleanName)
+            val matched = unsignedRollcalls.any { active ->
+                val rcTcCourseId = active.rawTronClassRollcall?.courseId
+                val rcCxCourseId = active.rawChaoXingSign?.first?.courseId
+                when {
+                    active.platform.isTronClass && tcId != null && rcTcCourseId != null && rcTcCourseId > 0L && tcId == rcTcCourseId -> true
+                    active.platform.isChaoXing && !cxId.isNullOrBlank() && !rcCxCourseId.isNullOrBlank() && cxId == rcCxCourseId -> true
+                    courseKey.isNotEmpty() -> {
+                        val rcKey = normalizeCourseMatchKey(active.courseName)
+                        rcKey.isNotEmpty() && (rcKey == courseKey || rcKey.contains(courseKey) || courseKey.contains(rcKey))
+                    }
+                    else -> false
+                }
+            }
+            if (matched) course.unifiedId else null
+        }.toSet()
     }
 
     private fun openChaoXingTodo(todo: UnifiedTodo) {
@@ -831,45 +948,58 @@ class TronClassFragment : Fragment() {
         val density = resources.displayMetrics.density
         val padH = (24 * density).toInt()
         val padTop = (12 * density).toInt()
-        val padBottom = (8 * density).toInt()
+        val padBottom = (4 * density).toInt()
 
-        val message = """
-            |【功能说明】
-            |开启「双平台融合模式」后，课程门户将聚合展示一网畅学与超星学习通的在修课程、待办作业与通知，并支持手动触发学习通课堂签到。
-            |
-            |【风控与封禁风险提示】
-            |超星学习通对第三方或非官方客户端接口访问设有较严格的反爬与高频风控机制。尽管本软件已关闭冷启动/后台自动全量扫描，并加入请求节流与风控熔断保护，开启融合模式后向学习通发起的接口请求仍存在触发账号风控、导致临时限制访问（如限制访问一周）从而影响正常学习或考试的风险。
-            |
-            |【安全建议】
-            |如您仅需使用一网畅学，请保持默认的「纯畅课模式」——该模式下本软件不会向超星学习通发起任何网络请求。
-            |
-            |如您已充分了解上述利害并愿意自行承担风险，请在下方输入框手动输入「${DualPlatformRiskGate.REQUIRED_ACK_TEXT}」后继续：
-        """.trimMargin()
+        val headingColor = ContextCompat.getColor(ctx, R.color.text_primary)
+        val bodyColor = ContextCompat.getColor(ctx, R.color.text_secondary)
+        val message = android.text.SpannableStringBuilder().apply {
+            fun appendSection(heading: String, body: String, addGap: Boolean) {
+                val hStart = length
+                append(heading)
+                setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    hStart,
+                    length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                setSpan(
+                    android.text.style.ForegroundColorSpan(headingColor),
+                    hStart,
+                    length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                append("\n")
+                append(body)
+                if (addGap) append("\n\n")
+            }
+            appendSection(
+                "【功能说明】",
+                "开启后，课程门户将聚合展示一网畅学与超星学习通的在修课程、待办作业与通知，并支持手动触发学习通课堂签到。",
+                addGap = true
+            )
+            appendSection(
+                "【风险提示】",
+                "只读课程资料、查看作业内容等风险较低，建议测验在官方客户端完成。",
+                addGap = true
+            )
+            appendSection(
+                "【安全建议】",
+                "如您仅需使用一网畅学，可保持默认的「纯畅课模式」，该模式下不会向学习通发起任何网络请求。",
+                addGap = false
+            )
+        }
 
         val tvMessage = android.widget.TextView(ctx).apply {
             text = message
             textSize = 14f
-            setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
-            setLineSpacing(0f, 1.25f)
-        }
-
-        val input = EditText(ctx).apply {
-            hint = "请手动输入：${DualPlatformRiskGate.REQUIRED_ACK_TEXT}"
-            isSingleLine = true
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (14 * density).toInt()
-            }
-            layoutParams = lp
+            setTextColor(bodyColor)
+            setLineSpacing(0f, 1.3f)
         }
 
         val contentLayout = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padH, padTop, padH, padBottom)
             addView(tvMessage)
-            addView(input)
         }
 
         val scrollView = android.widget.ScrollView(ctx).apply {
@@ -883,36 +1013,15 @@ class TronClassFragment : Fragment() {
             )
         }
 
-        val dialog = MaterialAlertDialogBuilder(ctx)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle("开启双平台融合模式 · 风险告知")
             .setView(scrollView)
-            .setPositiveButton("确认开启", null)
-            .setNegativeButton("保持纯畅课模式", null)
-            .create()
-
-        dialog.setOnShowListener {
-            @Suppress("DEPRECATION")
-            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            val positiveBtn = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-            positiveBtn.isEnabled = false
-            input.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    positiveBtn.isEnabled = DualPlatformRiskGate.isAckTextValid(s?.toString())
-                }
-                override fun afterTextChanged(s: Editable?) {}
-            })
-            positiveBtn.setOnClickListener {
-                if (!DualPlatformRiskGate.isAckTextValid(input.text?.toString())) {
-                    input.error = "请输入「${DualPlatformRiskGate.REQUIRED_ACK_TEXT}」"
-                    return@setOnClickListener
-                }
+            .setPositiveButton("确认开启") { _, _ ->
                 TronClassPreferences.getInstance(ctx).setDualPlatformRiskAcknowledged(true)
-                dialog.dismiss()
                 onConfirmed()
             }
-        }
-        dialog.show()
+            .setNegativeButton("保持纯畅课模式", null)
+            .show()
     }
 
     private fun proceedEnableDualPlatformMode() {
@@ -1008,12 +1117,36 @@ class TronClassFragment : Fragment() {
             sheet.show(parentFragmentManager, TronClassCacheBottomSheet.TAG)
         }
 
+        binding.btnTronClassQuickScan.setOnClickListener {
+            triggerSmartRollcall()
+        }
+
         binding.btnTronClassSmartSign.setOnClickListener {
             triggerSmartRollcall()
         }
 
-        binding.llTronClassHeroRollcall.setOnClickListener {
-            triggerSmartRollcall()
+        binding.cardTronClassHero.setOnClickListener {
+            val active = allUnifiedActiveRollcalls.firstOrNull()
+            val ctx = context
+            val isLoggedIn = isTronClassLoggedInCached == true || cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+            if (!isLoggedIn || isAutoAuthenticatingTronClass) return@setOnClickListener
+            if (active != null && ctx != null) {
+                triggerSmartRollcall()
+            } else {
+                when (val status = currentHeroCourseStatus) {
+                    is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.Ongoing -> {
+                        openHeroScheduledCourse(status.course.courseName)
+                    }
+                    is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.UpcomingToday -> {
+                        openHeroScheduledCourse(status.course.courseName)
+                    }
+                    is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.ExamCountdown -> {
+                        (activity as? cn.edu.usst.jwgl.ui.MainActivity)
+                            ?.switchTab(cn.edu.usst.jwgl.ui.MainActivity.MainTab.EXAM_QUERY)
+                    }
+                    else -> Unit
+                }
+            }
         }
 
         binding.btnTronClassLoginPrompt.setOnClickListener {
@@ -1315,71 +1448,21 @@ class TronClassFragment : Fragment() {
         if (cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive) return
         if (isAutoAuthenticatingTronClass) return
         isAutoAuthenticatingTronClass = true
-        binding.tvTronClassUserName.text = "正在同步认证..."
-        binding.tvTronClassUserNo.text = "正在通过学校统一身份认证 (SSO) 直连一网畅学..."
-        binding.btnTronClassLoginPrompt.visibility = View.GONE
+        updateHeroCardAndSignButtonState()
         promptTronClassLogin()
     }
 
     fun updateTronClassUserHeader(fastOnly: Boolean = false) {
-        val b = _binding ?: return
         val ctx = context ?: return
         if (fastOnly) {
-            val tcPrefs = TronClassPreferences.getInstance(ctx)
-            val meta = tcPrefs.getSessionMetaFast()
-            if (meta != null) {
-                isTronClassLoggedInCached = meta.isLoggedIn
-                if (meta.isLoggedIn) {
-                    val fastHint = DataCacheManager.getInstance(ctx).getFastProfileHint()
-                    val name = meta.userName?.takeIf { it.isNotBlank() } ?: fastHint?.name?.takeIf { it.isNotBlank() } ?: "同学"
-                    val no = meta.userNo?.takeIf { it.isNotBlank() } ?: fastHint?.studentId ?: ""
-                    val displayName = if (name.endsWith("同学")) name else "${name}同学"
-                    b.tvTronClassUserName.text = displayName
-                    b.tvTronClassUserNo.text = if (no.isNotBlank()) "学号: $no" else "已登录"
-                    b.btnTronClassSmartSign.visibility = View.VISIBLE
-                    b.btnTronClassLoginPrompt.visibility = View.GONE
-                } else {
-                    b.tvTronClassUserName.text = "同学，你好！"
-                    b.tvTronClassUserNo.text = "点击下方按钮授权登录"
-                    b.btnTronClassSmartSign.visibility = View.GONE
-                    b.btnTronClassLoginPrompt.visibility = View.VISIBLE
-                }
-                return
-            }
-
-            val fastHint = DataCacheManager.getInstance(ctx).getFastProfileHint()
-            if (fastHint != null) {
-                val name = fastHint.name.ifBlank { "同学" }
-                val displayName = if (name.endsWith("同学")) name else "${name}同学"
-                b.tvTronClassUserName.text = displayName
-                b.tvTronClassUserNo.text = if (fastHint.studentId.isNotBlank()) "学号: ${fastHint.studentId}" else "正在同步状态..."
-                b.btnTronClassSmartSign.visibility = View.VISIBLE
-                b.btnTronClassLoginPrompt.visibility = View.GONE
-            } else {
-                b.tvTronClassUserName.text = "同学，你好！"
-                b.tvTronClassUserNo.text = "正在同步状态..."
-                b.btnTronClassSmartSign.visibility = View.GONE
-                b.btnTronClassLoginPrompt.visibility = View.GONE
-            }
-            return
-        }
-
-        val loggedIn = tronClassClient.isLoggedIn()
-        isTronClassLoggedInCached = loggedIn
-        if (loggedIn) {
-            val name = tronClassClient.getUserName()
-            val no = tronClassClient.getUserNo()
-            val displayName = if (name.endsWith("同学")) name else "${name}同学"
-            b.tvTronClassUserName.text = displayName
-            b.tvTronClassUserNo.text = if (no.isNotBlank()) "学号: $no" else "已登录"
-            b.btnTronClassSmartSign.visibility = View.VISIBLE
-            b.btnTronClassLoginPrompt.visibility = View.GONE
+            val meta = TronClassPreferences.getInstance(ctx).getSessionMetaFast()
+            isTronClassLoggedInCached = meta?.isLoggedIn
+                ?: (DataCacheManager.getInstance(ctx).getFastProfileHint() != null)
         } else {
-            b.tvTronClassUserName.text = "同学，你好！"
-            b.tvTronClassUserNo.text = "点击下方按钮授权登录"
-            b.btnTronClassSmartSign.visibility = View.GONE
-            b.btnTronClassLoginPrompt.visibility = View.VISIBLE
+            isTronClassLoggedInCached = tronClassClient.isLoggedIn()
         }
+        updateHeroCardAndSignButtonState()
+        refreshHeroCourseStatusAsync()
     }
 
     fun promptTronClassLogin() {
@@ -1665,6 +1748,7 @@ class TronClassFragment : Fragment() {
                     }
                     allUnifiedActiveRollcalls = nonTcRollcalls + newTcRollcalls
                     updateHeroCardAndSignButtonState()
+                    renderUnifiedData()
                 } else {
                     val err = rollcallsRes.exceptionOrNull()
                     Log.w(TAG, "Failed to fetch rollcalls: ${err?.message}", err)
@@ -2128,6 +2212,37 @@ class TronClassFragment : Fragment() {
         pushSecondaryFragment(TronClassCourseDetailFragment.newInstance(courseId, courseName), "course_detail_$courseId")
     }
 
+    private fun openHeroScheduledCourse(courseName: String) {
+        val ctx = context ?: return
+        val targetKey = normalizeCourseMatchKey(courseName)
+        if (targetKey.isEmpty() || allUnifiedCourses.isEmpty()) {
+            Toast.makeText(ctx, "暂未在课程门户中找到「$courseName」", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val exactMatch = allUnifiedCourses
+            .filter { normalizeCourseMatchKey(it.cleanName) == targetKey }
+            .sortedByDescending { it.semesterCode.orEmpty() }
+            .firstOrNull()
+        val matched = exactMatch ?: allUnifiedCourses
+            .mapNotNull { course ->
+                val key = normalizeCourseMatchKey(course.cleanName)
+                if (key.isNotEmpty() && (key.contains(targetKey) || targetKey.contains(key))) {
+                    course to kotlin.math.abs(key.length - targetKey.length)
+                } else null
+            }
+            .sortedWith(
+                compareBy<Pair<UnifiedCourse, Int>> { it.second }
+                    .thenByDescending { it.first.semesterCode.orEmpty() }
+            )
+            .firstOrNull()?.first
+
+        if (matched != null) {
+            openCourseDetail(matched)
+        } else {
+            Toast.makeText(ctx, "暂未在课程门户中找到「$courseName」", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun handleCourseLongClick(course: UnifiedCourse) = courseMgmtDialogs.handleCourseLongClick(course)
     fun openHomework(activityId: Long, courseId: Long, title: String, courseName: String) {
         pushSecondaryFragment(TronClassHomeworkFragment.newInstance(activityId, courseId, title, courseName), "homework_$activityId")
@@ -2207,9 +2322,48 @@ class TronClassFragment : Fragment() {
             latestStatsMyStatus = statsMyStatus
         )
 
-        // 确保顶部卡片中的姓名与学号始终保持纯白高对比度文字
-        b.tvTronClassUserName.setTextColor(Color.WHITE)
-        b.tvTronClassUserNo.setTextColor(Color.parseColor("#E0FFFFFF"))
+        // 确保顶部卡片主副文字始终保持纯白高对比度
+        b.tvTronClassHeroTitle.setTextColor(Color.WHITE)
+        b.tvTronClassHeroSubtitle.setTextColor(Color.parseColor("#E0FFFFFF"))
+        b.tvTronClassHeroStatus.setTextColor(Color.parseColor("#D9FFFFFF"))
+        b.tvTronClassHeroPlatformPill.visibility = View.GONE
+
+        val isLoggedIn = isTronClassLoggedInCached == true || cn.edu.usst.jwgl.data.demo.DemoModeManager.isActive
+        if (isAutoAuthenticatingTronClass) {
+            unverifiedRecheckJob?.cancel()
+            unverifiedRecheckJob = null
+            unverifiedRecheckKey = null
+            val redBg = if (isDark) Color.parseColor("#4A151B") else ContextCompat.getColor(ctx, R.color.primary)
+            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(redBg))
+            b.llTronClassHeroStatus.visibility = View.VISIBLE
+            b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#B3FFFFFF"))
+            b.tvTronClassHeroStatus.text = "课程门户"
+            b.tvTronClassHeroTitle.text = "正在同步认证..."
+            b.tvTronClassHeroSubtitle.text = "正在通过统一身份认证直连一网畅学..."
+            b.btnTronClassSmartSign.visibility = View.GONE
+            b.btnTronClassQuickScan.visibility = View.GONE
+            b.btnTronClassLoginPrompt.visibility = View.GONE
+            return
+        }
+
+        if (!isLoggedIn) {
+            unverifiedRecheckJob?.cancel()
+            unverifiedRecheckJob = null
+            unverifiedRecheckKey = null
+            val redBg = if (isDark) Color.parseColor("#4A151B") else ContextCompat.getColor(ctx, R.color.primary)
+            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(redBg))
+            b.llTronClassHeroStatus.visibility = View.VISIBLE
+            b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#B3FFFFFF"))
+            b.tvTronClassHeroStatus.text = "课程门户"
+            b.tvTronClassHeroTitle.text = "暂未授权登录"
+            b.tvTronClassHeroSubtitle.text = "授权后同步课表状态、作业与课堂签到"
+            b.btnTronClassSmartSign.visibility = View.GONE
+            b.btnTronClassQuickScan.visibility = View.GONE
+            b.btnTronClassLoginPrompt.visibility = View.VISIBLE
+            return
+        }
+
+        b.btnTronClassLoginPrompt.visibility = View.GONE
 
         if (active != null && cardState != RollcallHeroCardState.NO_ROLLCALL) {
             if (cardState != RollcallHeroCardState.ACTIVE_UNVERIFIED) {
@@ -2228,32 +2382,26 @@ class TronClassFragment : Fragment() {
                 else ->
                     if (isDark) Color.parseColor("#1E3A5F") else Color.parseColor("#1D4ED8")
             }
-            val btnTextColor = cardBg
-
-            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(cardBg))
-            b.btnTronClassSmartSign.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
-            b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
-            b.btnTronClassSmartSign.setTextColor(btnTextColor)
-            b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(btnTextColor)
-            when (cardState) {
-                RollcallHeroCardState.ACTIVE_SIGNED -> {
-                    b.tvTronClassHeroRollcallAction.visibility = View.VISIBLE
-                    b.tvTronClassHeroRollcallAction.text = "已签到 ✓"
-                }
-                RollcallHeroCardState.ACTIVE_UNVERIFIED -> {
-                    b.tvTronClassHeroRollcallAction.visibility = View.VISIBLE
-                    b.tvTronClassHeroRollcallAction.text = "核实状态 ›"
-                }
-                else -> {
-                    b.tvTronClassHeroRollcallAction.visibility = View.GONE
-                }
+            val dotColor = when (cardState) {
+                RollcallHeroCardState.ACTIVE_SIGNED -> Color.parseColor("#86EFAC")
+                RollcallHeroCardState.ACTIVE_UNVERIFIED -> Color.parseColor("#FDE047")
+                else -> Color.parseColor("#93C5FD")
             }
-
             val statusPrefix = when (cardState) {
-                RollcallHeroCardState.ACTIVE_SIGNED -> "已签到"
-                RollcallHeroCardState.ACTIVE_UNVERIFIED -> "待确认"
+                RollcallHeroCardState.ACTIVE_SIGNED -> "已完成签到"
+                RollcallHeroCardState.ACTIVE_UNVERIFIED -> "待官方确认"
                 else -> "当前签到"
             }
+            val showPlatformPill = isDualPlatformMode && isChaoXingLoggedInCached
+            val platformName = if (active.platform.isChaoXing) "学习通" else "畅课"
+
+            b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(cardBg))
+            b.btnTronClassSmartSign.visibility = View.VISIBLE
+            b.btnTronClassQuickScan.visibility = View.GONE
+            b.btnTronClassSmartSign.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+            b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
+            b.btnTronClassSmartSign.setTextColor(cardBg)
+            b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(cardBg)
 
             if (active.platform.isChaoXing) {
                 val typeName = active.typeDisplayName
@@ -2291,7 +2439,6 @@ class TronClassFragment : Fragment() {
                         }
                     }
                 }
-                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【学习通】${active.courseName}"
             } else {
                 val tc = active.rawTronClassRollcall
                 if (isSigned) {
@@ -2320,33 +2467,141 @@ class TronClassFragment : Fragment() {
                         }
                     }
                 }
-                b.tvTronClassHeroRollcallCourse.text = "$statusPrefix：【畅课】${active.courseName}"
                 val activeRollcallId = active.effectiveId
                 if (activeRollcallId > 0 && isUnverified && currentStudentId.isNotBlank()) {
                     scheduleAutoRecheckForUnverified(active, currentStudentId)
                 }
             }
 
-            b.llTronClassHeroRollcall.visibility = View.VISIBLE
-
+            // 去掉底部横幅：顶部标签展示状态与平台胶囊，主标题展示签到课程，副标题复用匹配排课的时间/地点
+            b.llTronClassHeroStatus.visibility = View.VISIBLE
+            b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(dotColor)
+            b.tvTronClassHeroStatus.text = statusPrefix
+            if (showPlatformPill) {
+                b.tvTronClassHeroPlatformPill.visibility = View.VISIBLE
+                b.tvTronClassHeroPlatformPill.text = platformName
+            } else {
+                b.tvTronClassHeroPlatformPill.visibility = View.GONE
+            }
+            b.tvTronClassHeroTitle.text = active.courseName.ifBlank { "课堂签到" }
+            b.tvTronClassHeroSubtitle.text = resolveRollcallSubtitle(
+                rollcallCourseName = active.courseName,
+                cardState = cardState,
+                courseStatus = currentHeroCourseStatus
+            )
         } else {
-            // 无签到时：卡片恢复为默认红色，隐藏底部签到课程条
+            // 无签到时：默认红底，隐藏卡片内签到按钮，顶栏显示低调扫码兜底图标（方案 A）
             unverifiedRecheckJob?.cancel()
             unverifiedRecheckJob = null
             unverifiedRecheckKey = null
             val redBg = if (isDark) Color.parseColor("#4A151B") else ContextCompat.getColor(ctx, R.color.primary)
-            val redBtnTextColor = if (isDark) Color.parseColor("#8C1D27") else ContextCompat.getColor(ctx, R.color.primary)
-
             b.cardTronClassHero.setCardBackgroundColor(ColorStateList.valueOf(redBg))
-            b.btnTronClassSmartSign.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
-            b.btnTronClassSmartSign.strokeColor = ColorStateList.valueOf(Color.WHITE)
-            b.btnTronClassSmartSign.setTextColor(redBtnTextColor)
-            b.btnTronClassSmartSign.iconTint = ColorStateList.valueOf(redBtnTextColor)
+            b.btnTronClassSmartSign.visibility = View.GONE
+            b.btnTronClassQuickScan.visibility = View.VISIBLE
 
-            b.btnTronClassSmartSign.text = "课堂签到"
-            b.btnTronClassSmartSign.setIconResource(R.drawable.ic_location)
+            bindHeroCourseStatus(b, currentHeroCourseStatus)
+        }
+    }
 
-            b.llTronClassHeroRollcall.visibility = View.GONE
+    private fun bindHeroCourseStatus(
+        b: cn.edu.usst.jwgl.databinding.LayoutPageTronclassBinding,
+        status: cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus
+    ) {
+        when (status) {
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.Ongoing -> {
+                b.llTronClassHeroStatus.visibility = View.VISIBLE
+                b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#86EFAC"))
+                b.tvTronClassHeroStatus.text = "当前授课中 · 距下课 ${status.remainingMinutes} 分钟"
+                b.tvTronClassHeroTitle.text = status.course.courseName
+                val room = status.course.room.orEmpty().trim()
+                b.tvTronClassHeroSubtitle.text = if (room.isNotBlank()) "${status.timeRange} · $room" else status.timeRange
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.UpcomingToday -> {
+                b.llTronClassHeroStatus.visibility = View.VISIBLE
+                b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FDE047"))
+                val diff = status.minutesUntilStart
+                val countdown = if (diff <= 60) "${diff} 分钟后" else "${diff / 60} 小时 ${diff % 60} 分后"
+                b.tvTronClassHeroStatus.text = "下一节课 · $countdown"
+                b.tvTronClassHeroTitle.text = status.course.courseName
+                val room = status.course.room.orEmpty().trim()
+                b.tvTronClassHeroSubtitle.text = if (room.isNotBlank()) "${status.timeRange} · $room" else status.timeRange
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.HolidayOff -> {
+                b.llTronClassHeroStatus.visibility = View.VISIBLE
+                b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEDFA6"))
+                b.tvTronClassHeroStatus.text = "节假日放假"
+                b.tvTronClassHeroTitle.text = "${status.holidayName} · 放假停课"
+                b.tvTronClassHeroSubtitle.text = "已按校历调休规则自动更新"
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.ExamCountdown -> {
+                b.llTronClassHeroStatus.visibility = View.VISIBLE
+                b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FEDFA6"))
+                b.tvTronClassHeroStatus.text = "下一门考试 · ${status.countdownText}"
+                b.tvTronClassHeroTitle.text = status.exam.courseName.ifBlank { "期末考试" }
+                val parts = mutableListOf<String>()
+                if (status.dateLabel.isNotBlank()) parts.add("${status.dateLabel} ${status.timeRange}")
+                if (status.location.isNotBlank()) parts.add(status.location)
+                if (status.seatNumber.isNotBlank()) parts.add("座位 ${status.seatNumber}")
+                b.tvTronClassHeroSubtitle.text = parts.joinToString(" · ").ifBlank { "点击查看考试日程" }
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.SemesterCountdown -> {
+                b.llTronClassHeroStatus.visibility = View.VISIBLE
+                b.viewTronClassHeroDot.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FFDAD8"))
+                b.tvTronClassHeroStatus.text = "假期中 · 开学倒计时"
+                b.tvTronClassHeroTitle.text = "距开学还有 ${status.daysUntil} 天"
+                b.tvTronClassHeroSubtitle.text = "下学期开学时间：${status.targetDateDisplay}"
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.AllPassedToday -> {
+                b.llTronClassHeroStatus.visibility = View.GONE
+                b.tvTronClassHeroTitle.text = "今日课程已结束"
+                b.tvTronClassHeroSubtitle.text = "共 ${status.completedCount} 门课已上完 · 留意下方待办作业"
+            }
+            cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.NoClassToday -> {
+                b.llTronClassHeroStatus.visibility = View.GONE
+                b.tvTronClassHeroTitle.text = "今日无课"
+                b.tvTronClassHeroSubtitle.text = "今天暂无排课安排 · 可前往自习或复习"
+            }
+            cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.NoTerm -> {
+                b.llTronClassHeroStatus.visibility = View.GONE
+                b.tvTronClassHeroTitle.text = "今日无课"
+                b.tvTronClassHeroSubtitle.text = "暂未检测到当前学期排课"
+            }
+        }
+    }
+
+    private fun resolveRollcallSubtitle(
+        rollcallCourseName: String,
+        cardState: RollcallHeroCardState,
+        courseStatus: cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus
+    ): String {
+        if (cardState == RollcallHeroCardState.ACTIVE_UNVERIFIED) {
+            return "已提交签到，点击右侧按钮复核状态"
+        }
+        val cleanRoll = rollcallCourseName.replace(Regex("\\([^)]*\\)|（[^）]*）"), "").trim()
+        val matched = when (courseStatus) {
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.Ongoing -> {
+                val cleanSched = courseStatus.course.courseName.replace(Regex("\\([^)]*\\)|（[^）]*）"), "").trim()
+                if (cleanRoll.isNotEmpty() && cleanSched.isNotEmpty() &&
+                    (cleanRoll.contains(cleanSched) || cleanSched.contains(cleanRoll))
+                ) {
+                    val room = courseStatus.course.room.orEmpty().trim()
+                    if (room.isNotBlank()) "${courseStatus.timeRange} · $room" else courseStatus.timeRange
+                } else null
+            }
+            is cn.edu.usst.jwgl.data.wakeup.HeroCourseStatus.UpcomingToday -> {
+                val cleanSched = courseStatus.course.courseName.replace(Regex("\\([^)]*\\)|（[^）]*）"), "").trim()
+                if (cleanRoll.isNotEmpty() && cleanSched.isNotEmpty() &&
+                    (cleanRoll.contains(cleanSched) || cleanSched.contains(cleanRoll))
+                ) {
+                    val room = courseStatus.course.room.orEmpty().trim()
+                    if (room.isNotBlank()) "${courseStatus.timeRange} · $room" else courseStatus.timeRange
+                } else null
+            }
+            else -> null
+        }
+        return matched ?: when (cardState) {
+            RollcallHeroCardState.ACTIVE_SIGNED -> "官方已确认本次签到"
+            else -> "点击右侧按钮完成课堂签到"
         }
     }
 
@@ -2480,6 +2735,8 @@ class TronClassFragment : Fragment() {
         unverifiedRecheckKey = null
         initialLoadJob?.cancel()
         dualTodosRefreshJob?.cancel()
+        heroCourseResolveJob?.cancel()
+        heroMinuteTickerJob?.cancel()
         appliedTabletLandscapeLayout = null
         lastSemesterChipsSignature = null
         if (instanceRef?.get() == this) {
