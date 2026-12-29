@@ -1,6 +1,7 @@
 package cn.edu.usst.jwgl.ui.adapter
 
 import cn.edu.usst.jwgl.data.model.CourseGrade
+import cn.edu.usst.jwgl.ui.view.PearlBreathingClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -204,5 +205,63 @@ class CourseGradeProgressHelperTest {
         assertEquals(0f, result.firstFraction, 0.0001f)
         assertEquals(0.5f, result.secondFraction, 0.0001f)
         assertTrue(result.softenFirst)
+    }
+
+    @Test
+    fun `resolveOverallGpaTier maps all 9 standard GPA tiers and continuous values`() {
+        assertEquals(OverallGpaTier.GPA_4_5, CourseGradeProgressHelper.resolveOverallGpaTier(4.5, "96"))
+        assertEquals(OverallGpaTier.GPA_4_0, CourseGradeProgressHelper.resolveOverallGpaTier(4.0, "92"))
+        assertEquals(OverallGpaTier.GPA_3_5, CourseGradeProgressHelper.resolveOverallGpaTier(3.5, "87"))
+        assertEquals(OverallGpaTier.GPA_3_5, CourseGradeProgressHelper.resolveOverallGpaTier(3.7, "87"))
+        assertEquals(OverallGpaTier.GPA_3_0, CourseGradeProgressHelper.resolveOverallGpaTier(3.0, "82"))
+        assertEquals(OverallGpaTier.GPA_2_5, CourseGradeProgressHelper.resolveOverallGpaTier(2.5, "77"))
+        assertEquals(OverallGpaTier.GPA_2_0, CourseGradeProgressHelper.resolveOverallGpaTier(2.0, "72"))
+        assertEquals(OverallGpaTier.GPA_1_5, CourseGradeProgressHelper.resolveOverallGpaTier(1.5, "65"))
+        assertEquals(OverallGpaTier.GPA_1_0, CourseGradeProgressHelper.resolveOverallGpaTier(1.0, "60"))
+        assertEquals(OverallGpaTier.GPA_0_0, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "52"))
+    }
+
+    @Test
+    fun `resolveOverallGpaTier falls back cleanly when gpa is zero or missing`() {
+        assertEquals(OverallGpaTier.GPA_4_5, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "96"))
+        assertEquals(OverallGpaTier.GPA_2_5, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "76"))
+        assertEquals(OverallGpaTier.GPA_0_0, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "52"))
+        assertEquals(OverallGpaTier.GPA_1_5, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "合格"))
+        assertEquals(OverallGpaTier.GPA_0_0, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "不及格"))
+        assertEquals(OverallGpaTier.GPA_4_0, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "优秀"))
+        assertEquals(OverallGpaTier.DEFAULT, CourseGradeProgressHelper.resolveOverallGpaTier(0.0, "   "))
+    }
+
+    @Test
+    fun `PearlBreathingClock computePhases returns expected cosine-eased cycle`() {
+        val p0 = PearlBreathingClock.computePhases(0L)
+        assertEquals(0f, p0.easedPhase, 0.0001f)
+        assertEquals(0f, p0.cyclePhase, 0.0001f)
+
+        val pHalf = PearlBreathingClock.computePhases(1800L)
+        assertEquals(1f, pHalf.easedPhase, 0.0001f)
+        assertEquals(0.5f, pHalf.cyclePhase, 0.0001f)
+
+        val pFull = PearlBreathingClock.computePhases(3600L)
+        assertEquals(0f, pFull.easedPhase, 0.0001f)
+        assertEquals(0f, pFull.cyclePhase, 0.0001f)
+    }
+
+    @Test
+    fun `PearlBreathingClock interpolateCyclicColor hits exact stops and wraps smoothly`() {
+        val stops = intArrayOf(
+            0xFF000000.toInt(),
+            0xFFFF0000.toInt(),
+            0xFF00FF00.toInt()
+        )
+        assertEquals(stops[0], PearlBreathingClock.interpolateCyclicColor(stops, 0f))
+        assertEquals(stops[1], PearlBreathingClock.interpolateCyclicColor(stops, 1f / 3f))
+        assertEquals(stops[2], PearlBreathingClock.interpolateCyclicColor(stops, 2f / 3f))
+        assertEquals(stops[0], PearlBreathingClock.interpolateCyclicColor(stops, 1f))
+        assertEquals(0xFF7F0000.toInt(), PearlBreathingClock.interpolateCyclicColor(stops, 1f / 6f))
+        assertEquals(
+            0xFF800000.toInt(),
+            PearlBreathingClock.interpolateCyclicColor(intArrayOf(0xFF000000.toInt(), 0xFFFF0000.toInt()), 0.25f)
+        )
     }
 }

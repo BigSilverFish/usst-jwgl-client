@@ -11,6 +11,19 @@ enum class GradeScoreTier {
     DEFAULT
 }
 
+enum class OverallGpaTier {
+    GPA_4_5,
+    GPA_4_0,
+    GPA_3_5,
+    GPA_3_0,
+    GPA_2_5,
+    GPA_2_0,
+    GPA_1_5,
+    GPA_1_0,
+    GPA_0_0,
+    DEFAULT
+}
+
 data class SubScoreDisplayItem(
     val visible: Boolean,
     val showDot: Boolean,
@@ -60,6 +73,47 @@ object CourseGradeProgressHelper {
             secondFraction = f2.coerceIn(0f, 1f),
             softenFirst = hasBoth
         )
+    }
+
+    fun resolveOverallGpaTier(gpa: Double, overallScore: String): OverallGpaTier {
+        if (gpa.isFinite() && gpa >= 0.999) {
+            return when {
+                gpa >= 4.499 -> OverallGpaTier.GPA_4_5
+                gpa >= 3.999 -> OverallGpaTier.GPA_4_0
+                gpa >= 3.499 -> OverallGpaTier.GPA_3_5
+                gpa >= 2.999 -> OverallGpaTier.GPA_3_0
+                gpa >= 2.499 -> OverallGpaTier.GPA_2_5
+                gpa >= 1.999 -> OverallGpaTier.GPA_2_0
+                gpa >= 1.499 -> OverallGpaTier.GPA_1_5
+                else -> OverallGpaTier.GPA_1_0
+            }
+        }
+        val trimmed = overallScore.trim()
+        if (trimmed.isEmpty()) return OverallGpaTier.DEFAULT
+        val score = trimmed.toDoubleOrNull()
+        if (score != null && score.isFinite()) {
+            return when {
+                score < 60.0 -> OverallGpaTier.GPA_0_0
+                score >= 95.0 -> OverallGpaTier.GPA_4_5
+                score >= 90.0 -> OverallGpaTier.GPA_4_0
+                score >= 85.0 -> OverallGpaTier.GPA_3_5
+                score >= 80.0 -> OverallGpaTier.GPA_3_0
+                score >= 75.0 -> OverallGpaTier.GPA_2_5
+                score >= 70.0 -> OverallGpaTier.GPA_2_0
+                score >= 61.0 -> OverallGpaTier.GPA_1_5
+                else -> OverallGpaTier.GPA_1_0
+            }
+        }
+        return when {
+            trimmed.contains("不及格") || trimmed.contains("不合格") ||
+                trimmed.contains("缺考") || trimmed.contains("作弊") -> OverallGpaTier.GPA_0_0
+            trimmed.contains("及格") || trimmed.contains("合格") ||
+                trimmed.contains("通过") -> OverallGpaTier.GPA_1_5
+            trimmed.contains("中等") || trimmed == "中" -> OverallGpaTier.GPA_2_0
+            trimmed.contains("良好") || trimmed == "良" -> OverallGpaTier.GPA_3_0
+            trimmed.contains("优秀") || trimmed == "优" -> OverallGpaTier.GPA_4_0
+            else -> OverallGpaTier.DEFAULT
+        }
     }
 
     fun resolveTier(scoreStr: String): GradeScoreTier {

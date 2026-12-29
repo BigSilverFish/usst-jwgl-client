@@ -1,6 +1,8 @@
 package cn.edu.usst.jwgl.ui.adapter
 
+import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +13,10 @@ import androidx.recyclerview.widget.RecyclerView
 import cn.edu.usst.jwgl.R
 import cn.edu.usst.jwgl.data.model.CourseGrade
 import cn.edu.usst.jwgl.databinding.ItemCourseGradeBinding
+import cn.edu.usst.jwgl.ui.view.PearlBadgeDrawable
+import cn.edu.usst.jwgl.ui.view.PearlBreathingClock
+import cn.edu.usst.jwgl.ui.view.PearlBreathingPalette
+import kotlin.math.roundToInt
 
 class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolder>(DIFF_CALLBACK) {
 
@@ -38,16 +44,25 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
     }
 
     class ViewHolder(private val binding: ItemCourseGradeBinding) : RecyclerView.ViewHolder(binding.root) {
-        private data class TierPalette(
+        private data class BadgeColors(
             val bgColor: Int,
+            val textColor: Int
+        )
+
+        private data class SubScorePalette(
             val textColor: Int,
             val barColor: Int
         )
 
         private val context = binding.root.context
+        private val density = context.resources.displayMetrics.density
+        private val isNightMode =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
         private val badgeDrawable = GradientDrawable().apply {
-            cornerRadius = 12f * context.resources.displayMetrics.density
+            cornerRadius = 12f * density
         }
+        private val pearlBadgeDrawable = PearlBadgeDrawable(density, isNightMode)
         private val regularDotDrawable = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
         }
@@ -55,33 +70,74 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             shape = GradientDrawable.OVAL
         }
 
-        private val tierRed = TierPalette(
-            bgColor = ContextCompat.getColor(context, R.color.grade_red_bg),
-            textColor = ContextCompat.getColor(context, R.color.grade_red_text),
-            barColor = ContextCompat.getColor(context, R.color.grade_red_bar)
-        )
-        private val tierOrange = TierPalette(
-            bgColor = ContextCompat.getColor(context, R.color.grade_orange_bg),
-            textColor = ContextCompat.getColor(context, R.color.grade_orange_text),
-            barColor = ContextCompat.getColor(context, R.color.grade_orange_bar)
-        )
-        private val tierPurple = TierPalette(
-            bgColor = ContextCompat.getColor(context, R.color.grade_purple_bg),
-            textColor = ContextCompat.getColor(context, R.color.grade_purple_text),
-            barColor = ContextCompat.getColor(context, R.color.grade_purple_bar)
-        )
-        private val tierBlue = TierPalette(
-            bgColor = ContextCompat.getColor(context, R.color.grade_blue_bg),
-            textColor = ContextCompat.getColor(context, R.color.grade_blue_text),
-            barColor = ContextCompat.getColor(context, R.color.grade_blue_bar)
-        )
-        private val tierGreen = TierPalette(
+        private val defaultCardBorderColor = ContextCompat.getColor(context, R.color.border)
+        private val defaultStrokeWidthPx = (1f * density).roundToInt().coerceAtLeast(1)
+        private val haloStrokeWidthPx = (1.25f * density).roundToInt().coerceAtLeast(2)
+        private val haloElevationPx = 3.5f * density
+        private val pearlTextColor = ContextCompat.getColor(context, R.color.grade_pearl_text)
+        private val cardStrokeStops = if (isNightMode) PearlBreathingPalette.cardStrokeDark else PearlBreathingPalette.cardStrokeLight
+        private val cardShadowStops = if (isNightMode) PearlBreathingPalette.cardShadowDark else PearlBreathingPalette.cardShadowLight
+
+        // Overall 9-tier GPA badge colors (Scheme C static lower 8 tiers, 2.5 = Indigo)
+        private val gpa40Colors = BadgeColors(
             bgColor = ContextCompat.getColor(context, R.color.grade_green_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_green_text)
+        )
+        private val gpa35Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_teal_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_teal_text)
+        )
+        private val gpa30Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_sky_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_sky_text)
+        )
+        private val gpa25Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_indigo_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_indigo_text)
+        )
+        private val gpa20Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_purple_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_purple_text)
+        )
+        private val gpa15Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_orange_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_orange_text)
+        )
+        private val gpa10Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_deep_orange_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_deep_orange_text)
+        )
+        private val gpa00Colors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.grade_red_bg),
+            textColor = ContextCompat.getColor(context, R.color.grade_red_text)
+        )
+        private val gpaDefaultColors = BadgeColors(
+            bgColor = ContextCompat.getColor(context, R.color.surface_variant),
+            textColor = ContextCompat.getColor(context, R.color.text_primary)
+        )
+
+        // Sub-score 5-tier static colors: 翡翠 - 晴空 - 紫罗 - 琥珀 - 警示
+        private val subGreen = SubScorePalette(
             textColor = ContextCompat.getColor(context, R.color.grade_green_text),
             barColor = ContextCompat.getColor(context, R.color.grade_green_bar)
         )
-        private val tierDefault = TierPalette(
-            bgColor = ContextCompat.getColor(context, R.color.surface_variant),
+        private val subSky = SubScorePalette(
+            textColor = ContextCompat.getColor(context, R.color.grade_sky_text),
+            barColor = ContextCompat.getColor(context, R.color.grade_sky_bar)
+        )
+        private val subPurple = SubScorePalette(
+            textColor = ContextCompat.getColor(context, R.color.grade_purple_text),
+            barColor = ContextCompat.getColor(context, R.color.grade_purple_bar)
+        )
+        private val subAmber = SubScorePalette(
+            textColor = ContextCompat.getColor(context, R.color.grade_orange_text),
+            barColor = ContextCompat.getColor(context, R.color.grade_orange_bar)
+        )
+        private val subRed = SubScorePalette(
+            textColor = ContextCompat.getColor(context, R.color.grade_red_text),
+            barColor = ContextCompat.getColor(context, R.color.grade_red_bar)
+        )
+        private val subDefault = SubScorePalette(
             textColor = ContextCompat.getColor(context, R.color.text_primary),
             barColor = ContextCompat.getColor(context, R.color.text_tertiary)
         )
@@ -107,14 +163,40 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             binding.tvCourseCredit.text = "${item.credit} 学分"
             binding.tvSemesterTitle.text = item.semesterTitle.ifEmpty { "其他学期" }
 
-            val overallPalette = paletteForTier(CourseGradeProgressHelper.resolveTier(item.overallScore))
             binding.tvOverallScore.text = CourseGradeProgressHelper.formatScoreText(item.overallScore)
-            binding.tvOverallScore.setTextColor(overallPalette.textColor)
-
             binding.tvGpa.text = String.format("GPA %.2f", item.gpa)
-            binding.tvGpa.setTextColor(overallPalette.textColor)
 
-            badgeDrawable.setColor(overallPalette.bgColor)
+            val gpaTier = CourseGradeProgressHelper.resolveOverallGpaTier(item.gpa, item.overallScore)
+            if (gpaTier == OverallGpaTier.GPA_4_5) {
+                binding.layoutScoreBadge.background = pearlBadgeDrawable
+                binding.tvOverallScore.setTextColor(pearlTextColor)
+                binding.tvGpa.setTextColor(pearlTextColor)
+
+                binding.root.strokeWidth = haloStrokeWidthPx
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    binding.root.cardElevation = haloElevationPx
+                }
+                binding.root.setBreathingEnabled(true) { eased, cycle ->
+                    pearlBadgeDrawable.updatePhase(eased, cycle)
+                    binding.root.strokeColor = PearlBreathingClock.interpolateCyclicColor(cardStrokeStops, cycle)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val shadowColor = PearlBreathingClock.interpolateCyclicColor(cardShadowStops, cycle)
+                        binding.root.outlineSpotShadowColor = shadowColor
+                        binding.root.outlineAmbientShadowColor = shadowColor
+                    }
+                }
+            } else {
+                binding.root.setBreathingEnabled(false, null)
+                binding.root.strokeWidth = defaultStrokeWidthPx
+                binding.root.strokeColor = defaultCardBorderColor
+                binding.root.cardElevation = 0f
+
+                val colors = badgeColorsForTier(gpaTier)
+                binding.layoutScoreBadge.background = badgeDrawable
+                badgeDrawable.setColor(colors.bgColor)
+                binding.tvOverallScore.setTextColor(colors.textColor)
+                binding.tvGpa.setTextColor(colors.textColor)
+            }
 
             val section = CourseGradeProgressHelper.buildSubScoreSection(item)
             if (!section.visible) {
@@ -126,7 +208,7 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
 
             val hasBothSegments = section.regular.segmentWeight > 0f && section.finalExam.segmentWeight > 0f
 
-            val regPalette = paletteForTier(section.regular.tier)
+            val regPalette = subScorePaletteForTier(section.regular.tier)
             binding.llRegularLabelGroup.visibility = if (section.regular.visible) View.VISIBLE else View.GONE
             binding.viewRegularDot.visibility = if (section.regular.showDot) View.VISIBLE else View.GONE
             binding.viewRegularDot.alpha = if (hasBothSegments) CourseGradeProgressHelper.REGULAR_SOFT_ALPHA else 1f
@@ -137,7 +219,7 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
                 if (section.regular.hasScore) regPalette.textColor else colorTextTertiary
             )
 
-            val finPalette = paletteForTier(section.finalExam.tier)
+            val finPalette = subScorePaletteForTier(section.finalExam.tier)
             binding.llFinalLabelGroup.visibility = if (section.finalExam.visible) View.VISIBLE else View.GONE
             binding.viewFinalDot.visibility = if (section.finalExam.showDot) View.VISIBLE else View.GONE
             binding.viewFinalDot.alpha = 1f
@@ -158,13 +240,26 @@ class CourseGradeAdapter : ListAdapter<CourseGrade, CourseGradeAdapter.ViewHolde
             )
         }
 
-        private fun paletteForTier(tier: GradeScoreTier): TierPalette = when (tier) {
-            GradeScoreTier.RED -> tierRed
-            GradeScoreTier.ORANGE -> tierOrange
-            GradeScoreTier.PURPLE -> tierPurple
-            GradeScoreTier.BLUE -> tierBlue
-            GradeScoreTier.GREEN -> tierGreen
-            GradeScoreTier.DEFAULT -> tierDefault
+        private fun badgeColorsForTier(tier: OverallGpaTier): BadgeColors = when (tier) {
+            OverallGpaTier.GPA_4_5 -> gpa40Colors
+            OverallGpaTier.GPA_4_0 -> gpa40Colors
+            OverallGpaTier.GPA_3_5 -> gpa35Colors
+            OverallGpaTier.GPA_3_0 -> gpa30Colors
+            OverallGpaTier.GPA_2_5 -> gpa25Colors
+            OverallGpaTier.GPA_2_0 -> gpa20Colors
+            OverallGpaTier.GPA_1_5 -> gpa15Colors
+            OverallGpaTier.GPA_1_0 -> gpa10Colors
+            OverallGpaTier.GPA_0_0 -> gpa00Colors
+            OverallGpaTier.DEFAULT -> gpaDefaultColors
+        }
+
+        private fun subScorePaletteForTier(tier: GradeScoreTier): SubScorePalette = when (tier) {
+            GradeScoreTier.RED -> subRed
+            GradeScoreTier.ORANGE -> subAmber
+            GradeScoreTier.PURPLE -> subPurple
+            GradeScoreTier.BLUE -> subSky
+            GradeScoreTier.GREEN -> subGreen
+            GradeScoreTier.DEFAULT -> subDefault
         }
     }
 }

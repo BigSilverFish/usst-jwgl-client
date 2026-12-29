@@ -55,6 +55,16 @@
     <color name="grade_purple_bar">#7C3AED</color>
     <color name="grade_orange_bar">#D97706</color>
     <color name="grade_red_bar">#DC2626</color>
+    <color name="grade_teal_bg">#CCFBF1</color>
+    <color name="grade_teal_text">#115E59</color>
+    <color name="grade_sky_bg">#E0F2FE</color>
+    <color name="grade_sky_text">#075985</color>
+    <color name="grade_sky_bar">#0284C7</color>
+    <color name="grade_indigo_bg">#E0E7FF</color>
+    <color name="grade_indigo_text">#3730A3</color>
+    <color name="grade_deep_orange_bg">#FFEDD5</color>
+    <color name="grade_deep_orange_text">#9A3412</color>
+    <color name="grade_pearl_text">#1E293B</color>
 
     <color name="color_today_bg">#FFDAD8</color>
     <color name="color_today_text">#8C1D27</color>
