@@ -1,12 +1,12 @@
 {
   "app_version": {
-    "version_code": 20,
-    "version_name": "1.4.4",
-    "release_date": "2026-12-27",
-    "release_notes": "1. 更名「掌上理工」与视觉升级：全新透明圆角与 Android 8+ 自适应桌面图标，修复低版本状态栏隐身与导航栏辨识度；\n2. 选课规划沙盘与免登录演示模式：回归手动选课规划沙盘，登录页新增纯内存演示体验模式；\n3. 课程直录播功能提升：修复直录播白屏与 PPT+教师合流崩溃，优化播放器圆角按键与退出导航。",
-    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.4",
-    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.4/app-release.apk",
-    "sha256": "d2ffe7dedc0528e222fffeb0e7ce7c25308abf2197ce5d638e8eb1909e15a6b7",
+    "version_code": 21,
+    "version_name": "1.4.5",
+    "release_date": "2026-12-29",
+    "release_notes": "1. 学业排名二级页与推免参考：升级为独立二级排名页（手机单栏/平板横屏双栏），新增专业排名百分位条与近届推免参考面板；\n2. 视觉焕新与全局适配：单科成绩重构为堆叠进度条并引入 9 档绩点配色（4.5 满分珠光呼吸动效），焕新课程门户 Hero 与卡片，课表新增实时时间胶囊，支持全局字体缩放与自定义启动页，全应用 Emoji 图标矢量化；\n3. 直录播与安全加固：导出字幕、课堂笔记、讲义及音视频文件名自动附带周次与节次，原生播放器适配深色沉浸式导航栏；增强账号隔离、安全换班护栏并修复 MP4 导出取消与兼容性问题。",
+    "download_url": "https://github.com/BigSilverFish/usst-jwgl-client/releases/tag/v1.4.5",
+    "apk_url": "https://gh-proxy.com/https://github.com/BigSilverFish/usst-jwgl-client/releases/download/v1.4.5/app-release.apk",
+    "sha256": "7943d4aa4709c8b39d016ff61a83a04c256fa72aedf186ab3ae738de5e2d0faf",
     "min_version_code": 19,
     "force_update": false
   },
