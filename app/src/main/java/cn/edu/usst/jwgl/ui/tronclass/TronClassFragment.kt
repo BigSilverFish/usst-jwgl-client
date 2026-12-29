@@ -46,6 +46,11 @@ import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.network.RollcallVerificationState
 import cn.edu.usst.jwgl.data.network.TronClassClient
+import cn.edu.usst.jwgl.domain.portal.PortalCourseFilter
+import cn.edu.usst.jwgl.domain.portal.PortalCourseFusionPreferences
+import cn.edu.usst.jwgl.domain.portal.PortalCourseStatusEnricher
+import cn.edu.usst.jwgl.domain.portal.PortalDataMerger
+import cn.edu.usst.jwgl.domain.portal.PortalFilterCriteria
 import cn.edu.usst.jwgl.databinding.LayoutPageTronclassBinding
 import cn.edu.usst.jwgl.ui.MainActivity
 import cn.edu.usst.jwgl.ui.common.MotionHelper
@@ -708,134 +713,53 @@ class TronClassFragment : Fragment() {
     internal fun renderUnifiedData() {
         val b = _binding ?: return
         val isDual = isDualPlatformMode && isChaoXingLoggedInCached
-        val filter = if (isDualPlatformMode) currentPlatformFilter else LearningPlatform.TRONCLASS
-        val selectedSem = currentSelectedSemester
-        val query = tronClassCourseSearchQuery.trim().lowercase()
+        val filtered = PortalCourseFilter.apply(
+            allTodos = allUnifiedTodos,
+            allBulletins = allUnifiedBulletins,
+            allCourses = allUnifiedCourses,
+            criteria = PortalFilterCriteria(
+                isDualPlatformMode = isDualPlatformMode,
+                platformFilter = currentPlatformFilter,
+                selectedSemester = currentSelectedSemester,
+                searchQuery = tronClassCourseSearchQuery
+            )
+        )
+        val filter = filtered.effectivePlatformFilter
 
-        // 1. 待办作业过滤 (过滤已逾期/已截止/已提交)
-        val activeAllTodos = allUnifiedTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
-        val filteredTodos = when (filter) {
-            null -> activeAllTodos
-            LearningPlatform.TRONCLASS -> activeAllTodos.filter { it.platform.isTronClass }
-            LearningPlatform.CHAOXING -> activeAllTodos.filter { it.platform.isChaoXing }
-            LearningPlatform.DUAL -> activeAllTodos.filter { it.platform == LearningPlatform.DUAL }
-        }
-        tronClassTodoAdapter.updateUnifiedData(filteredTodos, multiPlatform = isDual)
-        b.tvTronClassTodoBadge.text = "${filteredTodos.size} 项待办"
-        updateTodoTabBadge(filteredTodos.size)
-        b.tvTronClassEmptyTodos.visibility = if (filteredTodos.isEmpty()) View.VISIBLE else View.GONE
+        // 1. 待办作业展示
+        tronClassTodoAdapter.updateUnifiedData(filtered.filteredTodos, multiPlatform = isDual)
+        b.tvTronClassTodoBadge.text = "${filtered.filteredTodos.size} 项待办"
+        updateTodoTabBadge(filtered.filteredTodos.size)
+        b.tvTronClassEmptyTodos.visibility = if (filtered.filteredTodos.isEmpty()) View.VISIBLE else View.GONE
         b.tvTronClassEmptyTodos.text = if (filter == LearningPlatform.CHAOXING && !isChaoXingLoggedInCached) {
             "未绑定超星学习通账号\n点击上方提示绑定后可同步作业"
         } else {
             "暂无待办作业与测验"
         }
 
-        // 2. 公告过滤
-        val filteredBulletins = when (filter) {
-            null -> allUnifiedBulletins
-            LearningPlatform.TRONCLASS -> allUnifiedBulletins.filter { it.platform.isTronClass }
-            LearningPlatform.CHAOXING -> allUnifiedBulletins.filter { it.platform.isChaoXing }
-            LearningPlatform.DUAL -> allUnifiedBulletins.filter { it.platform == LearningPlatform.DUAL }
-        }
-        tronClassBulletinAdapter.updateUnifiedData(filteredBulletins, multiPlatform = isDual)
-        b.tvTronClassBulletinBadge.text = "${filteredBulletins.size} 条"
-        updateBulletinTabBadge(filteredBulletins.size)
-        b.tvTronClassEmptyBulletins.visibility = if (filteredBulletins.isEmpty()) View.VISIBLE else View.GONE
+        // 2. 公告展示
+        tronClassBulletinAdapter.updateUnifiedData(filtered.filteredBulletins, multiPlatform = isDual)
+        b.tvTronClassBulletinBadge.text = "${filtered.filteredBulletins.size} 条"
+        updateBulletinTabBadge(filtered.filteredBulletins.size)
+        b.tvTronClassEmptyBulletins.visibility = if (filtered.filteredBulletins.isEmpty()) View.VISIBLE else View.GONE
 
-        // 3. 课程过滤
-        // (a) 平台初筛
-        var courses = when (filter) {
-            null -> allUnifiedCourses
-            LearningPlatform.TRONCLASS -> allUnifiedCourses.filter { it.platform.isTronClass }
-            LearningPlatform.CHAOXING -> allUnifiedCourses.filter { it.platform.isChaoXing }
-            LearningPlatform.DUAL -> allUnifiedCourses.filter { it.platform == LearningPlatform.DUAL }
-        }
-
-        // (b) 学期筛选 (纯畅课未指定学期的课程如先修课归入【其他课程】，不混入当前在读学期)
-        val latestSemester = allUnifiedCourses.mapNotNull { it.semesterCode }
-            .distinct().sortedDescending().firstOrNull() ?: ""
-
-        if (filter != LearningPlatform.CHAOXING) {
-            courses = when (selectedSem) {
-                null, "", "ALL" -> courses
-                "OTHER" -> courses.filter { it.semesterCode == null }
-                else -> courses.filter { c ->
-                    c.semesterCode == selectedSem
-                }
-            }
-        }
-
-        // (c) 搜索关键字筛选
-        if (query.isNotBlank()) {
-            courses = courses.filter { c ->
-                c.cleanName.lowercase().contains(query) ||
-                        c.name.lowercase().contains(query) ||
-                        c.teacherName.lowercase().contains(query) ||
-                        (c.courseCode?.lowercase()?.contains(query) == true)
-            }
-        }
-
-        val enrichedCourses = enrichCoursesWithStatus(courses, activeAllTodos)
+        // 3. 课程展示
+        val enrichedCourses = PortalCourseStatusEnricher.attachTodoCounts(
+            courses = filtered.filteredCourses,
+            activeTodos = filtered.activeAllTodos
+        )
         val activeRollcallCourseIds = resolveActiveRollcallCourseIds(enrichedCourses)
         tronClassCourseAdapter.updateUnifiedData(
             enrichedCourses,
             multiPlatform = isDual,
             activeRollcallCourseIds = activeRollcallCourseIds
         )
-        b.tvTronClassCourseBadge.text = "${courses.size} 门"
-        updateCourseTabBadge(courses.size)
-        b.tvTronClassEmptyCourses.visibility = if (courses.isEmpty()) View.VISIBLE else View.GONE
+        b.tvTronClassCourseBadge.text = "${filtered.filteredCourses.size} 门"
+        updateCourseTabBadge(filtered.filteredCourses.size)
+        b.tvTronClassEmptyCourses.visibility = if (filtered.filteredCourses.isEmpty()) View.VISIBLE else View.GONE
 
         // 动态更新课程区域标题
-        if (query.isNotBlank()) {
-            b.tvTronClassCourseSectionTitle.text = "搜索结果 (\"$tronClassCourseSearchQuery\")"
-        } else if (filter == LearningPlatform.CHAOXING) {
-            b.tvTronClassCourseSectionTitle.text = "超星学习通在修课程"
-        } else if (selectedSem == latestSemester) {
-            b.tvTronClassCourseSectionTitle.text = "本学期在读课程"
-        } else if (selectedSem == "ALL") {
-            b.tvTronClassCourseSectionTitle.text = "全部学期课程"
-        } else if (selectedSem == "OTHER") {
-            b.tvTronClassCourseSectionTitle.text = "其他/拓展课程"
-        } else {
-            b.tvTronClassCourseSectionTitle.text = "在读课程 ($selectedSem)"
-        }
-    }
-
-    private fun normalizeCourseMatchKey(raw: String): String {
-        return raw.replace(Regex("\\([^)]*\\)|（[^）]*）"), "")
-            .replace(Regex("[\\s·•\\-_]"), "")
-            .lowercase()
-            .trim()
-    }
-
-    private fun enrichCoursesWithStatus(
-        courses: List<UnifiedCourse>,
-        activeTodos: List<UnifiedTodo>
-    ): List<UnifiedCourse> {
-        if (courses.isEmpty()) return courses
-        return courses.map { course ->
-            val courseKey = normalizeCourseMatchKey(course.cleanName)
-            val tcId = course.rawTronClassCourse?.id?.toString()
-            val cxId = course.rawChaoXingCourse?.courseId
-            val todoCount = activeTodos.count { todo ->
-                val todoCid = todo.originalCourseId.trim()
-                val hasValidId = todoCid.isNotEmpty() && todoCid != "0"
-                val idMatch = hasValidId && (
-                    (todo.platform.isTronClass && tcId != null && tcId == todoCid) ||
-                        (todo.platform.isChaoXing && cxId != null && cxId == todoCid)
-                    )
-                if (idMatch) {
-                    true
-                } else if (!hasValidId && courseKey.isNotEmpty()) {
-                    val todoKey = normalizeCourseMatchKey(todo.cleanCourseName)
-                    todoKey.isNotEmpty() && (todoKey == courseKey || todoKey.contains(courseKey) || courseKey.contains(todoKey))
-                } else {
-                    false
-                }
-            }
-            if (course.uncompletedTodoCount == todoCount) course else course.copy(uncompletedTodoCount = todoCount)
-        }
+        b.tvTronClassCourseSectionTitle.text = filtered.courseSectionTitle
     }
 
     private fun resolveActiveRollcallCourseIds(courses: List<UnifiedCourse>): Set<String> {
@@ -860,26 +784,7 @@ class TronClassFragment : Fragment() {
             )
             cardState != RollcallHeroCardState.NO_ROLLCALL && cardState != RollcallHeroCardState.ACTIVE_SIGNED
         }
-        if (unsignedRollcalls.isEmpty()) return emptySet()
-        return courses.mapNotNull { course ->
-            val tcId = course.rawTronClassCourse?.id
-            val cxId = course.rawChaoXingCourse?.courseId
-            val courseKey = normalizeCourseMatchKey(course.cleanName)
-            val matched = unsignedRollcalls.any { active ->
-                val rcTcCourseId = active.rawTronClassRollcall?.courseId
-                val rcCxCourseId = active.rawChaoXingSign?.first?.courseId
-                when {
-                    active.platform.isTronClass && tcId != null && rcTcCourseId != null && rcTcCourseId > 0L && tcId == rcTcCourseId -> true
-                    active.platform.isChaoXing && !cxId.isNullOrBlank() && !rcCxCourseId.isNullOrBlank() && cxId == rcCxCourseId -> true
-                    courseKey.isNotEmpty() -> {
-                        val rcKey = normalizeCourseMatchKey(active.courseName)
-                        rcKey.isNotEmpty() && (rcKey == courseKey || rcKey.contains(courseKey) || courseKey.contains(rcKey))
-                    }
-                    else -> false
-                }
-            }
-            if (matched) course.unifiedId else null
-        }.toSet()
+        return PortalCourseStatusEnricher.resolveRollcallCourseIds(courses, unsignedRollcalls)
     }
 
     private fun openChaoXingTodo(todo: UnifiedTodo) {
@@ -1236,20 +1141,21 @@ class TronClassFragment : Fragment() {
                 val cxPrefs = ChaoXingPreferences.getInstance(appCtx)
                 val cxLogged = cxPrefs.isLoggedIn(requestAccount)
                 val cxCourses = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(requestAccount) }
-                val cachedCxTodos = ChaoXingClient.enrichTodoCourseNames(cxPrefs.getCachedTodos(requestAccount), cxCourses)
-                    .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
+                val cachedCxTodos = PortalDataMerger.sanitizeChaoXingTodos(
+                    cxTodos = cxPrefs.getCachedTodos(requestAccount),
+                    cxCourses = cxCourses
+                )
                 if (cachedCxTodos.isEmpty()) {
                     return@withContext cxLogged to null
                 }
                 val rawTcTodos = TronClassDataCacheManager.getInstance(appCtx)
                     .getCachedTodos(requestAccount)
-                    .filterNot { it.isOverdue() || it.isLocked }
-                val merged = mutableListOf<UnifiedTodo>()
-                merged.addAll(rawTcTodos.map { UnifiedTodo.fromTronClass(it) })
-                merged.addAll(cachedCxTodos)
-                val deduped = UnifiedTodo.deduplicateTodos(merged).toMutableList()
-                deduped.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
-                cxLogged to (deduped as List<UnifiedTodo>)
+                val mergedTodos = PortalDataMerger.mergeTodos(
+                    tcTodos = rawTcTodos,
+                    cxTodos = cachedCxTodos,
+                    dualMode = true
+                )
+                cxLogged to mergedTodos
             }
             if (_binding == null || AuthPreferences.currentStudentId(appCtx) != requestAccount) return@launch
             isChaoXingLoggedInCached = result.first
@@ -1276,49 +1182,39 @@ class TronClassFragment : Fragment() {
         val cachedTcBulletins = cacheMgr.getCachedHomeBulletins(requestAccount)
 
         val cachedCxCourses = if (dualMode) cxPrefs.getCachedCourses(requestAccount) else emptyList()
-        val cachedCxTodos = if (dualMode) {
-            ChaoXingClient.enrichTodoCourseNames(cxPrefs.getCachedTodos(requestAccount), cachedCxCourses)
-        } else {
-            emptyList()
-        }
+        val cachedCxTodos = if (dualMode) cxPrefs.getCachedTodos(requestAccount) else emptyList()
         val cachedCxNotices = if (dualMode) cxPrefs.getCachedNotices(requestAccount) else emptyList()
 
-        val rawTodos = mutableListOf<UnifiedTodo>()
-        rawTodos.addAll(cachedTcTodos.filterNot { it.isOverdue() || it.isLocked }.map { UnifiedTodo.fromTronClass(it) })
-        if (dualMode) {
-            rawTodos.addAll(cachedCxTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted })
-        }
-        val todos = UnifiedTodo.deduplicateTodos(rawTodos).toMutableList()
-        todos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
+        val todos = PortalDataMerger.mergeTodos(
+            tcTodos = cachedTcTodos,
+            cxTodos = cachedCxTodos,
+            cxCourses = cachedCxCourses,
+            dualMode = dualMode
+        )
 
-        val bulletins = mutableListOf<UnifiedBulletin>()
-        bulletins.addAll(cachedTcBulletins.map { UnifiedBulletin.fromTronClass(it) })
-        if (dualMode) {
-            bulletins.addAll(cachedCxNotices)
-        }
-        bulletins.sortByDescending { it.publishMillis }
+        val bulletins = PortalDataMerger.mergeBulletins(
+            tcBulletins = cachedTcBulletins,
+            cxNotices = cachedCxNotices,
+            dualMode = dualMode
+        )
 
         val tcPrefs = TronClassPreferences.getInstance(appCtx)
-        val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
-        val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
-        val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
-        val courses = if (dualMode && cachedCxCourses.isNotEmpty()) {
-            val latestTcSem = cachedTcCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-            val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
-            UnifiedCourse.fuseCourses(
-                cachedTcCourses,
-                cachedCxCourses,
-                fallbackSemesterCode = latestTcSem,
-                customSemesterMap = customSemMap,
-                tcCustomSemesterMap = tcCustomMap,
-                manualBindings = manualBindings,
-                unboundPairs = unboundPairs
-            )
-        } else {
-            cachedTcCourses.map {
-                UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
-            }
-        }
+        val fusionPrefs = PortalCourseFusionPreferences(
+            tcCustomSemesters = tcPrefs.getAllCustomSemesters(requestAccount),
+            cxCustomSemesters = if (dualMode && cachedCxCourses.isNotEmpty()) {
+                cxPrefs.getAllCustomSemesters(requestAccount)
+            } else {
+                emptyMap()
+            },
+            manualBindings = tcPrefs.getAllManualBindings(requestAccount),
+            unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
+        )
+        val courses = PortalDataMerger.mergeCourses(
+            tcCourses = cachedTcCourses,
+            cxCourses = cachedCxCourses,
+            dualMode = dualMode,
+            prefs = fusionPrefs
+        )
 
         return LocalCacheResult(
             todos = todos,
@@ -1549,62 +1445,56 @@ class TronClassFragment : Fragment() {
         val tcCustomMap = tcPrefs.getAllCustomSemesters(requestAccount)
 
         if (!dualMode) {
-            val filteredTcTodos = if (filterActiveTcTodos) {
-                rawTcTodos.filterNot { it.isOverdue() || it.isLocked }
-            } else {
-                rawTcTodos
-            }
-            val uTodos = filteredTcTodos.map { UnifiedTodo.fromTronClass(it) }
-            val uBulletins = tcBulletins.map { UnifiedBulletin.fromTronClass(it) }
-            val uCourses = tcCourses.map {
-                UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
-            }
+            val uTodos = PortalDataMerger.mergeTodos(
+                tcTodos = rawTcTodos,
+                dualMode = false,
+                filterActiveTcTodos = filterActiveTcTodos
+            )
+            val uBulletins = PortalDataMerger.mergeBulletins(
+                tcBulletins = tcBulletins,
+                dualMode = false
+            )
+            val uCourses = PortalDataMerger.mergeCourses(
+                tcCourses = tcCourses,
+                dualMode = false,
+                prefs = PortalCourseFusionPreferences(tcCustomSemesters = tcCustomMap)
+            )
             return UnifiedHomeSnapshot(uTodos, uBulletins, uCourses, emptyList())
         }
 
         val cxPrefs = ChaoXingPreferences.getInstance(appCtx)
         val cxCourses = cxCoursesOverride ?: cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses(requestAccount) }
-        val cxTodos = cxTodosOverride ?: ChaoXingClient.enrichTodoCourseNames(
-            cxPrefs.getCachedTodos(requestAccount),
-            cxCourses
-        )
+        val cxTodos = cxTodosOverride ?: cxPrefs.getCachedTodos(requestAccount)
         val cxNotices = cxNoticesOverride ?: cxPrefs.getCachedNotices(requestAccount)
 
-        val filteredTcTodos = if (filterActiveTcTodos) {
-            rawTcTodos.filterNot { it.isOverdue() || it.isLocked }
-        } else {
-            rawTcTodos
-        }
-        val rawUTodos = mutableListOf<UnifiedTodo>()
-        rawUTodos.addAll(filteredTcTodos.map { UnifiedTodo.fromTronClass(it) })
-        rawUTodos.addAll(cxTodos.filterNot { it.isOverdue() || it.isLocked || it.isSubmitted })
-        val uTodos = UnifiedTodo.deduplicateTodos(rawUTodos).toMutableList()
-        uTodos.sortBy { it.deadlineMillis ?: Long.MAX_VALUE }
-
-        val uBulletins = mutableListOf<UnifiedBulletin>()
-        uBulletins.addAll(tcBulletins.map { UnifiedBulletin.fromTronClass(it) })
-        uBulletins.addAll(cxNotices)
-        uBulletins.sortByDescending { it.publishMillis }
-
-        val uCourses = if (cxCourses.isNotEmpty()) {
-            val latestSemCode = tcCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
-            val customSemMap = cxPrefs.getAllCustomSemesters(requestAccount)
-            val manualBindings = tcPrefs.getAllManualBindings(requestAccount)
-            val unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
-            UnifiedCourse.fuseCourses(
-                tcCourses,
-                cxCourses,
-                fallbackSemesterCode = latestSemCode,
-                customSemesterMap = customSemMap,
-                tcCustomSemesterMap = tcCustomMap,
-                manualBindings = manualBindings,
-                unboundPairs = unboundPairs
-            )
-        } else {
-            tcCourses.map {
-                UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
-            }
-        }
+        val uTodos = PortalDataMerger.mergeTodos(
+            tcTodos = rawTcTodos,
+            cxTodos = cxTodos,
+            cxCourses = cxCourses,
+            dualMode = true,
+            filterActiveTcTodos = filterActiveTcTodos
+        )
+        val uBulletins = PortalDataMerger.mergeBulletins(
+            tcBulletins = tcBulletins,
+            cxNotices = cxNotices,
+            dualMode = true
+        )
+        val fusionPrefs = PortalCourseFusionPreferences(
+            tcCustomSemesters = tcCustomMap,
+            cxCustomSemesters = if (cxCourses.isNotEmpty()) {
+                cxPrefs.getAllCustomSemesters(requestAccount)
+            } else {
+                emptyMap()
+            },
+            manualBindings = tcPrefs.getAllManualBindings(requestAccount),
+            unboundPairs = tcPrefs.getUnboundPairs(requestAccount)
+        )
+        val uCourses = PortalDataMerger.mergeCourses(
+            tcCourses = tcCourses,
+            cxCourses = cxCourses,
+            dualMode = true,
+            prefs = fusionPrefs
+        )
 
         return UnifiedHomeSnapshot(uTodos, uBulletins, uCourses, cxCourses)
     }
@@ -1755,14 +1645,7 @@ class TronClassFragment : Fragment() {
                 }
 
                 // 4. 并发拉取各在读课程公告（聚合、排序与落盘全部在后台完成）
-                val targetCourses = if (allTronClassCourses.isNotEmpty()) {
-                    val latestSemester = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.distinct().sortedDescending().firstOrNull()
-                    if (latestSemester != null) {
-                        allTronClassCourses.filter { it.extractSemesterCode() == latestSemester }
-                    } else {
-                        allTronClassCourses.take(12)
-                    }
-                } else emptyList()
+                val targetCourses = PortalDataMerger.selectTargetCoursesForBulletins(allTronClassCourses)
 
                 if (targetCourses.isNotEmpty()) {
                     try {
@@ -1905,10 +1788,9 @@ class TronClassFragment : Fragment() {
                                 cxPrefs.getCachedNotices(cxAccount)
                             }
 
-                            val activeMergedCxTodos = ChaoXingClient.enrichTodoCourseNames(
-                                UnifiedTodo.deduplicateTodos(cxTodos)
-                                    .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted },
-                                cxCourses
+                            val activeMergedCxTodos = PortalDataMerger.sanitizeChaoXingTodos(
+                                cxTodos = cxTodos,
+                                cxCourses = cxCourses
                             )
                             cxPrefs.saveCachedTodos(activeMergedCxTodos, cxAccount)
 
@@ -2121,19 +2003,12 @@ class TronClassFragment : Fragment() {
         b.hsvTronClassSemesters.visibility = View.VISIBLE
         b.tvTronClassEmptyCourses.visibility = View.GONE
 
-        val semesterCodes = courses.mapNotNull { it.semesterCode }
-            .distinct()
-            .sortedDescending()
+        val plan = PortalCourseFilter.resolveSemesterChips(courses, currentSelectedSemester)
+        currentSelectedSemester = plan.effectiveSelectedSemester
 
-        val latestSemester = semesterCodes.firstOrNull() ?: ""
-        if (currentSelectedSemester == null || (!semesterCodes.contains(currentSelectedSemester) && currentSelectedSemester != "OTHER" && currentSelectedSemester != "ALL")) {
-            currentSelectedSemester = latestSemester
-        }
-
-        val otherCount = courses.count { it.semesterCode == null }
         val signature = TronClassHomePerfHelper.SemesterChipsSignature(
-            semesterCodes = semesterCodes,
-            hasOther = otherCount > 0
+            semesterCodes = plan.semesterCodes,
+            hasOther = plan.hasOther
         )
         val chipGroup = b.chipGroupTronClassSemesters
         if (signature == lastSemesterChipsSignature && chipGroup.childCount > 0) {
@@ -2143,34 +2018,22 @@ class TronClassFragment : Fragment() {
         lastSemesterChipsSignature = signature
         chipGroup.removeAllViews()
 
-        fun addFilterChip(targetCode: String, label: String) {
+        for (item in plan.chips) {
             val chip = com.google.android.material.chip.Chip(requireContext()).apply {
-                tag = targetCode
+                tag = item.code
                 isCheckable = true
-                text = label
+                text = item.label
                 textSize = 12f
-                isChecked = (targetCode == currentSelectedSemester)
+                isChecked = item.isSelected
                 setChipBackgroundColorResource(if (isChecked) R.color.primary else R.color.surface)
                 setTextColor(ContextCompat.getColor(requireContext(), if (isChecked) R.color.on_primary else R.color.text_primary))
                 setOnClickListener {
-                    currentSelectedSemester = targetCode
+                    currentSelectedSemester = item.code
                     renderUnifiedData()
                     updateChipSelectionStyles(chipGroup)
                 }
             }
             chipGroup.addView(chip)
-        }
-
-        for (code in semesterCodes) {
-            val label = if (code == latestSemester) "$code (本学期)" else code
-            addFilterChip(code, label)
-        }
-
-        // 添加“全部学期” Chip
-        addFilterChip("ALL", "全部学期")
-
-        if (otherCount > 0) {
-            addFilterChip("OTHER", "其他课程")
         }
     }
 
@@ -2214,27 +2077,10 @@ class TronClassFragment : Fragment() {
 
     private fun openHeroScheduledCourse(courseName: String) {
         val ctx = context ?: return
-        val targetKey = normalizeCourseMatchKey(courseName)
-        if (targetKey.isEmpty() || allUnifiedCourses.isEmpty()) {
-            Toast.makeText(ctx, "暂未在课程门户中找到「$courseName」", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val exactMatch = allUnifiedCourses
-            .filter { normalizeCourseMatchKey(it.cleanName) == targetKey }
-            .sortedByDescending { it.semesterCode.orEmpty() }
-            .firstOrNull()
-        val matched = exactMatch ?: allUnifiedCourses
-            .mapNotNull { course ->
-                val key = normalizeCourseMatchKey(course.cleanName)
-                if (key.isNotEmpty() && (key.contains(targetKey) || targetKey.contains(key))) {
-                    course to kotlin.math.abs(key.length - targetKey.length)
-                } else null
-            }
-            .sortedWith(
-                compareBy<Pair<UnifiedCourse, Int>> { it.second }
-                    .thenByDescending { it.first.semesterCode.orEmpty() }
-            )
-            .firstOrNull()?.first
+        val matched = PortalCourseFilter.findCourseMatchingScheduledName(
+            courses = allUnifiedCourses,
+            scheduledCourseName = courseName
+        )
 
         if (matched != null) {
             openCourseDetail(matched)

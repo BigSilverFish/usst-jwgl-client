@@ -1,4 +1,4 @@
-﻿package cn.edu.usst.jwgl.ui.tronclass
+package cn.edu.usst.jwgl.ui.tronclass
 
 import android.content.Context
 import androidx.core.content.ContextCompat
@@ -10,6 +10,8 @@ import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
 import cn.edu.usst.jwgl.data.model.LearningPlatform
 import cn.edu.usst.jwgl.data.model.UnifiedCourse
+import cn.edu.usst.jwgl.domain.portal.PortalCourseFusionPreferences
+import cn.edu.usst.jwgl.domain.portal.PortalDataMerger
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -418,28 +420,23 @@ internal class TronClassCourseManagementDialogs(
         val ctx = context ?: return
         val cxPrefs = ChaoXingPreferences(ctx)
         val tcPrefs = TronClassPreferences.getInstance(ctx)
-        val customMap = cxPrefs.getAllCustomSemesters()
-        val tcCustomMap = tcPrefs.getAllCustomSemesters()
-        val manualBindings = tcPrefs.getAllManualBindings()
-        val unboundPairs = tcPrefs.getUnboundPairs()
-        val latestTcSem = allTronClassCourses.mapNotNull { it.extractSemesterCode() }.maxOrNull()
         val cxList = cachedChaoXingCourses.ifEmpty { cxPrefs.getCachedCourses() }
-
-        if (isDualPlatformMode && cxList.isNotEmpty()) {
-            allUnifiedCourses = UnifiedCourse.fuseCourses(
-                allTronClassCourses,
-                cxList,
-                fallbackSemesterCode = latestTcSem,
-                customSemesterMap = customMap,
-                tcCustomSemesterMap = tcCustomMap,
-                manualBindings = manualBindings,
-                unboundPairs = unboundPairs
-            )
-        } else {
-            allUnifiedCourses = allTronClassCourses.map { 
-                UnifiedCourse.fromTronClass(it, customSemesterCode = tcCustomMap[it.id.toString()])
-            }
-        }
+        val fusionPrefs = PortalCourseFusionPreferences(
+            tcCustomSemesters = tcPrefs.getAllCustomSemesters(),
+            cxCustomSemesters = if (isDualPlatformMode && cxList.isNotEmpty()) {
+                cxPrefs.getAllCustomSemesters()
+            } else {
+                emptyMap()
+            },
+            manualBindings = tcPrefs.getAllManualBindings(),
+            unboundPairs = tcPrefs.getUnboundPairs()
+        )
+        allUnifiedCourses = PortalDataMerger.mergeCourses(
+            tcCourses = allTronClassCourses,
+            cxCourses = cxList,
+            dualMode = isDualPlatformMode,
+            prefs = fusionPrefs
+        )
 
         fragment.setupSemesterChips(allUnifiedCourses)
         fragment.renderUnifiedData()

@@ -5,15 +5,17 @@ import cn.edu.usst.jwgl.data.local.AuthPreferences
 import cn.edu.usst.jwgl.data.local.ChaoXingPreferences
 import cn.edu.usst.jwgl.data.local.TronClassDataCacheManager
 import cn.edu.usst.jwgl.data.local.TronClassPreferences
+import cn.edu.usst.jwgl.data.model.TronClassBulletin
+import cn.edu.usst.jwgl.data.model.TronClassTodo
 import cn.edu.usst.jwgl.data.model.UnifiedBulletin
 import cn.edu.usst.jwgl.data.model.UnifiedTodo
+import cn.edu.usst.jwgl.domain.portal.PortalDataMerger
 import cn.edu.usst.jwgl.data.network.ChaoXingClient
 import cn.edu.usst.jwgl.data.network.ChaoXingRequestGuard
 import cn.edu.usst.jwgl.data.network.TronClassClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import java.util.concurrent.TimeUnit
 
 /**
  * 桌面微件统一数据聚合与同步仓库：
@@ -26,28 +28,29 @@ object WidgetFeedRepository {
      * 加载所有未完成且未逾期的待办（用于课程角标与全量筛选）。
      */
     fun loadActiveTodos(context: Context): List<UnifiedTodo> {
-        val list = mutableListOf<UnifiedTodo>()
         val nowMs = System.currentTimeMillis()
+        var dualMode = false
+        var tcTodos: List<TronClassTodo> = emptyList()
+        var cxTodos: List<UnifiedTodo> = emptyList()
         try {
             val account = AuthPreferences.currentStudentId(context)
+            dualMode = TronClassPreferences.getInstance(context).isDualPlatformModeEnabled()
             // 1. 超星待办（仅双平台融合模式开启时纳入）
-            if (TronClassPreferences.getInstance(context).isDualPlatformModeEnabled()) {
-                val cxTodos = ChaoXingPreferences(context).getCachedTodos(account)
-                    .filterNot { it.isOverdue() || it.isLocked || it.isSubmitted }
-                list.addAll(cxTodos)
+            if (dualMode) {
+                cxTodos = ChaoXingPreferences(context).getCachedTodos(account)
             }
 
             // 2. 畅课待办
-            val tcTodos = TronClassDataCacheManager(context).getCachedTodos()
-                .filterNot { it.isOverdue() || it.isLocked }
-                .map { UnifiedTodo.fromTronClass(it) }
-            list.addAll(tcTodos)
+            tcTodos = TronClassDataCacheManager(context).getCachedTodos()
         } catch (_: Exception) {
         }
 
-        return UnifiedTodo.deduplicateTodos(list)
-            .filter { it.deadlineMillis == null || it.deadlineMillis > nowMs }
-            .sortedBy { it.deadlineMillis ?: Long.MAX_VALUE }
+        return PortalDataMerger.mergeTodos(
+            tcTodos = tcTodos,
+            cxTodos = cxTodos,
+            dualMode = dualMode,
+            nowMs = nowMs
+        )
     }
 
     /**
@@ -55,12 +58,10 @@ object WidgetFeedRepository {
      * 包含“未定截止时间”的待办，排在有明确截止时间的待办之后。
      */
     fun loadTodosWithin(context: Context, withinDays: Int = 7): List<UnifiedTodo> {
-        val nowMs = System.currentTimeMillis()
-        val maxMs = nowMs + TimeUnit.DAYS.toMillis(withinDays.toLong())
-        return loadActiveTodos(context).filter { todo ->
-            val ddl = todo.deadlineMillis
-            ddl == null || ddl in (nowMs + 1)..maxMs
-        }
+        return PortalDataMerger.filterTodosWithinWindow(
+            activeTodos = loadActiveTodos(context),
+            withinDays = withinDays
+        )
     }
 
     /**
@@ -68,29 +69,34 @@ object WidgetFeedRepository {
      */
     fun loadNoticesWithin(context: Context, withinDays: Int = 7): List<UnifiedBulletin> {
         val nowMs = System.currentTimeMillis()
-        val minMs = nowMs - TimeUnit.DAYS.toMillis(withinDays.toLong())
-        val list = mutableListOf<UnifiedBulletin>()
+        var dualMode = false
+        var tcBulletins: List<TronClassBulletin> = emptyList()
+        var cxNotices: List<UnifiedBulletin> = emptyList()
         try {
             val account = AuthPreferences.currentStudentId(context)
             val cacheMgr = TronClassDataCacheManager(context)
 
             // 1. 一网畅学首页聚合公告
-            val tcBulletins = cacheMgr.getCachedHomeBulletins()
-                .map { UnifiedBulletin.fromTronClass(it) }
-            list.addAll(tcBulletins)
+            tcBulletins = cacheMgr.getCachedHomeBulletins()
 
             // 2. 超星学习通课程通知（仅双平台融合模式开启时纳入）
-            if (TronClassPreferences.getInstance(context).isDualPlatformModeEnabled()) {
-                val cxNotices = ChaoXingPreferences(context).getCachedNotices(account)
-                list.addAll(cxNotices)
+            dualMode = TronClassPreferences.getInstance(context).isDualPlatformModeEnabled()
+            if (dualMode) {
+                cxNotices = ChaoXingPreferences(context).getCachedNotices(account)
             }
         } catch (_: Exception) {
         }
 
-        return list
-            .distinctBy { it.unifiedId }
-            .filter { it.publishMillis <= 0L || it.publishMillis >= minMs }
-            .sortedByDescending { it.publishMillis }
+        val merged = PortalDataMerger.mergeBulletins(
+            tcBulletins = tcBulletins,
+            cxNotices = cxNotices,
+            dualMode = dualMode
+        )
+        return PortalDataMerger.filterBulletinsWithinWindow(
+            bulletins = merged,
+            withinDays = withinDays,
+            nowMs = nowMs
+        )
     }
 
     /**
@@ -123,13 +129,7 @@ object WidgetFeedRepository {
 
                 val courses = coursesDef.await().getOrDefault(emptyList())
                 if (courses.isNotEmpty()) {
-                    val latestSemester = courses.mapNotNull { it.extractSemesterCode() }
-                        .distinct().sortedDescending().firstOrNull()
-                    val targetCourses = if (latestSemester != null) {
-                        courses.filter { it.extractSemesterCode() == latestSemester }
-                    } else {
-                        courses.take(12)
-                    }
+                    val targetCourses = PortalDataMerger.selectTargetCoursesForBulletins(courses)
                     if (targetCourses.isNotEmpty()) {
                         val bulletinLists = targetCourses.map { c ->
                             async {
